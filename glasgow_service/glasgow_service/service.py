@@ -1476,14 +1476,13 @@ class DeviceService:
 
         That is the case for IsProduction=false when the simulation is enabled
         (``simulation.enabled``, on unless switched off) or the browser supplied
-        a ``simulation_bitmap``. An SMH profile with IsProduction=false must
-        reach the FPGA so the scan can switch to Glasgow deflection control.
+        a ``simulation_bitmap``. An SMH profile with IsProduction=false reaches
+        the FPGA to exercise selector control unless the request explicitly
+        supplies a browser bitmap; that request must use the bitmap simulator
+        so reference scans receive image content instead of DAC loopback data.
         IsProduction=true always uses the hardware.
         """
         if not _simulation_enabled(self._config):
-            return False
-        if (self._action_defaults.get("smhDeflection") is not None
-                and not bool(getattr(self._config, "IsProduction", True))):
             return False
         if (
             getattr(req, "simulation_bitmap", None) is not None
@@ -1492,6 +1491,9 @@ class DeviceService:
             or getattr(req, "parallel_simulation_bitmap_ids", None)
         ):
             return True
+        if (self._action_defaults.get("smhDeflection") is not None
+                and not bool(getattr(self._config, "IsProduction", True))):
+            return False
         return bool(self._simulation_settings(req).get("enabled", True))
 
     def _simulation_settings(self, req) -> dict:

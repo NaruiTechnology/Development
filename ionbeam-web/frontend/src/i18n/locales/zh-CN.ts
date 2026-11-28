@@ -221,7 +221,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.advanced.noReference": "扩展后的铣削 ROI 留下的区域不足以进行配准。",
   "processing.advanced.serviceError": "铣削图像配准服务不可用。",
   "processing.advanced.matchError": "无法在 {limit} µm 校正范围内可靠匹配参考图像，铣削已停止。",
-  "processing.advanced.referenceAmbiguous": "参考快照在图案 ROI 外存在重复或难以区分的特征，铣削未开始。请选择表面细节更明显的视野。",
+  "processing.advanced.referenceAmbiguous": "图案 ROI 外的参考快照存在重复或难以区分的特征（最佳与次佳匹配差距：{{margin}}），铣削未开始。请选择表面细节更明显的视野。",
   "processing.advanced.referenceUnqualified": "参考快照在图案 ROI 外缺少足够独特的表面细节，铣削未开始。",
   "processing.advanced.offsetError": "校正后的图案将超出扫描视野，铣削已停止。",
   "processing.advanced.marginError": "测得的漂移超出 {limit} µm 校正范围。",

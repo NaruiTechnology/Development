@@ -210,7 +210,7 @@
     "LogName": "PatternScan",
     "Verbose": true,
     "IsProduction": false,
-    "allowExternalTakeover": true,
+    "allowExternalTakeover": false,
     "DumpData": true,
     "AdcTest": false,
     "transforms": {

@@ -44,9 +44,9 @@ async def milling_registration(body: MillingRegistrationRequest):
     except ValueError as exc:
         logger.warning("[milling-registration] pass=%d status=invalid_request reason=%s", body.pass_index, exc)
         raise HTTPException(422, str(exc)) from exc
-    logger.info("[milling-registration] pass=%d resolution=%d status=%s reason=%s offset=%s correlation=%s threshold_percent=%s retries=%d",
+    logger.info("[milling-registration] pass=%d resolution=%d status=%s reason=%s offset=%s correlation=%s peak_margin=%s threshold_percent=%s retries=%d",
                 body.pass_index, body.resolution, "success" if match.offset is not None else "failure", match.reason,
-                match.offset, match.correlation, match.threshold_percent, match.retries)
+                match.offset, match.correlation, match.peak_margin, match.threshold_percent, match.retries)
     return asdict(match)
 
 

@@ -378,6 +378,18 @@ def test_browser_bitmap_scan_is_hardware_free_and_streams():
     assert len(frames) > 1
 
 
+def test_smh_profile_uses_browser_bitmap_for_simulated_reference_scans():
+    svc = make_service(smh_enabled=True)
+    bitmap = SimulationBitmap(width=2, height=2, pixels=[0, 85, 170, 255])
+    req = RasterRequest(resolution=128, dwell=2, latency_bytes=4096,
+                        simulation={"enabled": False}, simulation_bitmap=bitmap)
+
+    # A browser-provided bitmap is an explicit simulation source and must win
+    # over the SMH-profile rule that otherwise routes non-production scans to
+    # the FPGA for selector-control testing.
+    assert svc._hardware_free(req) is True
+
+
 def test_production_scan_uses_the_device_even_if_simulation_is_configured():
     conn = FakeConnection()
     svc = make_service(production=True, connection=conn)

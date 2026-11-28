@@ -238,7 +238,7 @@ export const en = {
   "processing.advanced.noReference": "The padded milling ROI leaves too little area for registration.",
   "processing.advanced.serviceError": "The milling image registration service is unavailable.",
   "processing.advanced.matchError": "Milling stopped because the reference image did not provide a reliable match within the {limit} µm correction limit.",
-  "processing.advanced.referenceAmbiguous": "Milling did not start because the reference snapshot has repeating or ambiguous features outside the pattern ROI. Choose a field with more distinctive surface detail.",
+  "processing.advanced.referenceAmbiguous": "Milling did not start because the reference snapshot has repeating or ambiguous features outside the pattern ROI (best-to-next match gap: {{margin}}). Choose a field with more distinctive surface detail.",
   "processing.advanced.referenceUnqualified": "Milling did not start because the reference snapshot lacks enough unique surface detail outside the pattern ROI.",
   "processing.advanced.offsetError": "Milling stopped because the corrected pattern would extend outside the scan field.",
   "processing.advanced.marginError": "Measured drift exceeds the {limit} µm correction limit.",

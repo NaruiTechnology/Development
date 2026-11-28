@@ -31,6 +31,24 @@ class LatticeVectorTest(unittest.TestCase):
         self.assertEqual(cmd.link_dwell, 7)
         self.assertTrue(cmd._require_sender_completion)
 
+    def test_production_raster_and_vector_commands_follow_takeover_switch(self):
+        from glasgow_service.models import RasterRequest
+
+        self.svc._config.IsProduction = True
+        for enabled in (False, True):
+            with self.subTest(allowExternalTakeover=enabled):
+                self.svc._config.__dict__["allowExternalTakeover"] = enabled
+                self.svc._allow_external_takeover = enabled
+                self.svc._raster_params_defaults = self.svc._raster_params_defaults.override(
+                    external_control=enabled)
+                self.svc._vector_params_defaults = self.svc._vector_params_defaults.override(
+                    external_control=enabled)
+
+                raster = self.svc._build_raster_cmd(RasterRequest(resolution=128, dwell=2))
+                vector = self.svc._build_vector_cmd(_lattice_req())
+                self.assertIs(raster._external_control, enabled)
+                self.assertIs(vector._external_control, enabled)
+
     def test_pass_samples_match_the_lattice_for_simulation(self):
         self.assertEqual(_simulated_pass_samples("vector", _lattice_req(passes=3)), 20 * 10 * 3)
 

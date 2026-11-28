@@ -455,7 +455,11 @@ export function useExposureRun() {
           throw new Error(t("processing.advanced.serviceError"));
         }
         if (qualification && result?.reason === "ambiguous_peak")
-          throw new Error(t("processing.advanced.referenceAmbiguous"));
+          throw new Error(t("processing.advanced.referenceAmbiguous", {
+            margin: Number.isFinite(result.peak_margin)
+              ? `${(result.peak_margin * 100).toFixed(2)}%`
+              : "unavailable",
+          }));
         const raw: unknown = result?.offset;
         if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(Number.isFinite))
           throw new Error(qualification ? t("processing.advanced.referenceUnqualified") : t("processing.advanced.matchError", {limit: limitUm}));

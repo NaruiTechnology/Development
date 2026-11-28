@@ -68,7 +68,7 @@ class ScanConfigurationTest(unittest.TestCase):
         self.assertEqual((args.xflip, args.yflip, args.rotate90), (False, False, False))
         self.assertEqual(args.ext_switch_delay_cycles, 960000)
         self.assertEqual(args.voltage, 3.3)
-        self.assertFalse(args.allow_external_takeover)
+        self.assertTrue(args.allow_external_takeover)
 
     def test_factory_default_matches_single_ion_harness_and_voltage(self):
         # streamData_default.json is the restore target for Settings; it must
@@ -81,6 +81,7 @@ class ScanConfigurationTest(unittest.TestCase):
         self.assertEqual([pin.number for pin in args.ibeam_blank_enable], [4])
         self.assertEqual([(pin.number, pin.invert) for pin in args.ibeam_blank], [(2, True), (3, False)])
         self.assertEqual(action["voltage"], 3.3)
+        self.assertFalse(args.allow_external_takeover)
 
     def test_smh_calibration_targets_and_pin_conflict(self):
         targets = electrode_targets(20, -10, vox=3, voy=-4, va=2, vb=-1, slave_scale=-0.6)
@@ -105,6 +106,10 @@ class ScanConfigurationTest(unittest.TestCase):
         config.IsProduction = False
         self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
         config.IsProduction = True
+        self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        config.__dict__["allowExternalTakeover"] = False
+        self.assertFalse(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        config.__dict__.pop("allowExternalTakeover")
         action["smhDeflection"]["correctionDacPinPlan"]["clock"] = "A2"
         with self.assertRaisesRegex(ValueError, "clock reuses pin A2"):
             configure_scan_args(config, action, SimpleNamespace())

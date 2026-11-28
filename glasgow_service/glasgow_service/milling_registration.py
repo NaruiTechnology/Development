@@ -57,6 +57,7 @@ class MillingMatch:
     threshold_percent: int | None
     retries: int
     reason: str
+    peak_margin: float | None = None
 
 
 def _decode(encoded: str, resolution: int, dtype: str) -> np.ndarray:
@@ -127,7 +128,8 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
     competitors[max(0, row - neighborhood):row + neighborhood + 1,
                 max(0, col - neighborhood):col + neighborhood + 1] = -1
     if peak - float(competitors.max()) < MIN_UNIQUE_PEAK_MARGIN:
-        return MillingMatch(None, peak, None, 0, "ambiguous_peak")
+        return MillingMatch(None, peak, None, 0, "ambiguous_peak",
+                            peak - float(competitors.max()))
     threshold = next((value for value in range(MATCH_UPPER_PERCENT, MATCH_LOWER_PERCENT - 1, -1)
                       if peak >= value / 100), None)
     retries = MATCH_UPPER_PERCENT - threshold if threshold is not None else MATCH_UPPER_PERCENT - MATCH_LOWER_PERCENT
@@ -135,4 +137,5 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
         return MillingMatch(None, peak, None, retries, "low_correlation")
     dx = col - rx + _peak_offset(scores[row, col - 1], peak, scores[row, col + 1])
     dy = row - ry + _peak_offset(scores[row - 1, col], peak, scores[row + 1, col])
-    return MillingMatch((dx * request.pitch_x, dy * request.pitch_y), peak, threshold, retries, "matched")
+    return MillingMatch((dx * request.pitch_x, dy * request.pitch_y), peak, threshold, retries, "matched",
+                        peak - float(competitors.max()))

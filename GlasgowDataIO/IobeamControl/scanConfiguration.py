@@ -19,8 +19,19 @@ DEFAULT_STALL_BLANK_MS = 100
 
 def is_production_config(config):
     """Read root IsProduction from either config objects or raw JSON mappings."""
-    root_values = getattr(config, "__dict__", {})
+    root_values = config if isinstance(config, dict) else getattr(config, "__dict__", {})
     return bool(getattr(config, "IsProduction", root_values.get("IsProduction", True)))
+
+
+def external_takeover_config(config):
+    """Use the explicit root switch, falling back for older configs."""
+    root_values = config if isinstance(config, dict) else getattr(config, "__dict__", {})
+    if "allowExternalTakeover" in root_values:
+        value = root_values["allowExternalTakeover"]
+        if not isinstance(value, bool):
+            raise ValueError("allowExternalTakeover must be a boolean")
+        return value
+    return not is_production_config(config)
 
 
 def configure_scan_args(config, action, args):
@@ -67,7 +78,7 @@ def configure_scan_args(config, action, args):
         setattr(args, name, [PinArgument(port_spec.index(str(p.port)) * 8 + p.number,
                                         invert=p.invert) for p in pins])
     smh = action.get("smhDeflection")
-    args.allow_external_takeover = not is_production
+    args.allow_external_takeover = external_takeover_config(config)
     if "smhDeflection" in action:
         validate_smh_config(smh, (f"{port}{number}" for port, number in seen))
     if modern:
