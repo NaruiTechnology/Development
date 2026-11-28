@@ -173,7 +173,7 @@
                             "mode!='zeros', the FPGA bakes a fake image into the bitstream.",
                             "IsProduction=true forces real hardware regardless."
                         ],
-                        "enabled": false,
+                        "enabled": true,
                         "mode": "image",
                         "imageResolution": 64,
                         "source": "pattern",
@@ -210,7 +210,7 @@
     "LogName": "PatternScan",
     "Verbose": true,
     "IsProduction": false,
-    "allowExternalTakeover": false,
+    "allowExternalTakeover": true,
     "DumpData": true,
     "AdcTest": false,
     "transforms": {

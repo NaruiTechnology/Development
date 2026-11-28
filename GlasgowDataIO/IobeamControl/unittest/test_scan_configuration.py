@@ -54,8 +54,11 @@ class ScanConfigurationTest(unittest.TestCase):
 
     def test_shipped_instrument_roles_transforms_delay_and_voltage(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
-        args = configure_scan_args(config, GetStateConfigByName(config, "streamData")["actionData"],
-                                   SimpleNamespace())
+        action = GetStateConfigByName(config, "streamData")["actionData"]
+        args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertTrue(action["simulation"]["enabled"])
+        self.assertEqual(action["simulation"]["mode"], "image")
+        self.assertEqual(action["simulation"]["patternKind"], "bars")
         self.assertEqual(args.port_spec, "AB" if config.IsProduction else "A")
         # Single ion column: the scan-select relay is the ion role, so it
         # follows external control instead of the constant electron enable.
@@ -113,6 +116,19 @@ class ScanConfigurationTest(unittest.TestCase):
         action["smhDeflection"]["correctionDacPinPlan"]["clock"] = "A2"
         with self.assertRaisesRegex(ValueError, "clock reuses pin A2"):
             configure_scan_args(config, action, SimpleNamespace())
+
+    def test_production_mode_and_takeover_switch_are_independent(self):
+        config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
+        action = GetStateConfigByName(config, "streamData")["actionData"]
+        for production in (False, True):
+            for takeover in (False, True):
+                with self.subTest(IsProduction=production, allowExternalTakeover=takeover):
+                    args = configure_scan_args(
+                        {"IsProduction": production, "allowExternalTakeover": takeover},
+                        action,
+                        SimpleNamespace(),
+                    )
+                    self.assertIs(args.allow_external_takeover, takeover)
 
     def test_b_only_pins_use_indices_relative_to_claimed_port(self):
         args = configure_scan_args(None, {"beam": {"ion": {"pinout": {"blank": "B2#,B3"}}}},
