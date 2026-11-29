@@ -32,11 +32,11 @@ export interface CustomPatternMatchState {
   matches: CustomPatternMatch[];
   error: string | null;
 }
-let matchState: CustomPatternMatchState = { requestId: 0, pattern: null, threshold: 0.98, thresholdMin: 0.7, status: "idle", matches: [], error: null };
+let matchState: CustomPatternMatchState = { requestId: 0, pattern: null, threshold: 0.99, thresholdMin: 0.7, status: "idle", matches: [], error: null };
 const matchListeners = new Set<() => void>();
 const subscribeMatch = (fn: () => void) => { matchListeners.add(fn); return () => { matchListeners.delete(fn); }; };
 const publishMatch = () => matchListeners.forEach(fn => fn());
-export const requestCustomPatternMatch = (pattern: CustomPattern, threshold = 0.98, thresholdMin = 0.7) => {
+export const requestCustomPatternMatch = (pattern: CustomPattern, threshold = 0.99, thresholdMin = 0.7) => {
   matchState = { requestId: matchState.requestId + 1, pattern, threshold, thresholdMin, status: "matching", matches: [], error: null };
   publishMatch();
   return matchState.requestId;
@@ -54,7 +54,7 @@ export const finishCustomPatternMatch = (requestId: number, matches: CustomPatte
 };
 export const resetCustomPatternMatch = () => {
   confirmed = null;
-  matchState = { requestId: matchState.requestId + 1, pattern: null, threshold: 0.98, thresholdMin: 0.7, status: "idle", matches: [], error: null };
+  matchState = { requestId: matchState.requestId + 1, pattern: null, threshold: 0.99, thresholdMin: 0.7, status: "idle", matches: [], error: null };
   listeners.forEach(fn => fn());
   publishMatch();
 };
@@ -73,7 +73,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   const [error, setError] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const [matchRangeMin, setMatchRangeMin] = useState(70);
-  const [matchRangeMax, setMatchRangeMax] = useState(98);
+  const [matchRangeMax, setMatchRangeMax] = useState(99);
   const [progressUpper, setProgressUpper] = useState<number | null>(null);
   const [searchText, setSearchText] = useState("");
   const [currentRole, setCurrentRole] = useState<number | null>(null);
