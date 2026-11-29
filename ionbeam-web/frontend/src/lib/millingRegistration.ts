@@ -51,6 +51,11 @@ function worldToDac(field: MillingProjection, x: number, y: number): [number, nu
   ];
 }
 
+export function millingReferenceCoordinate(point: {x: number; y: number}, field: MillingProjection): {x: number; y: number} {
+  const [x, y] = worldToDac(field, point.x, point.y);
+  return {x: x / DAC_MAX, y: y / DAC_MAX};
+}
+
 function maxDacShift(field: MillingProjection, limitUm: number): [number, number] {
   const zero = worldToDac(field, 0, 0);
   const diagonal = worldToDac(field, limitUm, limitUm);
@@ -77,25 +82,41 @@ export function encodeRegistrationFrame(samples: Uint16Array, mask: Uint8Array):
   return btoa(parts.join(""));
 }
 
-export function registrationMask(bounds: ROIRequest, field: MillingProjection, resolution: number, limitUm = DEFAULT_MILLING_DRIFT_LIMIT_UM): {pixels: Uint8Array; encoded: string} | null {
+export function registrationMask(bounds: ROIRequest, field: MillingProjection, resolution: number, limitUm = DEFAULT_MILLING_DRIFT_LIMIT_UM,
+  selection?: {x: number; y: number; radius: number} | null): {pixels: Uint8Array; encoded: string} | null {
+  if (selection && (![selection.x, selection.y, selection.radius].every(Number.isFinite) || selection.x < 0 || selection.x > 1 ||
+      selection.y < 0 || selection.y > 1 || selection.radius <= 0 || selection.radius > 0.25)) return null;
+  const trackingRadius = selection
+    ? selection.radius + Math.hypot(...maxDacShift(field, limitUm)) / DAC_MAX
+    : 0;
+  if (selection && (trackingRadius > 0.5 || selection.x - trackingRadius < 0 || selection.x + trackingRadius > 1 ||
+      selection.y - trackingRadius < 0 || selection.y + trackingRadius > 1)) return null;
   const padded = paddedBounds(bounds, limitUm);
   const pitch = registrationPitch(resolution);
   const pixels = new Uint8Array(resolution ** 2);
-  let included = 0;
+  let included = 0, selected = 0;
   // Test the physical bounds at the actual raster DAC positions, including
   // when calibration rotates or shears the field.
   for (let y = 0; y < resolution; y++) {
     for (let x = 0; x < resolution; x++) {
+      if (selection) {
+        const dx = (x + 0.5) / resolution - selection.x;
+        const dy = (y + 0.5) / resolution - selection.y;
+        if (dx * dx + dy * dy > trackingRadius * trackingRadius) continue;
+        selected++;
+      }
       const [wx, wy] = projectedDac(x * pitch, y * pitch, field);
-      if (wx < padded.x_start - 1e-9 || wx > padded.x_end + 1e-9 ||
-          wy < padded.y_start - 1e-9 || wy > padded.y_end + 1e-9) {
+      const outsidePattern = wx < padded.x_start - 1e-9 || wx > padded.x_end + 1e-9 ||
+        wy < padded.y_start - 1e-9 || wy > padded.y_end + 1e-9;
+      if (outsidePattern) {
         pixels[y * resolution + x] = 1;
         included++;
       }
     }
   }
-  // The matcher requires at least one fifth of a frame in common.
-  if (included < pixels.length / 5) return null;
+  // A manually selected feature can be a small fraction of the full raster.
+  // Require that the whole selection stays outside the padded milling ROI.
+  if (selection ? selected < pixels.length * 0.002 || included < selected * 0.98 : included < pixels.length / 5) return null;
   const chunks: string[] = [];
   for (let i = 0; i < pixels.length; i += 8192) chunks.push(String.fromCharCode(...pixels.subarray(i, i + 8192)));
   return {pixels, encoded: btoa(chunks.join(""))};

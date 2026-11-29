@@ -60,9 +60,9 @@ export const resetCustomPatternMatch = () => {
 };
 export const useCustomPatternMatchState = () => useSyncExternalStore(subscribeMatch, () => matchState, () => matchState);
 
-export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailable = false, defaultWedges, registrationPanel, hasCanvasRoi = false }: {
+export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailable = false, defaultWedges, referencePanel, registrationPanel, hasCanvasRoi = false }: {
   onSelect?: (pattern: CustomPattern) => void; onResetPatternCards?: () => void;
-  imageAvailable?: boolean; defaultWedges?: ReactNode; registrationPanel?: ReactNode; hasCanvasRoi?: boolean;
+  imageAvailable?: boolean; defaultWedges?: ReactNode; referencePanel?: ReactNode; registrationPanel?: ReactNode; hasCanvasRoi?: boolean;
 }) {
   const { t } = useTranslation();
   const tr = (key: string, fallback: string) => { const text = t(key as TranslationKey); return text === key ? fallback : text; };
@@ -223,6 +223,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
     </div>
     <div className="card__body custom-patterns-card__body" hidden={collapsed}>
       {defaultWedges}
+      {referencePanel}
       {error && <p className="patterns-card__status patterns-card__status--error" role="alert">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="patterns-card__status">{tr("processing.table.customEmpty", "No custom patterns yet.")}</p>}
       <div className="custom-pattern-match-row">

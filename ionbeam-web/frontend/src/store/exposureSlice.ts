@@ -34,6 +34,9 @@ export interface ExposureState {
   millingChangeThresholdPercent: number;
   millingRegistrationResolution: number | null;
   millingDriftLimitUm: number;
+  millingReferenceSelection: {x: number; y: number; radius: number; canvas?: {x: number; y: number; radius: number}} | null;
+  millingReferenceSelectionActive: boolean;
+  advancedMillingContext: boolean;
   pauseAfterView: boolean;
   viewZoom: number;
   phase: ExposurePhase;
@@ -54,6 +57,7 @@ export interface ExposureState {
 const initialState: ExposureState = {
   mode: "milling", millingChangeThresholdPercent: 10, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
+  millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
 };
 
@@ -74,6 +78,19 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   setMillingDriftLimitUm(s, a: PayloadAction<number>) {
     if (!exposureBusy(s.phase) && Number.isFinite(a.payload) && a.payload >= 0)
       s.millingDriftLimitUm = a.payload;
+  },
+  setMillingReferenceSelectionActive(s, a: PayloadAction<boolean>) {
+    if (!exposureBusy(s.phase)) s.millingReferenceSelectionActive = a.payload;
+  },
+  setAdvancedMillingContext(s, a: PayloadAction<boolean>) {
+    s.advancedMillingContext = a.payload;
+    if (!a.payload) s.millingReferenceSelectionActive = false;
+  },
+  setMillingReferenceSelection(s, a: PayloadAction<{x: number; y: number; radius: number; canvas?: {x: number; y: number; radius: number}} | null>) {
+    if (!exposureBusy(s.phase)) {
+      s.millingReferenceSelection = a.payload;
+      s.millingReferenceSelectionActive = false;
+    }
   },
   setExposureMode(s, a: PayloadAction<"auto" | "milling">) { if (!exposureBusy(s.phase)) s.mode = a.payload; },
   setExposureParallel(s, a: PayloadAction<boolean>) { if (!exposureBusy(s.phase)) s.parallel = a.payload; },
@@ -210,7 +227,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
+export const { setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied } = slice.actions;

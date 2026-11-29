@@ -8276,6 +8276,7 @@ body {
 .roi-pattern-overlay--idle {
   cursor: default;
 }
+.roi-pattern-overlay--reference { cursor: crosshair; }
 
 /* Processing shares Scan's header controls and image-grid layout. */
 .processing-layout-controls { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -8552,6 +8553,11 @@ body {
 .lens-depth-formula { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 .exposure-lattice-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; overflow: hidden; }
+.pattern-reference-guide rect { fill: rgba(8, 15, 30, 0.92); stroke: #ef4444; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pattern-reference-guide text { fill: #fff; font: 600 12px sans-serif; }
+.pattern-reference-guide .pattern-reference-guide__hint { fill: #fecaca; font-size: 10px; font-weight: 400; }
+.pattern-reference-mark { fill: rgba(248, 113, 113, 0.12); stroke: #ef4444; stroke-width: 1.25; vector-effect: non-scaling-stroke; cursor: grab; }
+.pattern-reference-center line { stroke: #ef4444; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .exposure-view-canvas { position: absolute; inset: 0; z-index: 16; width: 100%; height: 100%; opacity: 0.9; pointer-events: none; }
 .exposure-lattice-message { display: grid; gap: 5px; margin-top: 8px; padding: 9px 12px; border: 1px solid var(--c-border); border-radius: 6px; background: var(--c-panel); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .exposure-lattice-message--view { border-color: color-mix(in srgb, var(--c-accent) 52%, var(--c-border)); background: color-mix(in srgb, var(--c-accent) 7%, var(--c-panel)); }
@@ -8574,6 +8580,14 @@ body {
 .patterns-exposure__controls { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .patterns-exposure__controls > * { flex-shrink: 0; white-space: nowrap; }
 .patterns-exposure__controls > .checkbox:first-child { margin-right: 0; }
+.milling-reference-control { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 9px; border: 1px solid var(--c-border); border-radius: 7px; background: var(--c-panel); color: var(--c-muted); font-size: 11px; }
+.milling-reference-control--active { border-color: #ef4444; background: color-mix(in srgb, #ef4444 8%, var(--c-panel)); }
+.milling-reference-control--selected { border-color: color-mix(in srgb, var(--c-accent) 55%, var(--c-border)); }
+.milling-reference-control__step { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--c-border); border-radius: 50%; color: var(--c-text); font-size: 11px; font-weight: 700; }
+.milling-reference-control__copy { display: grid; gap: 2px; min-width: 0; }
+.milling-reference-control__copy strong { color: var(--c-text); font-size: 12px; }
+.milling-reference-control__actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.milling-reference-control .btn { min-height: 28px; padding: 4px 9px; font-size: 11px; }
 .patterns-exposure__zoom { display: flex; align-items: center; gap: 4px; margin-right: auto; font-size: 13px; }
 .patterns-exposure__zoom .number-stepper { width: 64px; }
 .patterns-exposure__zoom > .icon { width: 21px; height: 21px; flex-shrink: 0; color: var(--c-btn-primary-bord); }

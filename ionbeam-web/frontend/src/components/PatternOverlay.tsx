@@ -22,6 +22,8 @@ import { MODEL_REGISTRY, lineRoi, patternDisplayBounds, cleaningLines, stairRect
 import { resolveStairSteps, type StairRecipeDefaults, type StairStepOverride } from "../lib/stairRecipe";
 import { ROI_CANVAS_EDGE, imageWorldBounds, viewportBounds, worldToCanvasX, worldToCanvasY } from "../lib/roiGeometry";
 import { useAppDispatch, useAppSelector, useWorkspaceActive } from "../store";
+import { setMillingReferenceSelection, setMillingReferenceSelectionActive } from "../store/exposureSlice";
+import { millingReferenceCoordinate } from "../lib/millingRegistration";
 import { useTranslation } from "../i18n";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
@@ -38,6 +40,7 @@ type Corner = "nw" | "ne" | "sw" | "se";
 const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 
 type Pt = { x: number; y: number };
+type ReferenceDrag = { mode: "new" | "move" | "resize"; center: Pt; origin: Pt; start: Pt; radius: number };
 
 export interface CanvasOverlayApi {
   /** Pointer position in canvas pixels (0..640), orientation-corrected and clamped to the viewport. */
@@ -67,12 +70,15 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const [grayTooltip, setGrayTooltip] = useState<{ x: number; y: number; value: number } | null>(null);
   const roi = useAppSelector((s) => s.scan.roi);
   const milling = useAppSelector(s => s.exposure.mode === "milling");
+  const referenceSelectionActive = useAppSelector(s => s.exposure.millingReferenceSelectionActive);
+  const referenceSelection = useAppSelector(s => s.exposure.millingReferenceSelection);
   const { specs, instances, activeKey, stairReceipes } = useAppSelector((s) => s.processing);
   const customMatch = useCustomPatternMatchState();
   const appliedCustomMatchId = useRef(0);
   const materials = useAppSelector((s) => s.processing.materials);
   const [, repaint] = useReducer((n: number) => n + 1, 0);
   const draft = useRef<Draft | null>(null);
+  const referenceDrag = useRef<ReferenceDrag | null>(null);
   const edit = useRef<{ key: string; start: Pt; original: PatternRoi; corner: Corner | null; inner: boolean } | null>(null);
   const active = specs.find((s) => s.key === activeKey) ?? null;
   const rangedMaterials = materials.filter(material => material.grayValueRange);
@@ -203,12 +209,49 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
 
+  function referenceFromCanvas(center: Pt, radiusPx: number) {
+    const normalizedCenter = millingReferenceCoordinate(api.toWorld(center), roi);
+    let radius = 0;
+    for (let index = 0; index < 8; index++) {
+      const angle = index * Math.PI / 4;
+      const edge = api.toWorld({x: center.x + Math.cos(angle) * radiusPx,
+        y: center.y + Math.sin(angle) * radiusPx});
+      const normalizedEdge = millingReferenceCoordinate(edge, roi);
+      radius = Math.max(radius, Math.hypot(normalizedEdge.x - normalizedCenter.x, normalizedEdge.y - normalizedCenter.y));
+    }
+    return {...normalizedCenter, radius, canvas: {x: center.x, y: center.y, radius: radiusPx}};
+  }
+
   function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
     if (e.button === 2) {
+      if (referenceSelectionActive) dispatch(setMillingReferenceSelectionActive(false));
       cancel();
       return;
     }
     if (e.button !== 0 || disabled) return;
+    if (referenceSelectionActive) {
+      e.stopPropagation?.(); e.preventDefault();
+      cancel();
+      setGrayTooltip(null);
+      const center = api.pointFromClient(e.clientX, e.clientY);
+      referenceDrag.current = {mode: "new", center, origin: center, start: center, radius: 0};
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      repaint();
+      return;
+    }
+    const referenceTarget = (e.target as Element | undefined)?.closest("[data-reference-mark]");
+    if (referenceTarget && referenceSelection?.canvas) {
+      e.stopPropagation?.(); e.preventDefault();
+      setGrayTooltip(null);
+      const start = api.pointFromClient(e.clientX, e.clientY);
+      const origin = {x: referenceSelection.canvas.x, y: referenceSelection.canvas.y};
+      const distance = Math.hypot(start.x - origin.x, start.y - origin.y);
+      referenceDrag.current = {mode: Math.abs(distance - referenceSelection.canvas.radius) <= 14 ? "resize" : "move",
+        center: origin, origin, start, radius: referenceSelection.canvas.radius};
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      repaint();
+      return;
+    }
     if ((e.target as Element | undefined)?.closest("[data-pattern-menu]")) return;
     e.stopPropagation?.();
     setMenu(null);
@@ -253,6 +296,18 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   }
 
   function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
+    if (referenceSelectionActive || referenceDrag.current) {
+      setGrayTooltip(null);
+      if (referenceDrag.current) {
+        const p = api.pointFromClient(e.clientX, e.clientY);
+        const drag = referenceDrag.current;
+        if (drag.mode === "new") drag.radius = Math.hypot(p.x - drag.start.x, p.y - drag.start.y);
+        else if (drag.mode === "move") drag.center = {x: drag.origin.x + p.x - drag.start.x, y: drag.origin.y + p.y - drag.start.y};
+        else drag.radius = Math.max(32, Math.min(160, Math.hypot(p.x - drag.origin.x, p.y - drag.origin.y)));
+        repaint();
+      }
+      return;
+    }
     if (e.pointerType === "touch") {
       setGrayTooltip(null);
     } else {
@@ -339,6 +394,22 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   }
 
   function onPointerUp(e: ReactPointerEvent<SVGSVGElement>) {
+    if (referenceDrag.current && e.button === 0) {
+      e.preventDefault(); e.stopPropagation?.();
+      const drag = referenceDrag.current;
+      const end = api.pointFromClient(e.clientX, e.clientY);
+      const center = drag.mode === "move"
+        ? {x: drag.origin.x + end.x - drag.start.x, y: drag.origin.y + end.y - drag.start.y}
+        : drag.origin;
+      const radiusPx = drag.mode === "new" ? Math.hypot(end.x - drag.start.x, end.y - drag.start.y)
+        : drag.mode === "resize" ? Math.max(32, Math.min(160, Math.hypot(end.x - drag.origin.x, end.y - drag.origin.y)))
+        : drag.radius;
+      referenceDrag.current = null;
+      if ((drag.mode !== "new" || radiusPx >= 32) && radiusPx <= 160)
+        dispatch(setMillingReferenceSelection(referenceFromCanvas(center, radiusPx)));
+      repaint();
+      return;
+    }
     if (edit.current) {
       onPointerMove(e);
       dispatch(commitPatternRoiEdit({ key: edit.current.key, original: edit.current.original }));
@@ -399,15 +470,16 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   return (
     <>
     <svg
-      className={`roi-canvas-layer roi-pattern-overlay${active ? "" : " roi-pattern-overlay--idle"}`}
+      className={`roi-canvas-layer roi-pattern-overlay${active ? "" : " roi-pattern-overlay--idle"}${referenceSelectionActive ? " roi-pattern-overlay--reference" : ""}`}
       viewBox={`0 0 ${ROI_CANVAS_EDGE} ${ROI_CANVAS_EDGE}`}
       preserveAspectRatio="none"
       data-testid="pattern-overlay"
+      aria-label={referenceSelectionActive ? t("processing.advanced.referenceOverlayLabel") : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerLeave={onPointerLeave}
-      onPointerCancel={cancel}
+      onPointerCancel={() => { referenceDrag.current = null; cancel(); }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation?.();
@@ -423,6 +495,11 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
         }
       }}
     >
+      {referenceSelectionActive && <g className="pattern-reference-guide" pointerEvents="none">
+        <rect x="12" y="12" width="330" height="44" rx="6" />
+        <text x="24" y="31">{t("processing.advanced.referenceTitle")}</text>
+        <text x="24" y="47" className="pattern-reference-guide__hint">{t("processing.advanced.referenceOverlayPrompt")}</text>
+      </g>}
       {specs.filter(spec => !milling || spec.key === activeKey).map((spec) => {
         const inst = instances[spec.key];
         return inst?.roi ? (
@@ -494,6 +571,20 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
           fill="none" stroke={ACTIVE_COLOR} strokeWidth={1.5} strokeDasharray="5 4" vectorEffect="non-scaling-stroke"
         />
       )}
+      {referenceDrag.current && <circle className="pattern-reference-mark" cx={referenceDrag.current.center.x}
+        cy={referenceDrag.current.center.y} r={referenceDrag.current.radius} pointerEvents="none" />}
+      {!referenceDrag.current && referenceSelection?.canvas && <circle className="pattern-reference-mark"
+        data-reference-mark="true" cx={referenceSelection.canvas.x} cy={referenceSelection.canvas.y}
+        r={referenceSelection.canvas.radius} pointerEvents="all">
+        <title>{t("processing.advanced.referenceDragHelp")}</title>
+      </circle>}
+      {(referenceDrag.current || referenceSelection?.canvas) && (() => {
+        const center = referenceDrag.current?.center ?? referenceSelection!.canvas!;
+        return <g className="pattern-reference-center" pointerEvents="none">
+          <line x1={center.x - 5} y1={center.y} x2={center.x + 5} y2={center.y} />
+          <line x1={center.x} y1={center.y - 5} x2={center.x} y2={center.y + 5} />
+        </g>;
+      })()}
     </svg>
     {workspaceActive && grayTooltip && createPortal(
       <div className="roi-gray-tooltip" style={{ left: grayTooltip.x, top: grayTooltip.y }} role="tooltip">

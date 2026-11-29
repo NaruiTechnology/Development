@@ -81,7 +81,8 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
     reference = _decode(request.reference, resolution, "<u2").astype(np.float64)
     current = _decode(request.current, resolution, "<u2").astype(np.float64)
     mask = _decode(request.mask, resolution, "u1").astype(bool)
-    if mask.mean() < 0.1:
+    selected_pixels = int(mask.sum())
+    if selected_pixels < max(256, int(resolution ** 2 * 0.002)):
         return MillingMatch(None, None, None, 0, "insufficient_unmasked_area")
 
     rx, ry = request.radius_x, request.radius_y
@@ -113,7 +114,11 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
     covariance = corr(frm, fcm) - sum_a * sum_b / n
     denominator = np.sqrt(np.maximum(0, var_a) * np.maximum(0, var_b))
     scores = np.full(count.shape, -1.0)
-    valid = (count >= resolution ** 2 / 5) & (denominator > 0)
+    # Manual reference selections intentionally cover a local image feature,
+    # not a fifth of the full field. Keep enough selected pixels in common
+    # in common and enforce a small absolute floor against tiny accidental masks.
+    min_overlap = max(256, selected_pixels * 0.35)
+    valid = (count >= min_overlap) & (denominator > 0)
     np.divide(covariance, denominator, out=scores, where=valid)
     np.clip(scores, -1, 1, out=scores)
 

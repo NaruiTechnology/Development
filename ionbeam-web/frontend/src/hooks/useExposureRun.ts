@@ -339,6 +339,8 @@ export function useExposureRun() {
     try {
       const milling = snapshot.exposure.mode === "milling";
       const advancedMilling = milling && registerMilling;
+      const referenceSelection = snapshot.exposure.millingReferenceSelection;
+      if (advancedMilling && !referenceSelection) throw new Error(t("processing.advanced.referenceSelectionRequired"));
       const activePattern = snapshot.processing.activeKey;
       const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
         ? activePattern
@@ -410,13 +412,13 @@ export function useExposureRun() {
       if (!milling && snapshot.exposure.parallel && plannedEntries.some(e => e.node.exposure?.model === "CleaningLineModel"))
         throw new Error("Cleaning lines require serial exposure (Parallel off).");
       const mask = registrationBounds && registrationResolution !== undefined
-        ? registrationMask(registrationBounds, field, registrationResolution, limitUm) : null;
+        ? registrationMask(registrationBounds, field, registrationResolution, limitUm, referenceSelection) : null;
       let captureRegistrationFrame: (() => Promise<string>) | undefined;
       const totalPasses = plannedEntries.reduce((total, entry) => total + entry.request.lattice!.passes, 0);
       if (advancedMilling && registrationResolution !== undefined) {
         if (!plannedEntries.every(e => latticeFitsWithOffset(e.request.lattice!, [0, 0])))
           throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
-        if (!mask) throw new Error(t("processing.advanced.noReference"));
+        if (!mask) throw new Error(t("processing.advanced.referenceSelectionInvalid"));
         dispatch(millingProgressUpdated({stage: "reference", totalPasses, frames: 1}));
         const settings = snapshot.scan.raster;
         const simulated = !scansUseHardware(snapshot.status.defaults.is_production, snapshot.status.sessionSimulation);

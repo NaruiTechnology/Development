@@ -1,9 +1,11 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { useExposureRun } from "../hooks/useExposureRun";
 import { useOtherWorkspaceBusy } from "../hooks/useScanWorkspace";
 import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm,
+  setMillingReferenceSelectionActive, setMillingReferenceSelection,
+  setAdvancedMillingContext,
   setExposureMode, setExposureParallel, setExposureViewZoom, setExposureViewPauseSeconds, setExposurePauseAfterView } from "../store/exposureSlice";
 import { applyMillingPassDefaults } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -68,6 +70,36 @@ export function MillingRegistrationPanel({ resolutions, resolution, driftLimitIn
   </div>;
 }
 
+export function MillingReferenceSelectionPanel() {
+  const {t} = useTranslation(), dispatch = useAppDispatch();
+  const selection = useAppSelector(s => s.exposure.millingReferenceSelection);
+  const selectionActive = useAppSelector(s => s.exposure.millingReferenceSelectionActive);
+  const phase = useAppSelector(s => s.exposure.phase);
+  const viewPhase = useAppSelector(s => s.exposure.viewPhase);
+  const {scanBusy, otherBusy} = useExposureScanLocks();
+  const busy = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
+  return <section className={`milling-reference-control${selectionActive ? " milling-reference-control--active" : selection ? " milling-reference-control--selected" : ""}`}>
+    <span className="milling-reference-control__step">{selection ? "✓" : "1"}</span>
+    <div className="milling-reference-control__copy">
+      <strong>{t("processing.advanced.referenceTitle")}</strong>
+      <span role="status">{t(selectionActive ? "processing.advanced.referencePrompt"
+        : selection ? "processing.advanced.referenceSelected" : "processing.advanced.referenceInstruction")}</span>
+    </div>
+    <div className="milling-reference-control__actions">
+      <button type="button" className={`btn btn--secondary${selectionActive ? " is-active" : ""}`}
+        disabled={busy || scanBusy || otherBusy}
+        onClick={() => dispatch(setMillingReferenceSelectionActive(!selectionActive))}>
+        {t(selectionActive ? "processing.advanced.referenceCancel"
+          : selection ? "processing.advanced.referenceChange" : "processing.advanced.referenceSelect")}
+      </button>
+      {selection && <button type="button" className="btn btn--secondary"
+        disabled={busy} onClick={() => dispatch(setMillingReferenceSelection(null))}>
+        {t("processing.advanced.referenceClear")}
+      </button>}
+    </div>
+  </section>;
+}
+
 export function ExposureControls({disabled = false, showView = true, advancedMilling = false,
   registrationUnavailable = false, driftLimitInvalid = false}: {
   disabled?: boolean;
@@ -78,6 +110,10 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
 }) {
   const {t} = useTranslation(), dispatch = useAppDispatch();
   const {state, start, stop, view, resume} = useExposureRun();
+  useEffect(() => {
+    dispatch(setAdvancedMillingContext(advancedMilling));
+    return () => { dispatch(setAdvancedMillingContext(false)); };
+  }, [advancedMilling, dispatch]);
   const tab = state.mode;
   const setTab = (mode: "auto" | "milling") => {
     if (exposureBusy(state.phase)) return;
@@ -92,7 +128,8 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const busy = exposureBusy(state.phase) || viewBusy;
   const enabled = patterns.specs.filter(spec => (tab !== "milling" || spec.key === patterns.activeKey) && patterns.instances[spec.key]?.enabled && patterns.instances[spec.key]?.roi);
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
-  const startDisabled = disabled || !defaultsReady || registrationUnavailable || driftLimitInvalid || busy || scanBusy || otherBusy || patterns.status !== "ready" || !patterns.lensLookup || !enabled.length || serialRequired;
+  const referenceRequired = advancedMilling && tab === "milling" && !state.millingReferenceSelection;
+  const startDisabled = disabled || !defaultsReady || registrationUnavailable || driftLimitInvalid || busy || scanBusy || otherBusy || patterns.status !== "ready" || !patterns.lensLookup || !enabled.length || serialRequired || referenceRequired;
   return <div className="patterns-exposure" role="group" aria-label={t("processing.exposure.card")}>
       <div className="patterns-exposure__tabs" role="tablist" aria-label={t("processing.exposure.card")}>
         {(["milling", "auto"] as const).map(name => <button type="button" role="tab" key={name}
@@ -131,7 +168,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
             ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
                 onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
             : <button type="button" className="btn btn--primary" disabled={startDisabled}
-                title={serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
+                title={referenceRequired ? t("processing.advanced.referenceRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
                   ? t("processing.advanced.serviceError") : driftLimitInvalid
                     ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
                 onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
