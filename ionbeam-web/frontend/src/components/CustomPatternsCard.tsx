@@ -8,6 +8,7 @@ import { LoadingSpinner } from "./LoadingSpinner";
 import { useTranslation, type TranslationKey } from "../i18n";
 import { fetchCurrentRole } from "../lib/calibrationApi";
 import { ROLE_SUPER_USER } from "../lib/calibrationModel";
+import { useAppSelector } from "../store";
 
 // Pattern confirmed with the Select button. Shared so other Patterns components can consume it.
 let confirmed: CustomPattern | null = null;
@@ -81,6 +82,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const confirmedPattern = useConfirmedCustomPattern();
   const match = useCustomPatternMatchState();
+  const appliedCorrectionCount = useAppSelector(s => s.exposure.millingProgress?.appliedCorrectionCount ?? 0);
   useEffect(() => {
     if (hasCanvasRoi) setTilesCollapsed(true);
   }, [hasCanvasRoi]);
@@ -242,7 +244,14 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
               min={10} max={100} step={1} value={matchRangeMin} disabled={match.status === "matching"}
               aria-label={tr("processing.customPatterns.matchRangeMin", "Minimum match range")}
               onChange={event => { setMatchRangeMin(Math.min(Number(event.target.value), matchRangeMax)); setProgressUpper(null); }} />
-            <input type="range" className={shownUpper <= matchRangeMin ? "custom-pattern-range-upper--at-limit" : undefined}
+            <input type="range" className={[
+              shownUpper <= matchRangeMin ? "custom-pattern-range-upper--at-limit" : "",
+              match.status === "complete" && match.matches.length > 0
+                ? appliedCorrectionCount % 2 === 0
+                  ? "custom-pattern-range-upper--matched"
+                  : "custom-pattern-range-upper--matched-alternate"
+                : "",
+            ].filter(Boolean).join(" ") || undefined}
               min={10} max={100} step={1} value={shownUpper} disabled={match.status === "matching"}
               aria-label={tr("processing.customPatterns.matchRangeMax", "Maximum match range")}
               onChange={event => { setMatchRangeMax(Number(event.target.value)); setProgressUpper(null); }} />

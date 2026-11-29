@@ -55,6 +55,8 @@ export interface LevelWedgeProps {
   /** Optional third handle for adjusting the minimum auto window width. */
   autoWindow?: number;
   onAutoWindowChange?: (width: number) => void;
+  sharpness?: number;
+  onSharpnessChange?: (value: number) => void;
 }
 
 type DragKind = "low" | "high" | "region" | "window";
@@ -72,6 +74,8 @@ export function LevelWedge({
   codeOffset = 0,
   autoWindow,
   onAutoWindowChange,
+  sharpness = 50,
+  onSharpnessChange,
 }: LevelWedgeProps) {
   const { t } = useTranslation();
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -309,6 +313,22 @@ export function LevelWedge({
         <HelpPopover title={t("canvas.wedge.help.title")} ariaLabel={t("canvas.wedge.help.aria")}>
           <p>{t("canvas.wedge.help.body")}</p>
         </HelpPopover>
+      </div>
+      <div className="live-sharpen-control" role="group" aria-label={t("processing.liveView.sharpness")}>
+        <div className="live-sharpen-control__label">
+          <span>{t("processing.liveView.sharpness.short")}</span><output aria-live="off">{sharpness}%</output>
+        </div>
+        <div className="patterns-exposure__pause-slider">
+          <div className="patterns-exposure__pause-track" />
+          <div className="patterns-exposure__pause-ticks" aria-hidden="true">
+            {[0, 25, 50, 75, 100].map(value => <span key={value} className="patterns-exposure__pause-tick--major"
+              style={{ left: `${value}%` }}><i>{value}</i></span>)}
+          </div>
+          <input type="range" min={0} max={100} step={1} value={sharpness}
+            aria-label={t("processing.liveView.sharpness")} aria-valuetext={`${sharpness}%`}
+            disabled={disabled || !onSharpnessChange}
+            onChange={event => onSharpnessChange?.(Number(event.target.value))} />
+        </div>
       </div>
     </div>
   );

@@ -29,6 +29,7 @@ export interface MillingProgress {
   timing?: {captureMs: number; matchMs: number; exposureMs: number; otherMs: number; cycleMs: number};
   match?: MillingMatchReport;
   recentCorrections: MillingMatchReport[];
+  appliedCorrectionCount: number;
 }
 export interface ExposureState {
   mode: "auto" | "milling";
@@ -58,7 +59,7 @@ export interface ExposureState {
   viewExpectedSamples: number;
 }
 const initialState: ExposureState = {
-  mode: "milling", millingChangeThresholdPercent: 10, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
+  mode: "milling", millingChangeThresholdPercent: 50, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
@@ -111,7 +112,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   },
   millingProgressStarted(s) {
     s.millingProgress = {stage: "preparing", pass: 0, totalPasses: 0, frames: 0, captured: 0,
-      referenceReady: false, recentCorrections: []};
+      referenceReady: false, recentCorrections: [], appliedCorrectionCount: 0};
   },
   millingProgressUpdated(s, a: PayloadAction<Partial<MillingProgress>>) {
     if (s.millingProgress) Object.assign(s.millingProgress, a.payload);
@@ -121,6 +122,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     s.millingProgress.match = a.payload;
     s.millingProgress.recentCorrections.unshift(a.payload);
     if (s.millingProgress.recentCorrections.length > 20) s.millingProgress.recentCorrections.pop();
+    if (a.payload.correction?.applied) s.millingProgress.appliedCorrectionCount++;
   },
   exposureViewChanged(s, a: PayloadAction<{phase: ExposureViewPhase; error?: string}>) {
     s.viewPhase = a.payload.phase;

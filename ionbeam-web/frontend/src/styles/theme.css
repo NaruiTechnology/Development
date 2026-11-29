@@ -8565,6 +8565,7 @@ body {
 .exposure-lattice-message--view { border-color: color-mix(in srgb, var(--c-accent) 52%, var(--c-border)); background: color-mix(in srgb, var(--c-accent) 7%, var(--c-panel)); }
 .exposure-lattice-message--pattern { border-left: 3px solid var(--c-border); }
 .exposure-lattice-message__data { color: var(--c-accent); font-family: var(--font-mono); }
+.exposure-lattice-message__correction--applied { color: #f59e0b; }
 .milling-message__live { display: grid; gap: 4px; }
 .milling-message__history { max-height: 12em; overflow: auto; margin: 4px 0 0; padding-inline-start: 1.5em; }
 .exposure-lattice-message--error { color: var(--c-danger); border-color: var(--c-danger); }
@@ -8863,6 +8864,10 @@ body {
 .custom-pattern-range-slider input.custom-pattern-range-lower--at-limit::-webkit-slider-thumb { border-top-color: #ff4545; }
 .custom-pattern-range-slider input.custom-pattern-range-upper--at-limit::-moz-range-thumb,
 .custom-pattern-range-slider input.custom-pattern-range-lower--at-limit::-moz-range-thumb { border-top-color: #ff4545; }
+.custom-pattern-range-slider input.custom-pattern-range-upper--matched::-webkit-slider-thumb,
+.custom-pattern-range-slider input.custom-pattern-range-upper--matched::-moz-range-thumb { border-top-color: #fff; }
+.custom-pattern-range-slider input.custom-pattern-range-upper--matched-alternate::-webkit-slider-thumb,
+.custom-pattern-range-slider input.custom-pattern-range-upper--matched-alternate::-moz-range-thumb { border-top-color: lawngreen; }
 .custom-pattern-range-slider[aria-disabled="true"] input { opacity: .5; }
 .custom-pattern-range-slider[aria-disabled="false"] { cursor: pointer; }
 .custom-pattern-match-number { display: flex; align-items: center; gap: 5px; color: lawngreen; }

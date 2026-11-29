@@ -40,7 +40,7 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   const setSetting=effectiveMode==="change"?setDeltaSetting:setRawSetting;
   const [strength,setStrength]=useState(75);
   const [autoWindowPercent,setAutoWindowPercent]=useState(12);
-  const [sharpness,setSharpness]=useState(25);
+  const [sharpness,setSharpness]=useState(50);
   const [band,setBand]=useState<[number,number]>([0,16383]),[bandEnabled,setBandEnabled]=useState(true);
   const minimumWindow=Math.round((effectiveMode==="change"?LIVE_FULL_SCALE*2:LIVE_FULL_SCALE)*autoWindowPercent/100);
   const rawStats=useMemo(()=>liveStatistics(frame?.pixels??[],frame?.valid??[]),[frame]);
@@ -168,29 +168,10 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
       <LevelWedge histogram={histogram} levels={levels}
         fullScale={effectiveMode==="change"?LIVE_FULL_SCALE*2:LIVE_FULL_SCALE} codeOffset={effectiveMode==="change"?CHANGE_ZERO:0}
         autoWindow={setting.mode==="auto"?minimumWindow:undefined}
+        sharpness={sharpness} onSharpnessChange={setSharpness}
         onAutoWindowChange={width=>setAutoWindowPercent(Math.max(2,Math.min(50,width/(effectiveMode==="change"?LIVE_FULL_SCALE*2:LIVE_FULL_SCALE)*100)))}
         auto={setting.mode==="auto"} onChange={next=>setSetting({mode:"manual",...next})} onAuto={()=>setSetting({mode:"auto"})}
         disabled={!stats.count||!source}/>
-      <div className="live-sharpen-control" role="group" aria-label={t("processing.liveView.sharpness")}>
-        <div className="live-sharpen-control__label">
-          <span>{t("processing.liveView.sharpness.short")}</span><output aria-live="off">{sharpness}%</output>
-        </div>
-        <div className="patterns-exposure__pause-slider" onClick={event=>{
-          if(event.button!==0||event.target instanceof HTMLInputElement)return;
-          const rect=event.currentTarget.getBoundingClientRect();
-          const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-4)/Math.max(1,rect.width-8)));
-          setSharpness(Math.max(0,Math.min(100,sharpness+(ratio<sharpness/100?-1:1))));
-        }}>
-          <div className="patterns-exposure__pause-track" />
-          <div className="patterns-exposure__pause-ticks" aria-hidden="true">
-            {[0,25,50,75,100].map(value=><span key={value} className="patterns-exposure__pause-tick--major"
-              style={{left:`${value}%`}}><i>{value}</i></span>)}
-          </div>
-          <input type="range" min={0} max={100} step={1} value={sharpness}
-            aria-label={t("processing.liveView.sharpness")} aria-valuetext={`${sharpness}%`}
-            onChange={e=>setSharpness(Number(e.target.value))}/>
-        </div>
-      </div>
     </div>,contrastHost)}
     {toolsHost&&effectiveMode==="normalize"&&createPortal(<div className="live-normalize-toolbar">
       <label><input type="checkbox" aria-label="Enable LiveView normalization range" checked={bandEnabled} onChange={e=>setBandEnabled(e.target.checked)}/> Brighten range (ADC)</label>

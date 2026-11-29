@@ -51,6 +51,7 @@ import {
 import { useTranslation, type TranslationApi, type TranslationKey } from "../i18n";
 import { Icon } from "./Icon";
 import { LevelWedge } from "./LevelWedge";
+import { sharpenGrayImage } from "../lib/sharpenGray";
 import { NumberStepperInput } from "./NumberStepperField";
 import { useLevelSetting } from "../hooks/useLevelSetting";
 import {
@@ -252,6 +253,7 @@ export function ROIEditor({
     }) : backgroundGrayHist;
   }, [backgroundGrayHist, processingPreview, viewFrames, milling]);
   const [levelSetting, setLevelSetting] = useLevelSetting(ROI_LEVEL_KEY);
+  const [sharpness, setSharpness] = useState(50);
   const levels = useMemo(() => resolveRoiLevels(grayHist, levelSetting), [grayHist, levelSetting]);
   const lut = useMemo(() => grayLevelLut(levels), [levels]);
   // Repaint at most once per animation frame while a wedge handle is dragged.
@@ -271,6 +273,11 @@ export function ROIEditor({
     [setLevelSetting],
   );
   const handleWedgeAuto = useCallback(() => setLevelSetting(AUTO_LEVELS), [setLevelSetting]);
+  useEffect(() => {
+    drawBaseCanvas();
+    drawHighlightMask();
+    drawAnnotationLayer();
+  }, [sharpness]);
   useEffect(
     () => () => {
       if (levelFrameRef.current !== null) window.cancelAnimationFrame(levelFrameRef.current);
@@ -1100,6 +1107,11 @@ export function ROIEditor({
         liveContext.putImageData(pixels, 0, 0);
         ctx.drawImage(live, 0, 0);
       }
+    }
+    if (sharpness > 0) {
+      const image = ctx.getImageData(0, 0, ROI_CANVAS_EDGE, ROI_CANVAS_EDGE);
+      sharpenGrayImage(image.data, image.width, image.height, sharpness);
+      ctx.putImageData(image, 0, 0);
     }
     schedulePatternAverages();
   }
@@ -2353,6 +2365,7 @@ export function ROIEditor({
           auto={levelSetting.mode === "auto"}
           onChange={handleWedgeChange}
           onAuto={handleWedgeAuto}
+          sharpness={sharpness} onSharpnessChange={setSharpness}
           disabled={!grayHist || grayHist.total <= 0 || roi.calibration_enabled}
           fullScale={ROI_GRAY_FULL_SCALE}
           codeDivisor={ROI_GRAY_SAMPLE_SCALE}

@@ -1,6 +1,7 @@
 import { roiWindowScanRegions as effectiveScanRegions } from "../lib/processingScanRegions.js";
 import { ImageScaleChip } from "./ImageScaleChip";
 import { TextureMeasurements } from "./TextureMeasurements";
+import { sharpenGrayImage } from "../lib/sharpenGray";
 /**
  * Renders the raster grayscale frame or vector ADC image onto a canvas.
  *
@@ -301,6 +302,7 @@ export function ImageCanvas({
   const [levelSetting, setLevelSettingState] = useState<LevelSetting>(
     () => levelMemory[kind] ?? AUTO_LEVELS,
   );
+  const [sharpness, setSharpness] = useState(50);
   const pendingLevelRef = useRef<LevelSetting | null>(null);
   const levelFrameRef = useRef<number | null>(null);
   // Repaint at most once per animation frame while a wedge handle is dragged.
@@ -780,7 +782,7 @@ export function ImageCanvas({
     if (!holdAutoLevels || targetAutoLevelsRef.current?.source !== roi.imageDataUrl) {
       targetAutoLevelsRef.current = null;
     }
-    const nextStats = paintSnapshot(canvas, snapshot, targetAutoLevelsRef.current?.setting ?? levelSetting);
+    const nextStats = paintSnapshot(canvas, snapshot, targetAutoLevelsRef.current?.setting ?? levelSetting, sharpness);
     if (holdAutoLevels && !targetAutoLevelsRef.current && nextStats.populated > 0 &&
         nextStats.low !== undefined && nextStats.high !== undefined) {
       targetAutoLevelsRef.current = { source: roi.imageDataUrl!, setting: { mode: "manual", low: nextStats.low, high: nextStats.high } };
@@ -796,6 +798,7 @@ export function ImageCanvas({
     vectorGraySpotSkipped,
     vectorGraySpotMask,
     levelSetting,
+    sharpness,
     streamTransforms,
     singlePaneImage,
     simulationMode,
@@ -2240,6 +2243,7 @@ export function ImageCanvas({
         auto={targetParked || levelSetting.mode === "auto"}
         onChange={handleWedgeChange}
         onAuto={handleWedgeAuto}
+        sharpness={sharpness} onSharpnessChange={setSharpness}
         disabled={targetParked || !stats.histogram || stats.histogram.total <= 0 || Boolean(displayedFigureUrl)}
       />
           </div>
@@ -2698,6 +2702,7 @@ function ArchivedScanDisplay({
   // Start from the levels the live image was shown with, then keep this
   // pane's own levels: adjusting it never touches the live wedge.
   const [levelSetting, setLevelSetting] = useState<LevelSetting>(() => levelMemory[kind] ?? AUTO_LEVELS);
+  const [sharpness, setSharpness] = useState(50);
   const [stats, setStats] = useState<PaintStats>({ min: 0, max: 0, populated: 0 });
   const pendingLevelRef = useRef<LevelSetting | null>(null);
   const levelFrameRef = useRef<number | null>(null);
@@ -2719,8 +2724,8 @@ function ArchivedScanDisplay({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !snapshot) return;
-    setStats(paintSnapshot(canvas, { ...snapshot, transforms: transforms ?? snapshot.transforms }, levelSetting));
-  }, [snapshot, levelSetting, transforms]);
+    setStats(paintSnapshot(canvas, { ...snapshot, transforms: transforms ?? snapshot.transforms }, levelSetting, sharpness));
+  }, [snapshot, levelSetting, transforms, sharpness]);
 
   if (snapshot) {
     return (
@@ -2738,6 +2743,7 @@ function ArchivedScanDisplay({
           auto={levelSetting.mode === "auto"}
           onChange={(levels) => applyLevelSetting({ mode: "manual", low: levels.low, high: levels.high })}
           onAuto={() => applyLevelSetting(AUTO_LEVELS)}
+          sharpness={sharpness} onSharpnessChange={setSharpness}
           disabled={!stats.histogram || stats.histogram.total <= 0}
         />
       </div>
@@ -3014,7 +3020,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 /* -------- painters ----------------------------------------------------- */
 
-function paintSnapshot(canvas: HTMLCanvasElement, snapshot: PaintSnapshot, setting: LevelSetting): PaintStats {
+function paintSnapshot(canvas: HTMLCanvasElement, snapshot: PaintSnapshot, setting: LevelSetting, sharpness = 0): PaintStats {
   let stats: PaintStats;
   switch (snapshot.mode) {
     case "clear":
@@ -3071,6 +3077,14 @@ function paintSnapshot(canvas: HTMLCanvasElement, snapshot: PaintSnapshot, setti
       break;
   }
   orientCanvas(canvas, snapshot.transforms);
+  if (sharpness > 0 && canvas.width > 0 && canvas.height > 0) {
+    const ctx = canvas.getContext("2d");
+    const image = ctx?.getImageData(0, 0, canvas.width, canvas.height);
+    if (image) {
+      sharpenGrayImage(image.data, image.width, image.height, sharpness);
+      ctx!.putImageData(image, 0, 0);
+    }
+  }
   return stats;
 }
 

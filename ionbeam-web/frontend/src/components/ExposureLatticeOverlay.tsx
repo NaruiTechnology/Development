@@ -248,12 +248,16 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
       })}</span>}
       {match && <span>{t(match.pass ? "processing.advanced.passMatch" : "processing.advanced.referenceMatch", {pass: fmt(match.pass)})} · {matchQuality(match)}</span>}
       {match && match.pass > 0 && <span className="exposure-lattice-message__data">{drift(match)}</span>}
-      {match && match.pass > 0 && match.correction && <span>{correction(match)}</span>}
+      {match && match.pass > 0 && match.correction && <span className={match.correction.applied ? "exposure-lattice-message__correction--applied" : undefined}>{correction(match)}</span>}
     </div>
     {recentCorrections.length > 0 && <details>
       <summary>{t("processing.advanced.recentCorrections", {count: recentCorrections.length})}</summary>
       <ul className="milling-message__history">
-        {recentCorrections.map(record => <li key={record.pass}>{drift(record)}<br />{correction(record)} · {matchQuality(record)}</li>)}
+        {recentCorrections.map(record => <li key={record.pass}>
+          {drift(record)}<br />
+          {record.correction && <span className={record.correction.applied ? "exposure-lattice-message__correction--applied" : undefined}>{correction(record)}</span>}
+          {record.correction && " · "}{matchQuality(record)}
+        </li>)}
       </ul>
     </details>}
   </section>;
