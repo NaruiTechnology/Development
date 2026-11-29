@@ -60,6 +60,9 @@ test("Split captures running and stopped scans, preserves snapshots, and retains
     const { ImageCanvas } = await vite.ssrLoadModule("/src/components/ImageCanvas.tsx");
     const scan = await vite.ssrLoadModule("/src/store/scanSlice.ts");
     const image = await vite.ssrLoadModule("/src/store/imageSlice.ts");
+    store.dispatch({ type: "status/defaults/fulfilled", payload: {
+      is_production: true, allow_external_takeover: true,
+    } });
     store.dispatch(scan.setStreamTransforms({ xflip: false, yflip: false, rotate90: false }));
     store.dispatch(scan.updateROI({ raster_show_scan_path: false, vector_show_scan_path: false }));
     for (const [kind, running] of [["raster", true], ["vector", true], ["raster", false], ["vector", false]]) {
@@ -81,6 +84,9 @@ test("Split captures running and stopped scans, preserves snapshots, and retains
       store.dispatch(scan.streamStarted());
       store.dispatch(scan.scanParamsCaptured({ kind, items: [{ id: "resolution", labelKey: "scan.resolution", value: "4 × 4" }] }));
       await act(async () => { renderer = create(render(), { createNodeMock: canvasMock }); });
+      const scanMessage = renderer.root.findByProps({ className: "canvas-meta" });
+      assert.match(scanMessage.findAllByType("span").at(-1).children.join(""),
+        /8-pole deflection takeover policy: Enabled/);
       if (!running) {
         await act(async () => { store.dispatch(scan.streamReset()); });
         assert.ok(frames.size > 0, "the stopped-scan notification is still deferred");

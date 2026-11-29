@@ -61,6 +61,23 @@ test("pattern timeline follows exposure start, elapsed time, completion and stop
     assert.equal(elapsed(), "00:00.5");
     assert.equal(tick, undefined);
     assert.equal(renderer.root.findByProps({className: "processing-workflow__end"}).props["data-completed"], false);
+
+    const step = {...node("ring:0:exposure", "Expose ring"), exposure: {
+      plan: {passes: 10, beamOnS: 10}, completedPasses: 2, completedPassExposureMs: 2000,
+    }};
+    await act(async () => {
+      store.dispatch(exposure.exposurePreparing());
+      store.dispatch(exposure.millingProgressStarted());
+      store.dispatch(exposure.exposurePrepared([step]));
+      store.dispatch(exposure.exposureStepStarted(step.id));
+      store.dispatch(exposure.millingProgressUpdated({
+        stage: "capture", cycleStartedAt: now,
+        timing: {captureMs: 2500, matchMs: 500, exposureMs: 1000, otherMs: 1000, cycleMs: 5000},
+      }));
+    });
+    assert.equal(timeLeft(), "00:00:40", "remaining time includes the measured work between passes");
+    await act(async () => { now += 1500; tick(); });
+    assert.equal(timeLeft(), "00:00:38", "the estimate advances during capture");
   } finally {
     await act(async () => renderer?.unmount());
     await vite.close();

@@ -25,6 +25,41 @@ export function registrationPitch(resolution: number): number {
   return dacCodePitch(0, DAC_MAX, resolution);
 }
 
+/** Smallest square raster containing every unmasked pixel, on the full-field DAC grid. */
+export function registrationRaster(resolution: number, mask: Uint8Array, crop: boolean) {
+  let x = 0, y = 0, size = resolution;
+  const pitch = registrationPitch(resolution);
+  if (crop && Number.isInteger(pitch)) {
+    let left = resolution, right = -1, top = resolution, bottom = -1;
+    for (let index = 0; index < mask.length; index++) {
+      if (!mask[index]) continue;
+      const column = index % resolution, row = Math.floor(index / resolution);
+      left = Math.min(left, column); right = Math.max(right, column);
+      top = Math.min(top, row); bottom = Math.max(bottom, row);
+    }
+    if (right >= left && bottom >= top) {
+      size = Math.max(right - left + 1, bottom - top + 1);
+      x = Math.min(left, resolution - size);
+      y = Math.min(top, resolution - size);
+    }
+  }
+  return {x, y, size, roi: size === resolution ? {x_start: 0, x_end: DAC_MAX, y_start: 0, y_end: DAC_MAX} : {
+    x_start: x * pitch, x_end: (x + size) * pitch - 1,
+    y_start: y * pitch, y_end: (y + size) * pitch - 1,
+  }};
+}
+
+export function placeRegistrationSamples(samples: Uint16Array, resolution: number,
+  raster: Pick<ReturnType<typeof registrationRaster>, "x" | "y" | "size">): Uint16Array {
+  if (raster.size === resolution) return samples;
+  const frame = new Uint16Array(resolution ** 2);
+  for (let row = 0; row < raster.size; row++) {
+    frame.set(samples.subarray(row * raster.size, (row + 1) * raster.size),
+      (row + raster.y) * resolution + raster.x);
+  }
+  return frame;
+}
+
 function paddedBounds(bounds: ROIRequest, limitUm: number): ROIRequest {
   return {
     x_start: bounds.x_start - limitUm, x_end: bounds.x_end + limitUm,

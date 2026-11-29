@@ -78,7 +78,7 @@ COPY_TREE_DESTINATIONS = {
 # host will regenerate node_modules via `npm install`.
 TREE_COPY_IGNORE = (
     '__pycache__', '.git', '.venv', '.cache', '.pytest_cache',
-    'node_modules', 'dist', 'build', '.next', '.turbo', '.env',
+    'node_modules', 'dist', '.test-dist', 'build', '.next', '.turbo', '.env',
     '*.log', '*.tsbuildinfo',
 )
 

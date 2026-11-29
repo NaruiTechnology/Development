@@ -37,7 +37,7 @@ import { VectorScanPathPreview } from "./VectorScanPathPreview";
 import { unitLabel } from "./ROIEditor";
 import { prepareExposureSequence, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 
-import { ExposureControls, MillingReferenceSelectionPanel, MillingRegistrationPanel } from "./ExposureControls";
+import { ExposureControls, MillingRegistrationPanel } from "./ExposureControls";
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
 import { LoadingSpinner } from "./LoadingSpinner";
 
@@ -112,7 +112,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
               ariaLabel={t("processing.exposure.status.current")} />}
           </span>
         </div>
-        <ExposureControls advancedMilling={advancedMilling}
+        <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
           registrationUnavailable={advancedMilling && registrationResolution === undefined}
           driftLimitInvalid={driftLimitInvalid}
           disabled={patternsLoading || exposureDisabled || countValidationFailed} />
@@ -121,7 +121,6 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
         {tableTab === "custom" && <PatternTableCustom imageAvailable={imageAvailable}
           onResetPatternCards={() => dispatch(selectPattern(null))}
           hasCanvasRoi={Boolean(activeKey && processing.instances[activeKey]?.roi)}
-          referencePanel={advancedMilling && <MillingReferenceSelectionPanel />}
           registrationPanel={advancedMilling && <MillingRegistrationPanel resolutions={registrationResolutions}
             resolution={registrationResolution} driftLimitInvalid={driftLimitInvalid}
             onDriftLimitInvalidChange={setInvalidDriftLimit} />}

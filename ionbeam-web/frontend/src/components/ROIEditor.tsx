@@ -1588,7 +1588,7 @@ export function ROIEditor({
   }
 
   const imageActionRow = (
-    <div className="button-row roi-image-action-row" style={{ marginBottom: 10 }}>
+    <div className={`button-row roi-image-action-row${autoLoadLastScan !== undefined ? " roi-image-action-row--even" : ""}`} style={{ marginBottom: 10 }}>
       <button className="btn" disabled={disabled} onClick={() => fileRef.current?.click()}>
         <Icon name="upload" tone="accent" />
         {t("roi.select")}
@@ -1625,7 +1625,7 @@ export function ROIEditor({
         <Icon name="x" tone="danger" />
         {t("roi.clearImage")}
       </button>
-      <span className="muted" style={{ fontSize: 12 }}>{roi.imageName}</span>
+      <span className="muted roi-image-action-row__filename" style={{ fontSize: 12 }}>{roi.imageName}</span>
       <input
         ref={fileRef}
         type="file"

@@ -23,7 +23,7 @@ import { exposureViewScanRegions, squareExposureViewRegions } from "../lib/proce
 import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
-  registrationMask, registrationPitch, registrationRadius } from "../lib/millingRegistration";
+  placeRegistrationSamples, registrationMask, registrationPitch, registrationRadius, registrationRaster } from "../lib/millingRegistration";
 import { appendExposureViewFrame, clearExposureViewFrames, resetMillingFrame, appendMillingSamples, beginMillingPass, completeMillingPass, restoreMillingHistory, markMillingHistorySaved,
   type MillingFrame } from "../store/imageSlice";
 
@@ -353,7 +353,6 @@ export function useExposureRun() {
       const milling = snapshot.exposure.mode === "milling";
       const advancedMilling = milling && registerMilling;
       const referenceSelection = snapshot.exposure.millingReferenceSelection;
-      if (advancedMilling && !referenceSelection) throw new Error(t("processing.advanced.referenceSelectionRequired"));
       const activePattern = snapshot.processing.activeKey;
       const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
         ? activePattern
@@ -431,25 +430,27 @@ export function useExposureRun() {
       if (advancedMilling && registrationResolution !== undefined) {
         if (!plannedEntries.every(e => latticeFitsWithOffset(e.request.lattice!, [0, 0])))
           throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
-        if (!mask) throw new Error(t("processing.advanced.referenceSelectionInvalid"));
-        dispatch(millingProgressUpdated({stage: "reference", totalPasses, frames: 1}));
+        if (!mask) throw new Error(t(referenceSelection ? "processing.advanced.referenceSelectionInvalid" : "processing.advanced.noReference"));
+        const capture = registrationRaster(registrationResolution, mask.pixels, Boolean(referenceSelection));
+        dispatch(millingProgressUpdated({stage: "reference", totalPasses, frames: 1, rasterSize: capture.size}));
         const settings = snapshot.scan.raster;
         const simulated = !scansUseHardware(snapshot.status.defaults.is_production, snapshot.status.sessionSimulation);
+        const dwell = Math.min(3, simulated ? Math.max(1, settings.dwell) : settings.dwell);
         const base: RasterRequest = {
-          resolution: registrationResolution, dwell: Math.min(3, simulated ? Math.max(1, settings.dwell) : settings.dwell),
-          latency_bytes: settings.latency_bytes,
+          resolution: capture.size, dwell,
+          latency_bytes: simulated ? Math.max(settings.latency_bytes, dwell * 65536) : settings.latency_bytes,
           frame_blank: true, cookie: settings.cookie, adc_valid: settings.adc_valid, do_validate: false,
           continuous: false, output_mode: "SixteenBit", preview: true, exposure_view: true,
           ...(snapshot.status.sessionSimulation ? {simulation: snapshot.status.sessionSimulation} : {}),
         };
         const source = simulated ? await rasterRequestWithBitmapSelection(base, {...field, selection: null},
           {isProduction: false, allowBitmapSimulation: true}) : base;
-        const raster = {...await prepareScanAssets(source, {signal: auth.current?.signal}), roi: FULL_DAC_ROI};
+        const raster = {...await prepareScanAssets(source, {signal: auth.current?.signal}), roi: capture.roi};
         captureRegistrationFrame = async () => {
-          const frame = {pixels: new Uint16Array(registrationResolution ** 2), cursor: 0};
+          const frame = {pixels: new Uint16Array(capture.size ** 2), cursor: 0};
           await runRequest(raster, [frame]);
           dispatch(millingProgressUpdated({captured: 1}));
-          return encodeRegistrationFrame(frame.pixels, mask.pixels);
+          return encodeRegistrationFrame(placeRegistrationSamples(frame.pixels, registrationResolution, capture), mask.pixels);
         };
       }
       const matchReference = async (reference: string, current: string, pass: number, qualification = false): Promise<NonNullable<MillingProgress["match"]>> => {
@@ -507,18 +508,25 @@ export function useExposureRun() {
       const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
       let upcoming = rounds.next();
       let pass = 0;
+      const timingTotals = {captureMs: 0, matchMs: 0, exposureMs: 0, otherMs: 0, cycleMs: 0};
+      let timedPasses = 0;
       while (!upcoming.done) {
         const round = upcoming.value;
         upcoming = rounds.next();
         if (cancelled.current) break;
         pass++;
+        const cycleStarted = performance.now();
+        let captureMs = 0, matchMs = 0;
         let alignment: MillingProgress["match"];
         if (captureRegistrationFrame && reference && pass > 1) {
-          dispatch(millingProgressUpdated({stage: "capture", pass, captured: 0}));
+          dispatch(millingProgressUpdated({stage: "capture", pass, captured: 0, cycleStartedAt: Date.now()}));
           const current = await captureRegistrationFrame();
+          captureMs = performance.now() - cycleStarted;
           if (cancelled.current) break;
           dispatch(millingProgressUpdated({stage: "matching"}));
+          const matchStarted = performance.now();
           alignment = await matchReference(reference, current, pass);
+          matchMs = performance.now() - matchStarted;
           const correction = alignment.correction;
           if (correction && !round.every(({request}) => latticeFitsWithOffset(request.lattice!, correction.dac)))
             throw new Error(t("processing.advanced.offsetError"));
@@ -606,6 +614,25 @@ export function useExposureRun() {
           dispatch(completeMillingPass(run.entry.node.id));
           const history=store.getState().image.millingHistory;
           if(history)void millingHistoryStorage(workspace,history).then(saved=>dispatch(markMillingHistorySaved({referenceKey:history.referenceKey,saved:Boolean(saved)})));
+        }
+        if (alignment && skipped.size === 0) {
+          const progress = store.getState().exposure.progress;
+          const exposureMs = queues.reduce((sum, {run}) => sum +
+            (progress.find(node => node.id === run.entry.node.id)?.exposure?.currentPassExposureMs ?? 0), 0);
+          const cycleMs = performance.now() - cycleStarted;
+          timingTotals.captureMs += captureMs;
+          timingTotals.matchMs += matchMs;
+          timingTotals.exposureMs += exposureMs;
+          timingTotals.cycleMs += cycleMs;
+          timingTotals.otherMs += Math.max(0, cycleMs - captureMs - matchMs - exposureMs);
+          timedPasses++;
+          dispatch(millingProgressUpdated({cycleStartedAt: undefined, timing: {
+            captureMs: timingTotals.captureMs / timedPasses,
+            matchMs: timingTotals.matchMs / timedPasses,
+            exposureMs: timingTotals.exposureMs / timedPasses,
+            otherMs: timingTotals.otherMs / timedPasses,
+            cycleMs: timingTotals.cycleMs / timedPasses,
+          }}));
         }
         for (const {run} of queues) {
           if (!skipped.has(run.entry.node.id)) dispatch(exposurePassCompleted(run.entry.node.id));

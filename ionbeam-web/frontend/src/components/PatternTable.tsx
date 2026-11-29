@@ -63,10 +63,10 @@ export function PatternTableTabs() {
   </div>;
 }
 
-export function PatternTableCustom({ imageAvailable = false, defaultWedges, referencePanel, registrationPanel, onResetPatternCards, hasCanvasRoi }: {
-  imageAvailable?: boolean; defaultWedges?: ReactNode; referencePanel?: ReactNode; registrationPanel?: ReactNode;
+export function PatternTableCustom({ imageAvailable = false, defaultWedges, registrationPanel, onResetPatternCards, hasCanvasRoi }: {
+  imageAvailable?: boolean; defaultWedges?: ReactNode; registrationPanel?: ReactNode;
   onResetPatternCards?: () => void; hasCanvasRoi: boolean;
 }) {
-  return <CustomPatternsCard imageAvailable={imageAvailable} defaultWedges={defaultWedges} referencePanel={referencePanel}
+  return <CustomPatternsCard imageAvailable={imageAvailable} defaultWedges={defaultWedges}
     registrationPanel={registrationPanel} onResetPatternCards={onResetPatternCards} hasCanvasRoi={hasCanvasRoi} />;
 }

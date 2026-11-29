@@ -9,7 +9,7 @@ import { useAppSelector } from "../store";
 export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) {
   const { t } = useTranslation();
   const { workflowProgress, specs, instances, workflows, materials, lensLookup, stairReceipes } = useAppSelector(s => s.processing);
-  const {progress: exposureProgress, phase: exposurePhase} = useAppSelector(s => s.exposure);
+  const {progress: exposureProgress, phase: exposurePhase, millingProgress} = useAppSelector(s => s.exposure);
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
@@ -62,10 +62,15 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
         ? (exposure.completedPassExposureMs ?? 0) / completedPasses
         : plannedPassMs;
       const pendingPasses = Math.max(0, exposure.plan.passes - completedPasses);
-      const currentPassMs = Math.min(passMs, exposure.currentPassExposureMs ?? 0);
-      return remaining + Math.max(0, pendingPasses * passMs - currentPassMs);
+      const timing = millingProgress?.timing;
+      const cycleMs = passMs + (timing ? timing.captureMs + timing.matchMs + timing.otherMs : 0);
+      const cycleStart = millingProgress?.cycleStartedAt;
+      const currentPassMs = node.status === "current" && timing && cycleStart !== undefined
+        ? Math.max(0, now - cycleStart)
+        : exposure.currentPassExposureMs ?? 0;
+      return remaining + Math.max(0, pendingPasses * cycleMs - Math.min(cycleMs, currentPassMs));
     }, 0);
-  }, [exposurePhase, exposureProgress, patternKey, estimateSeconds]);
+  }, [exposurePhase, exposureProgress, millingProgress, now, patternKey, estimateSeconds]);
   const completed = nodes.filter(n => n.status === "completed").length;
   const currentNode = nodes.find(node => node.status === "current");
   const passLabel = (node: WorkflowProgress) => {

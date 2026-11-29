@@ -7,6 +7,7 @@ import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 import {
   millingOffset, millingRegistrationBounds, registrationMask, registrationPitch, registrationRadius,
+  placeRegistrationSamples, registrationRaster,
 } from "../.test-dist/lib/millingRegistration.js";
 import { millingSpotPositions } from "../.test-dist/lib/millingLiveView.js";
 
@@ -40,9 +41,23 @@ test("registration uses the calibrated field, actual raster pitch and full physi
   assert.equal(fineMask[402 * 1024 + 676], 1);
   assert.equal(millingOffset([1638.31, 0], field), null,
     "a measured shift beyond 2 µm cannot round back into range");
+
+  const centerRoi = {x_start: 9, x_end: 11, y_start: 9, y_end: 11};
+  const selected = registrationMask(centerRoi, field, 512, 1, {x: 0.2, y: 0.2, radius: 0.08}).pixels;
+  assert.equal(selected[102 * 512 + 102], 1, "the selected feature is retained");
+  assert.equal(selected[0], 0, "a custom circle restricts the reference area");
+  const crop = registrationRaster(512, selected, true);
+  assert.ok(crop.size < 160);
+  assert.equal(crop.roi.x_end - crop.roi.x_start + 1, crop.size * 32);
+  assert.equal(crop.roi.y_end - crop.roi.y_start + 1, crop.size * 32);
+  const placed = placeRegistrationSamples(new Uint16Array(crop.size ** 2).fill(1234), 512, crop);
+  assert.ok(selected.every((masked, index) => !masked || placed[index] === 1234),
+    "the cropped raster covers all reference pixels, including drift padding");
+  assert.equal(placed[0], 0);
+  assert.equal(registrationRaster(512, selected, false).size, 512);
 });
 
-test("Advanced Milling qualifies one masked reference and gates each later pass on a fresh raster", {timeout: 20_000}, async () => {
+test("Advanced Milling starts without a reference circle and registers outside the padded ROI", {timeout: 20_000}, async () => {
   const previous = {window: globalThis.window, fetch: globalThis.fetch, WebSocket: globalThis.WebSocket};
   const events = [];
   const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
@@ -99,7 +114,7 @@ test("Advanced Milling qualifies one masked reference and gates each later pass 
     const {getWorkspaceStore} = await vite.ssrLoadModule("/src/store/index.ts");
     const {ProcessingPatternsPanel} = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
     const {fetchProcessingPatterns, setPatternRoi} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {setExposureMode} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const {setExposureMode, setMillingReferenceSelection} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {updateRaster, updateROI} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
     const {fetchDefaultsMetadata} = await vite.ssrLoadModule("/src/store/statusSlice.ts");
     const store = getWorkspaceStore("processing");
@@ -115,18 +130,32 @@ test("Advanced Milling qualifies one masked reference and gates each later pass 
     store.dispatch(updateROI({x_origin: 0, x_end: 20, y_origin: 0, y_end: 20,
       selection: {x_start: 1, x_end: 3, y_start: 1, y_end: 3}}));
     store.dispatch(updateRaster({resolution: 256, dwell: 8}));
-    store.dispatch(setPatternRoi({key: "box", roi: {x_start: 9, x_end: 11, y_start: 9, y_end: 11}}));
     store.dispatch(setExposureMode("milling"));
     const initialScan = store.getState().scan;
+    const panelElement = imageAvailable => React.createElement(Provider, {store}, React.createElement(
+      ProcessingPatternsPanel, {disabled: false, imageAvailable}));
 
     await act(async () => {
-      renderer = create(React.createElement(Provider, {store}, React.createElement(ProcessingPatternsPanel, {disabled: false})));
+      renderer = create(panelElement(false));
     });
     const advancedTab = renderer.root.findByProps({id: "pattern-table-tab-custom"});
     const registrationPanelClass = {className: "milling-registration-panel"};
     assert.equal(renderer.root.findAllByProps(registrationPanelClass).length, 0);
     await act(async () => advancedTab.props.onClick());
-    const panel = renderer.root.findByProps(registrationPanelClass);
+    const customCard = renderer.root.findByProps({ className: "card custom-patterns-card" });
+    const collapse = customCard.findByProps({ className: "card__collapse-btn" });
+    const customBody = customCard.findByProps({ className: "card__body custom-patterns-card__body" });
+    await act(async () => collapse.props.onClick());
+    assert.equal(collapse.props["aria-expanded"], false);
+    assert.equal(customBody.props.hidden, true);
+    await act(async () => collapse.props.onClick());
+    assert.equal(customBody.props.hidden, false);
+    const panel = customBody.findByProps(registrationPanelClass);
+    const referenceControl = panel.findByProps({ className: "milling-registration-panel__row milling-reference-control" });
+    const selectReference = referenceControl.findByType("button");
+    assert.ok(selectReference.children.includes("Select"));
+    assert.match(selectReference.findByType("svg").props.className, /\bicon--edit\b/);
+    assert.equal(panel.findAllByType("button").at(-1), selectReference);
     const savedPatterns = renderer.root.findByProps({className: "custom-pattern-tiles-section"});
     const registrationPanel = panel.parent;
     const cardBody = savedPatterns.parent;
@@ -136,6 +165,15 @@ test("Advanced Milling qualifies one masked reference and gates each later pass 
     assert.equal(selector.props.value, 512);
     assert.deepEqual(selector.findAllByType("option").map(option => option.props.value), [512]);
     const start = renderer.root.findAllByType("button").find(button => button.children.includes("Start"));
+    assert.equal(selectReference.props.className, start.props.className);
+    await act(async () => renderer.update(panelElement(true)));
+    assert.equal(start.props.disabled, true, "a loaded image still needs a pattern ROI");
+    await act(async () => renderer.update(panelElement(false)));
+    await act(async () => store.dispatch(setPatternRoi({key: "box", roi: {x_start: 9, x_end: 11, y_start: 9, y_end: 11}})));
+    assert.equal(start.props.disabled, true, "a pattern ROI still needs a loaded image");
+    await act(async () => renderer.update(panelElement(true)));
+    assert.equal(store.getState().exposure.millingReferenceSelection, null);
+    assert.equal(start.props.disabled, false, "the image and ROI are sufficient without a circle");
     const driftLimit = renderer.root.findAllByType("input")
       .find(input => input.props["aria-label"] === "Drift buffer limit (µm)");
     assert.equal(driftLimit.props.value, "2");
@@ -164,6 +202,16 @@ test("Advanced Milling qualifies one masked reference and gates each later pass 
     assert.deepEqual(raster[0].request.roi, {x_start: 0, x_end: 16383, y_start: 0, y_end: 16383});
     assert.ok(raster.every(event => JSON.stringify(event.request) === JSON.stringify(raster[0].request)));
     assert.deepEqual(registration.map(request => request.pass_index), [0, 2, 3, 4]);
+    const fullFieldMask = Buffer.from(registration[0].mask, "base64");
+    const maskedAt = (x, y) => fullFieldMask[y * 512 + x];
+    for (const edge of [180, 332]) {
+      assert.equal(maskedAt(edge, 256), 0, "horizontal padding is excluded");
+      assert.equal(maskedAt(256, edge), 0, "vertical padding is excluded");
+    }
+    for (const outside of [179, 333]) {
+      assert.equal(maskedAt(outside, 256), 1, "background outside the horizontal padding is retained");
+      assert.equal(maskedAt(256, outside), 1, "background outside the vertical padding is retained");
+    }
     for (const [index, request] of registration.entries()) {
       assert.equal(request.reference, registration[0].reference);
       assert.equal(request.mask, registration[0].mask);
@@ -226,6 +274,22 @@ test("Advanced Milling qualifies one masked reference and gates each later pass 
     assert.deepEqual(events.at(-1).request.lattice.dac_offset, [2000, 64]);
 
     events.length = 0;
+    await act(async () => { selector.props.onChange({target: {value: "512"}}); });
+    await act(async () => driftLimit.props.onChange({target: {value: "0.5"}}));
+    await act(async () => store.dispatch(setMillingReferenceSelection({x: 0.2, y: 0.2, radius: 0.08})));
+    assert.ok(referenceControl.findByType("button").children.includes("Clear"));
+    // Keep the mocked corrections within the smaller buffer.
+    matches.set(4, [32, 64]);
+    await run();
+    assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
+    const croppedRasters = events.filter(event => event.kind === "raster");
+    assert.equal(croppedRasters.length, 4);
+    assert.ok(croppedRasters.every(({request}) => request.resolution < 128 && request.roi.x_start > 0));
+    const timing = store.getState().exposure.millingProgress.timing;
+    assert.ok(timing.cycleMs > timing.exposureMs && timing.captureMs > 0 && timing.matchMs > 0);
+
+    events.length = 0;
+    await act(async () => { selector.props.onChange({target: {value: "1024"}}); });
     capabilities = {...capabilities, milling_registration_resolutions: [512]};
     await run();
     assert.equal(store.getState().exposure.phase, "error");

@@ -9,7 +9,7 @@ export function handleExposureSession(client: WebSocket): void {
   const startedAt = Date.now();
   let segments = 0, bytes = 0;
   let upstream: WebSocket | null = null;
-  let done: string | null = null;
+  let completed = false;
   let lastPongAt = Date.now();
   const fail = (detail: string) => {
     console.warn("[exposure-session] failed", {sessionId, segments, bytes, elapsedMs: Date.now() - startedAt, detail});
@@ -43,7 +43,7 @@ export function handleExposureSession(client: WebSocket): void {
   client.on("close", (code, reason) => {
     clearInterval(heartbeat); upstream?.terminate();
     console.info("[exposure-session] closed", {sessionId, segments, bytes, elapsedMs: Date.now() - startedAt,
-      code, reason: reason.toString(), completed: done !== null});
+      code, reason: reason.toString(), completed});
   });
   client.on("error", () => { clearInterval(heartbeat); upstream?.terminate(); });
   client.on("message", (raw, binary) => {
@@ -57,7 +57,7 @@ export function handleExposureSession(client: WebSocket): void {
           kind === "raster" && request.exposure_view === true)) {
       fail("Exposure session accepts finite lattice exposures and View frames only"); return;
     }
-    done = null;
+    completed = false;
     segments++;
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
     let handshakeAttempts = 0;
@@ -91,19 +91,21 @@ export function handleExposureSession(client: WebSocket): void {
         source.send(JSON.stringify(request));
       });
       source.on("message", (data, isBinary) => {
-        if (client.readyState !== WebSocket.OPEN) return;
+        if (upstream !== source || client.readyState !== WebSocket.OPEN) return;
         if (isBinary) bytes += Array.isArray(data) ? data.reduce((sum, chunk) => sum + chunk.length, 0) : data.byteLength;
         if (!isBinary) {
           let message;
           try { message = JSON.parse(data.toString()); }
           catch { fail("Invalid exposure service response"); return; }
           if (message.event === "done") {
-            done = data.toString();
             // The service sends done after the generator releases the device.
-            // Closing it here also bounds a service that forgets its close frame.
+            // The next request can proceed while this connection closes.
+            upstream = null;
+            completed = true;
             source.close(1000, "exposure-complete");
             closeTimer = setTimeout(() => source.terminate(), 2000);
             closeTimer.unref();
+            client.send(data.toString());
             return;
           }
           if (message.event === "error") {
@@ -113,7 +115,7 @@ export function handleExposureSession(client: WebSocket): void {
         client.send(data, {binary: isBinary});
       });
       source.on("error", error => {
-        if (done || retryScheduled) return;
+        if (upstream !== source || retryScheduled) return;
         if (retryBeforeRequest(error.message)) return;
         console.warn("[exposure-session] upstream error", {sessionId, message: error.message});
         fail("Exposure service connection failed; the segment was not replayed");
@@ -121,10 +123,7 @@ export function handleExposureSession(client: WebSocket): void {
       source.on("close", (_code, reason) => {
         clearTimeout(closeTimer);
         if (retryScheduled || upstream !== source) return;
-        if (done && client.readyState === WebSocket.OPEN) {
-          upstream = null;
-          client.send(done);
-        } else if (client.readyState === WebSocket.OPEN &&
+        if (client.readyState === WebSocket.OPEN &&
             retryBeforeRequest(reason.toString() || "upstream closed during handshake")) {
           return;
         } else if (client.readyState === WebSocket.OPEN) {

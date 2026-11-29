@@ -209,6 +209,7 @@ export function ExposureLatticeProgress() {
 function MillingProgressMessage({ progress, phase }: {progress: MillingProgress; phase: ExposurePhase}) {
   const { t, fmt } = useTranslation();
   const { match, recentCorrections } = progress;
+  const seconds = (ms: number) => fmt(ms / 1000, {maximumFractionDigits: 2});
   const signed = (n: number, digits: number) => fmt(n, {signDisplay: "exceptZero", maximumFractionDigits: digits});
   const percent = (n: number) => fmt(n, {style: "percent", maximumFractionDigits: 1});
   const status = phase === "completed" ? t("processing.exposure.status.completed")
@@ -239,6 +240,12 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
       {status && <span>{status}</span>}
       <EightPoleRuntimeInfo />
       {progress.referenceReady && <span>{t("processing.advanced.referenceReady", {frames: progress.frames})}</span>}
+      {progress.rasterSize && <span>{t("processing.advanced.captureSize", {size: progress.rasterSize})}</span>}
+      {progress.timing && <span>{t("processing.advanced.cycleTiming", {
+        total: seconds(progress.timing.cycleMs), capture: seconds(progress.timing.captureMs),
+        match: seconds(progress.timing.matchMs), exposure: seconds(progress.timing.exposureMs),
+        other: seconds(progress.timing.otherMs),
+      })}</span>}
       {match && <span>{t(match.pass ? "processing.advanced.passMatch" : "processing.advanced.referenceMatch", {pass: fmt(match.pass)})} · {matchQuality(match)}</span>}
       {match && match.pass > 0 && <span className="exposure-lattice-message__data">{drift(match)}</span>}
       {match && match.pass > 0 && match.correction && <span>{correction(match)}</span>}

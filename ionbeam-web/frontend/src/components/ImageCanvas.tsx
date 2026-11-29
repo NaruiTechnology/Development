@@ -45,6 +45,7 @@ import { Icon } from "./Icon";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { CanvasViewHelp } from "./CanvasViewHelp";
 import { ExposureLatticeOverlay, ExposureLatticeMessage, ExposureViewCanvasOverlay } from "./ExposureLatticeOverlay";
+import { EightPoleRuntimeInfo } from "./EightPoleRuntimeInfo";
 import { ScanRegionOverlay } from "./ScanRegionOverlay";
 import { vectorScanSampleCount, vectorScanSamplePixel } from "../lib/vectorScanPath";
 import { paintVectorScanOrderOverlay } from "../lib/scanPathOverlay";
@@ -2351,6 +2352,7 @@ export function ImageCanvas({
             {t("canvas.meta.adcRange")} <b>{stats.min}..{stats.max}</b>
           </span>
         )}
+        {(kind === "raster" || kind === "vector") && <EightPoleRuntimeInfo />}
       </div>
       </>}
     </div>
