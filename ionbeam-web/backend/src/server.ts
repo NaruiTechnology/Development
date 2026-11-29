@@ -1556,6 +1556,7 @@ app.get("/api/defaults", async (_req, res) => {
           dacLatchCycles: action.dacLatchCycles ?? 1,
         },
         is_production: root.IsProduction === true,
+        allow_external_takeover: root.allowExternalTakeover === true,
         adc_test: root.AdcTest !== false && action.AdcTest !== false,
         version: String(root.Version ?? ""),
         defaults_source: "local-config",

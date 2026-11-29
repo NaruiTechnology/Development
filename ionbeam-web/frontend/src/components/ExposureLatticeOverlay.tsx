@@ -11,6 +11,7 @@ import type { WorkflowProgress } from "../lib/processingWorkflows";
 import type { StreamTransforms } from "../store/scanSlice";
 
 import { grayLevelLut, ROI_GRAY_SAMPLE_SCALE, type ResolvedLevels } from "../lib/displayLevels";
+import { EightPoleRuntimeInfo } from "./EightPoleRuntimeInfo";
 
 type Project = (x: number, y: number) => { x: number; y: number };
 const COLORS = ["#fbbf24", "#fb923c", "#f472b6", "#a78bfa", "#4ade80"];
@@ -236,6 +237,7 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
     <div className="milling-message__live" role="status">
       <strong>{t("processing.advanced.progressTitle")}{progress.pass > 0 && ` · ${t("processing.advanced.progressPass", {pass: fmt(progress.pass), total: fmt(progress.totalPasses)})}`}</strong>
       {status && <span>{status}</span>}
+      <EightPoleRuntimeInfo />
       {progress.referenceReady && <span>{t("processing.advanced.referenceReady", {frames: progress.frames})}</span>}
       {match && <span>{t(match.pass ? "processing.advanced.passMatch" : "processing.advanced.referenceMatch", {pass: fmt(match.pass)})} · {matchQuality(match)}</span>}
       {match && match.pass > 0 && <span className="exposure-lattice-message__data">{drift(match)}</span>}
@@ -271,6 +273,7 @@ export function ExposureLatticeMessage() {
     <div className={`exposure-lattice-message exposure-lattice-message--view${viewPhase === "error" ? " exposure-lattice-message--error" : ""}`}
       role={viewPhase === "error" ? "alert" : "status"} aria-live="polite">
       <span>{t(`processing.exposure.viewStatus.${viewPhase}` as TranslationKey)}</span>
+      <EightPoleRuntimeInfo />
       {viewPhase === "scanning" && viewExpectedSamples > 0 && <span className="exposure-lattice-message__data">
         {viewReceivedSamples >= viewExpectedSamples
           ? t("processing.exposure.viewFinishing", {samples: viewExpectedSamples.toLocaleString()})
@@ -292,6 +295,7 @@ export function ExposureLatticeMessage() {
     <div className="exposure-lattice-message exposure-lattice-message--pattern" role="status" aria-live="polite">
     <strong>{t("canvas.scanParams.exposureLattice")} · {node.pattern} · {node.caption} · {t(`processing.exposure.status.${node.status}` as TranslationKey)}</strong>
     <span>{e.beamCurrentPA} pA · Ø {(p.spotDiameterUM*1000).toFixed(1)} nm · {t("processing.exposure.pitch")} {(p.spacingUM*1000).toFixed(2)} nm · OL {p.overlapPct}% · {e.dwellUS} µs · {p.lattice.axis.toUpperCase()} · {p.countExact ? "" : "≈"}{p.count.toLocaleString()} {t("processing.exposure.spots")} · {p.passes} {t("processing.exposure.passes")}</span>
+    <EightPoleRuntimeInfo />
     {e.requestedDepthUM !== undefined && <span>Material {e.material ?? "—"} · Depth {e.requestedDepthUM.toFixed(3)} µm · Layer {e.incrementUM?.toFixed(3) ?? "—"} µm · Sr {e.removalRate ? `${e.removalRate.toPrecision(4)} µm³/nC` : "not calibrated"}</span>}
     {e.lineSpacingUM !== undefined && <span>{t("processing.exposure.lineSpacing")} {e.lineSpacingUM.toFixed(4)} µm</span>}
     <span className="exposure-lattice-message__legend">

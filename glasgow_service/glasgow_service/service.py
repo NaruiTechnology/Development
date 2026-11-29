@@ -1806,6 +1806,7 @@ class DeviceService:
                 "ebeam" if bool(self._action_defaults.get("enableEbeam", False)) else "ion"
             ),
             "is_production": bool(getattr(self._config, "IsProduction", True)),
+            "allow_external_takeover": self._allow_external_takeover,
             # Relay switch delay at takeover and at hand-back, for the
             # calculated takeover time shown before Run.
             "takeover": {"ext_switch_delay_ms": self._switch_delay_ms()},
@@ -1977,6 +1978,8 @@ class DeviceService:
     async def raster_scan(self, req: RasterRequest, *, native_samples: bool = False):
         transport = "in_process" if native_samples else "websocket"
         if self._hardware_free(req):
+            logger.info("[raster] 8-pole runtime: mode=simulation IsProduction=%s allowExternalTakeover=%s hardware_command=not-issued",
+                        bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover)
             async for wire in self._simulated_scan("raster", req, native_samples=native_samples):
                 yield wire
             return
@@ -1992,6 +1995,9 @@ class DeviceService:
         async with self._acquire("raster", transport=transport):
             conn = await self._ensure_conn()
             cmd = self._build_raster_cmd(req, continuous=continuous)
+            logger.info("[raster] 8-pole runtime: mode=hardware IsProduction=%s allowExternalTakeover=%s command_external_control=%s",
+                        bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover,
+                        bool(getattr(cmd, "_external_control", False)))
             self._active_live_request = req if continuous else None
             latency = self._chunk_latency("raster", req.latency_bytes, cmd)
             logger.info("[raster] scan geometry roi=%s regions=%s command=%s max_pipeline=%s latency=%s continuous=%s",
@@ -2059,6 +2065,8 @@ class DeviceService:
     async def vector_scan(self, req: VectorRequest, *, native_samples: bool = False):
         transport = "in_process" if native_samples else "websocket"
         if self._hardware_free(req):
+            logger.info("[vector] 8-pole runtime: mode=simulation IsProduction=%s allowExternalTakeover=%s hardware_command=not-issued",
+                        bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover)
             async for wire in self._simulated_scan("vector", req, native_samples=native_samples):
                 yield wire
             return
@@ -2070,6 +2078,9 @@ class DeviceService:
             conn = await self._ensure_conn()
             cmd = self._build_vector_cmd(
                 req, continuous=bool(getattr(req, "continuous", False)))
+            logger.info("[vector] 8-pole runtime: mode=hardware IsProduction=%s allowExternalTakeover=%s command_external_control=%s",
+                        bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover,
+                        bool(getattr(cmd, "_external_control", False)))
             diagnostics = exposure_diagnostics(logger, req, "hardware", transport) if req.pattern is VectorPattern.lattice else None
             cmd.exposure_diagnostics = diagnostics
             if diagnostics:

@@ -6,6 +6,7 @@ import { transform } from "../lib/scanGeometry";
 import { useAppSelector } from "../store";
 import { selectGlobalPixelSize } from "../store/selectors";
 import type { ROIRequest } from "../types/api";
+import { EightPoleRuntimeInfo } from "./EightPoleRuntimeInfo";
 
 /** Processing status reads only its workspace store and stream counters. */
 export function ProcessingScanStatus({ kind }: { kind: "raster" | "vector" }) {
@@ -48,6 +49,7 @@ export function ProcessingScanStatus({ kind }: { kind: "raster" | "vector" }) {
     <span>{t("canvas.meta.resolution")} <b>{fmt(edge)}×{fmt(edge)}</b></span>
     <span>{t(raster ? "canvas.meta.pixels" : "canvas.meta.samples")} <b>{fmt(cursor)} / {fmt(total)}</b></span>
     <span>{t("canvas.meta.progress")} <b>{progress}%</b></span>
+    <EightPoleRuntimeInfo />
     {!raster && <span>{custom ? t("vector.pattern.custom") : t(`vector.scanPath.${image.vectorScanPath}` as TranslationKey)}</span>}
     {regions.map((region, index) => {
       const world = worldRegion(region);

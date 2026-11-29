@@ -357,6 +357,8 @@ export interface ServerDefaults {
   vector_params?: Record<string, unknown>;
   selected_beam?: "ebeam" | "ion";
   is_production?: boolean;
+  /** Service policy gate for the external 8-pole deflection takeover. */
+  allow_external_takeover?: boolean;
   /** Relay switch delay at takeover and at hand-back. */
   takeover?: { ext_switch_delay_ms?: number };
   adc_test?: boolean;
