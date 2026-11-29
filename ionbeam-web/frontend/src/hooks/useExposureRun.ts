@@ -1,6 +1,6 @@
 import { MillingSpotChanges } from "../lib/millingChange";
 import { millingHistoryStorage } from "../lib/millingHistoryStore";
-import { millingSpotPositions, millingPreviewResolution, millingPixelIndex, millingPreviewGeometry, projectedDac } from "../lib/millingLiveView";
+import { millingFeedbackLookup, millingPreviewResolution, millingPreviewGeometry, type MillingFeedbackLookup } from "../lib/millingLiveView";
 import { useEffect, useRef } from "react";
 import { useAppDispatch, useAppSelector, useAppStore, useAppWorkspace } from "../store";
 import { claimWorkspaceRun } from "./useScanWorkspace";
@@ -24,7 +24,8 @@ import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
   registrationMask, registrationPitch, registrationRadius } from "../lib/millingRegistration";
-import { appendExposureViewFrame, clearExposureViewFrames, resetMillingFrame, appendMillingSamples, beginMillingPass, completeMillingPass, restoreMillingHistory, markMillingHistorySaved } from "../store/imageSlice";
+import { appendExposureViewFrame, clearExposureViewFrames, resetMillingFrame, appendMillingSamples, beginMillingPass, completeMillingPass, restoreMillingHistory, markMillingHistorySaved,
+  type MillingFrame } from "../store/imageSlice";
 
 /** A persisted reference is comparable only with the same pattern lattice and world mapping. */
 function millingReference(key:string,request:VectorRequest,field:unknown):string {
@@ -63,6 +64,7 @@ export function useExposureRun() {
   }
   useEffect(()=>{void hydrateHistory();},[workspace]);
   const spotChanges = useRef(new MillingSpotChanges());
+  const feedbackLookupCache = useRef(new Map<string, MillingFeedbackLookup>());
   const diagnosticRun = useRef({id: "", segment: 0});
   const running = useRef(false), cancelled = useRef(false);
   const socket = useRef<ExposureStream | null>(null), auth = useRef<AbortController | null>(null);
@@ -74,6 +76,18 @@ export function useExposureRun() {
   const viewPending = useRef(false);
   const viewResumeLocked = useRef(false);
   const resumeWaiter = useRef<(() => void) | null>(null);
+
+  function getFeedbackLookup(lattice: NonNullable<VectorRequest["lattice"]>, frame: MillingFrame) {
+    const key = JSON.stringify([lattice.shape, lattice.pitch_x, lattice.pitch_y, lattice.axis, lattice.dwell,
+      lattice.passes, lattice.cell_start, lattice.cell_end, frame.projection, frame.bounds, frame.resolution]);
+    const cached = feedbackLookupCache.current.get(key);
+    if (cached) return cached;
+    if (feedbackLookupCache.current.size >= 2) feedbackLookupCache.current.clear();
+    if (!frame.projection) throw new Error("Exposure feedback has no lattice projection");
+    const lookup = millingFeedbackLookup(lattice, frame.projection, frame.bounds, frame.resolution);
+    feedbackLookupCache.current.set(key, lookup);
+    return lookup;
+  }
 
   useEffect(() => {
     if (state.viewRequestId === handledViewRequestId.current) return;
@@ -96,7 +110,7 @@ export function useExposureRun() {
   }
 
   async function runRequest(request: VectorRequest | RasterRequest, viewFrames?: Array<{pixels: Uint16Array; cursor: number}>, exposureStepId?: string,
-    stream?: ExposureStream, onViewChunk?: () => void): Promise<void> {
+    stream?: ExposureStream, onViewChunk?: () => void, feedbackLookup?: MillingFeedbackLookup): Promise<void> {
     if (cancelled.current) throw new Error("Exposure stopped");
     const activeSocket = stream ?? (socket.current ??= new ExposureStream(store.getState().status.defaults?.exposure_session_stream === true,
       () => resumeWaiter.current?.(), Number(store.getState().status.defaults?.adc?.adcHalfPeriod ?? 3)));
@@ -106,12 +120,12 @@ export function useExposureRun() {
     const liveFrame = snapshot.image.millingFrame?.key === liveKey ? snapshot.image.millingFrame : null;
     const liveBounds = liveFrame?.bounds;
     const liveResolution = liveFrame?.resolution ?? 640;
-    const positions = liveKey && "lattice" in request && request.lattice ? millingSpotPositions(request.lattice) : null;
-    if (liveKey && (!liveFrame?.projection || !positions)) throw new Error("Exposure feedback has no lattice geometry snapshot");
+    if (liveKey && (!liveFrame?.projection || !feedbackLookup)) throw new Error("Exposure feedback has no lattice geometry snapshot");
     if (liveKey) spotChanges.current.beginPass(liveKey, snapshot.image.millingFrame?.pass ?? 1);
     let pendingChanges: number[] = [];
     let pendingPixels: number[] = [];
     let pendingSamples = 0;
+    let feedbackCursor = 0;
     let sampleTimer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       clearTimeout(sampleTimer); sampleTimer = undefined;
@@ -149,14 +163,13 @@ export function useExposureRun() {
           }
         } else {
           const values=decodeScanSamples(buffer, request.output_mode);
-          if (positions && liveBounds) {
+          if (feedbackLookup && liveBounds) {
             for (const value of values) {
-              const next = positions.next();
-              if (next.done) throw new Error("Exposure feedback exceeds its lattice positions");
-              const [dx,dy] = next.value;
-              pendingChanges.push(spotChanges.current.observe(dx,dy,value));
-              const [x,y] = projectedDac(dx,dy,liveFrame!.projection!);
-              pendingPixels.push(millingPixelIndex(x, y, liveBounds, liveResolution), value);
+              if (feedbackCursor >= feedbackLookup.coordinates.length)
+                throw new Error("Exposure feedback exceeds its lattice positions");
+              pendingChanges.push(spotChanges.current.observeCoordinate(feedbackLookup.coordinates[feedbackCursor], value));
+              pendingPixels.push(feedbackLookup.pixels[feedbackCursor], value);
+              feedbackCursor++;
             }
           }
           pendingSamples += values.length;
@@ -165,7 +178,7 @@ export function useExposureRun() {
       });
       if (viewFrames?.length && viewFrames[0].cursor !== viewFrames[0].pixels.length * viewFrames.length)
         throw new Error("Parallel View ended with an incomplete frame");
-      if (positions && !positions.next().done)
+      if (feedbackLookup && feedbackCursor !== feedbackLookup.coordinates.length)
         throw new Error("Exposure feedback ended before all lattice spots were received");
     } finally { flush(); }
   }
@@ -542,8 +555,15 @@ export function useExposureRun() {
           }
           const correction = alignment?.correction;
           const lattice = correction ? {...next.value, dac_offset: correction.dac} : next.value;
+          let feedbackLookup: MillingFeedbackLookup | undefined;
+          if (milling && queue.run.entry.node.exposure) {
+            const frame = store.getState().image.millingFrame;
+            if (frame?.key === queue.run.entry.node.id && frame.projection)
+              feedbackLookup = getFeedbackLookup(lattice, frame);
+          }
           const segmentStarted = performance.now();
-          await runRequest({...sourceRequest, lattice, preview: true}, undefined, queue.run.entry.node.id);
+          await runRequest({...sourceRequest, lattice, preview: true}, undefined, queue.run.entry.node.id,
+            undefined, undefined, feedbackLookup);
           dispatch(exposureSegmentTimed({id: queue.run.entry.node.id, elapsedMs: performance.now() - segmentStarted}));
           if (alignment && correction && !correction.applied) {
             alignment = {...alignment, correction: {...correction, applied: true}};

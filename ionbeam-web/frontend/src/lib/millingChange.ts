@@ -45,6 +45,10 @@ export class MillingSpotChanges {
   }
 
   observe(x: number, y: number, value: number): number {
+    return this.observeCoordinate(x + y * 16384, value);
+  }
+
+  observeCoordinate(coordinate: number, value: number): number {
     const current=this.current;
     if (!current) return -1;
     const ordinal=current.used++;
@@ -54,7 +58,6 @@ export class MillingSpotChanges {
       coordinates.set(current.coordinates); values.set(current.values);
       current.coordinates=coordinates; current.values=values;
     }
-    const coordinate=x+y*16384;
     current.coordinates[ordinal]=coordinate; current.values[ordinal]=value;
     const previous=this.previous;
     return previous && ordinal<previous.used && previous.coordinates[ordinal]===coordinate

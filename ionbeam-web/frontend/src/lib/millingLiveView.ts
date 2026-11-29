@@ -54,6 +54,29 @@ export function* millingSpotPositions(l: LatticeRequest): Generator<[number,numb
     if(pending) yield pending;
   }
 }
+
+/** Precompute the browser-only pass feedback mapping once, then reuse it for later passes. */
+export interface MillingFeedbackLookup { coordinates: Uint32Array; pixels: Uint32Array }
+export function millingFeedbackLookup(lattice: LatticeRequest, projection: MillingProjection,
+  bounds: ROIRequest, resolution: number): MillingFeedbackLookup {
+  const b = millingDacBounds(lattice);
+  const nx = Math.max(1, Math.round((b.x_end - b.x_start) / lattice.pitch_x));
+  const ny = Math.max(1, Math.round((b.y_end - b.y_start) / (lattice.pitch_y ?? lattice.pitch_x)));
+  const cells = nx * ny;
+  const start = Math.max(0, lattice.cell_start ?? 0);
+  const end = Math.min(cells, lattice.cell_end ?? cells);
+  const capacity = Math.max(0, end - start);
+  const coordinates = new Uint32Array(capacity), pixels = new Uint32Array(capacity);
+  let count = 0;
+  for (const [x, y] of millingSpotPositions(lattice)) {
+    if (count >= capacity) throw new Error("Exposure feedback geometry exceeds its lattice cell range");
+    coordinates[count] = x + y * 16384;
+    const [wx, wy] = projectedDac(x, y, projection);
+    pixels[count] = millingPixelIndex(wx, wy, bounds, resolution);
+    count++;
+  }
+  return {coordinates: coordinates.subarray(0, count), pixels: pixels.subarray(0, count)};
+}
 /** Independent display window: magnify each side, preserve centre and fit the canvas. */
 export function liveViewWindow(bounds: ROIRequest, zoom: number, field: {x_origin:number;x_end:number;y_origin:number;y_end:number}, offset={x:0,y:0}): ROIRequest {
   const xmin=Math.min(field.x_origin,field.x_end),xmax=Math.max(field.x_origin,field.x_end),ymin=Math.min(field.y_origin,field.y_end),ymax=Math.max(field.y_origin,field.y_end);
