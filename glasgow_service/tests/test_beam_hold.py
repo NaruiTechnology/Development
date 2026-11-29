@@ -233,6 +233,8 @@ def test_beam_hold_runs_exactly_when_a_scan_would_use_the_hardware(
     from glasgow_service.models import RasterRequest
     service = DeviceService(str(CONFIG_PATH))
     service._config.IsProduction = production
+    # Exercise the ordinary simulator policy independently of the SMH hardware override.
+    service._action_defaults = {key: value for key, value in service._action_defaults.items() if key != "smhDeflection"}
     service._simulation_defaults = {**service._simulation_defaults, "enabled": sim_default}
     hold = BeamHoldRequest(simulation=session)
     scan = RasterRequest(simulation=session)
@@ -248,6 +250,7 @@ def test_beam_hold_runs_exactly_when_a_scan_would_use_the_hardware(
 def test_a_refused_hold_never_touches_the_device():
     service = DeviceService(str(CONFIG_PATH))
     service._config.IsProduction = False
+    service._action_defaults = {key: value for key, value in service._action_defaults.items() if key != "smhDeflection"}
     service._simulation_defaults = {**service._simulation_defaults, "enabled": True}
 
     async def ensure_conn():

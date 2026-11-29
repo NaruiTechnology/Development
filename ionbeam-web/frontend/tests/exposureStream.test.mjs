@@ -86,8 +86,8 @@ test("exposure transport reuses authorization and settles every terminal path", 
 
     const stop = new ExposureStream(true);
     run = stop.run(request, () => {});
-    const stopped = assert.rejects(run, /stopped/);
-    stop.close(); await stopped;
+    const stoppedDuringConnect = assert.rejects(run, /stopped/);
+    stop.close(); await stoppedDuringConnect;
     assert.equal(sockets.at(-1).requests.length, 0, "Stop during connection setup sends no exposure");
 
     // Abort covers JSON body consumption, not only receipt of HTTP headers.

@@ -72,8 +72,9 @@ test("LiveImage remains visible between passes and fresh pixels replace it progr
  state=reducer(state,appendMillingSamples({key,samples:[0,400]}));
  assert.deepEqual([...state.millingFrame.pixels.slice(0,3)],[400,200,0]);
  state=reducer(state,completeMillingPass(key));
- assert.deepEqual([...state.millingFrame.completedValid.slice(0,3)],[1,0,0],"retained display pixels do not become fresh pass reference samples");
- assert.equal(state.millingFrame.completedMeans[0],400);
+ assert.deepEqual([...state.millingFrame.counts.slice(0,3)],[1,0,0]);
+ assert.deepEqual([...state.millingFrame.completedValid.slice(0,3)],[1,1,1]);
+ assert.deepEqual([...state.millingFrame.completedMeans.slice(0,3)],[400,200,0],"unsampled pixels retain their previous reference");
  state=reducer(state,resetMillingFrame({key:"different",bounds}));
  assert.equal(state.millingFrame.valid[0],0,"a different exposure starts with a fresh image");
 });

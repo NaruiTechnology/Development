@@ -54,6 +54,8 @@ async def reproduce(*, pipeline=8, kind="raster", rapid=False, chunk_ms=100):
     config = json.loads(config_path.read_text())
     config.update(IsProduction=False, DumpData=False)
     action = config["Actions"][0]["streamData"]["actionData"]
+    # The diagnostic must stay hardware-free even when the shipped profile uses SMH.
+    action.pop("smhDeflection", None)
     for name in ["rasterScan", "vectorScan"]:
         action[name]["max_pipeline"] = pipeline
     fields = dict(dwell=1, latency_bytes=16384, continuous=True,

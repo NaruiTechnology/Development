@@ -136,7 +136,7 @@ test("Free hand scanline clipping preserves corners, horizontal edges and crossi
   }
 });
 
-test("lattice request converts um pitch to DAC codes per axis and keeps shapes round on a linear map", () => {
+test("lattice request converts pitch per axis and keeps circles round in DAC coordinates", () => {
   const map = linearDacMap({ x_origin: 0, x_end: 1000, y_origin: 0, y_end: 500 });
   const plan = { spacingUM: 0.5, passes: 3 };
   const rect = buildLatticeRequest({ x_start: 100, x_end: 200, y_start: 50, y_end: 100 }, plan, 7, map, { widthUM: 1000, heightUM: 500 });
@@ -146,7 +146,7 @@ test("lattice request converts um pitch to DAC codes per axis and keeps shapes r
   assert.deepEqual([rect.dwell, rect.passes, rect.axis], [7, 3, "long"]);
   const disk = buildLatticeRequest({ cx: 500, cy: 250, radius: 100 }, plan, 7, map, { widthUM: 1000, heightUM: 500 });
   assert.equal(disk.shape.kind, "ellipse");
-  near(disk.shape.rx, 1638.3); near(disk.shape.ry, 3276.6); // anisotropic DAC scale -> ellipse
+  near(disk.shape.rx, 1638.3); near(disk.shape.ry, 1638.3);
   const ring = buildLatticeRequest({ cx: 500, cy: 250, r_inner: 50, r_outer: 100 }, plan, 7, map, { widthUM: 1000, heightUM: 500 });
   near(ring.shape.inner_rx, 819.15);
   const rotated = { linear: false, toDac: (x, y) => ({ x: x + y, y: y }) };

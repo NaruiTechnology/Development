@@ -33,3 +33,26 @@ test("pipeline limits persist for both modes and reject values that stall the se
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+test("ADC timing accepts valid turnaround bounds and rejects transactions that do not fit", async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "adc-timing-"));
+  const original = config.configPath;
+  config.configPath = path.join(directory, "streamData.json");
+  const timing = (adcHalfPeriod: number, busTurnaroundCycles: number) => ({
+    Actions: [{ streamData: { actionData: { adcHalfPeriod, busTurnaroundCycles } } }],
+  });
+  try {
+    for (const body of [timing(3, 0), timing(255, 255)]) {
+      await writeConfig(body);
+      assert.deepEqual(JSON.parse(await fs.readFile(config.configPath, "utf8")), body);
+    }
+    const before = await fs.readFile(config.configPath, "utf8");
+    for (const body of [timing(255, -1), timing(255, 256), timing(3, 1)]) {
+      await assert.rejects(writeConfig(body), /invalid ADC timing/);
+      assert.equal(await fs.readFile(config.configPath, "utf8"), before);
+    }
+  } finally {
+    config.configPath = original;
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

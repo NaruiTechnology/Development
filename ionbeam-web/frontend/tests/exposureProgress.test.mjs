@@ -16,8 +16,15 @@ test("exposure canvas progress weights patterns and passes and holds during View
     const {getWorkspaceStore} = await vite.ssrLoadModule("/src/store/index.ts");
     const store = getWorkspaceStore("processing");
     const exposure = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const processing = await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const {ExposureLatticeProgress} = await vite.ssrLoadModule("/src/components/ExposureLatticeOverlay.tsx");
     await act(async () => { renderer = create(React.createElement(Provider, {store}, React.createElement(ExposureLatticeProgress))); });
+    assert.equal(renderer.root.findAllByProps({role: "progressbar"}).length, 0);
+    await act(async () => {
+      const box = {key: "box", caption: "Box", model: "SolidBoxModel", roi: "rect", parameters: []};
+      store.dispatch(processing.fetchProcessingPatterns.fulfilled({patterns: [box]}, "progress"));
+      store.dispatch(processing.setPatternRoi({key: "box", roi: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}}));
+    });
     const percent = () => renderer.root.findByProps({role: "progressbar"}).props["aria-valuenow"];
     assert.equal(percent(), 0);
     const node = (id, count, passes) => ({id, status: "upcoming", exposure: {plan: {count, passes}}});

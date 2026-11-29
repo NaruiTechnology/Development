@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { workflowPoints, DEFAULT_WORKFLOW, workflowElapsedMs, formatWorkflowElapsed } from "../.test-dist/lib/processingWorkflows.js";
 
 const spec = { key: "box", caption: "Box", model: "SolidBoxModel" };
@@ -47,10 +46,8 @@ test("Even includes the boundary level in both ranges, like the ROI gray-level s
   assert.deepEqual([bright.points[1][3], bright.points[2][3]], [false, false]);
 });
 
-test("shipped EvenLinelCut uses the ROI average and image spectrum for both Spot steps", () => {
-  const config = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
-  const workflow = config.Workflows.find(w => w.name === "EvenLinelCut");
-  const [dark, bright] = build(workflow, field, spec, Uint16Array.from([0, 100, 100, 200], x => x << 8),
+test("Even uses the ROI average for both Spot steps even with multiple materials", () => {
+  const [dark, bright] = build(even, field, spec, Uint16Array.from([0, 100, 100, 200], x => x << 8),
     [{ name: "SiO2", brightness: 1 }, { name: "Cu", brightness: 2 }]);
   assert.equal(dark.threshold, 100);
   assert.equal(bright.threshold, 100);

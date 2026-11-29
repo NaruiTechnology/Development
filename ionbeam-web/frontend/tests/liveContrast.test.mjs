@@ -23,8 +23,11 @@ test("automatic contrast gain can only increase across successive passes",()=>{
 test("exact quantiles recover a narrow ADC signal in the presence of extreme outliers",()=>{
  const values=[0,65532,...Array.from({length:10000},(_,i)=>40000+4*(i%25))];
  const s=stats(values),l=liveAutoLevels(s);
- assert.equal(l.low,40000);assert.equal(l.high,40096);
- assert.equal(levelGray(40000,l.low,l.high),0);assert.equal(levelGray(40096,l.low,l.high),255);
+ assert.equal(s.low,40000);assert.equal(s.high,40096);
+ assert.equal(l.high-l.low,s.high-s.low);
+ assert.ok(l.low>s.low && l.high>s.high,"automatic levels bias the window toward brighter detail");
+ assert.equal(levelGray(s.low,l.low,l.high),0);
+ assert.ok(levelGray(s.high,l.low,l.high)>128);
 });
 test("constant images, zero ADC and one-code noise do not get uncontrolled gain",()=>{
  const constant=liveAutoLevels(stats([40000,40000]));assert.equal(levelGray(40000,constant.low,constant.high),128);

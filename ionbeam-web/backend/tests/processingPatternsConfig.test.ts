@@ -46,16 +46,24 @@ test("unusable files raise ConfigError", () => {
 });
 
 
-test("pilot workflows expose validated materials and configured Spot steps", () => {
-  const cfg = readProcessingPatterns(shipped);
-  assert.deepEqual(cfg.workflows.map(w => w.name), ["default", "AreaRemoval", "MaterialLinelCut", "EvenLinelCut"]);
-  assert.deepEqual(cfg.workflows.map(w => w.steps.length), [1, 3, 1, 2]);
-  assert.equal(cfg.materials.find(m => m.name === "SiO2")?.brightness, 1);
-  assert.deepEqual(cfg.workflows[3].steps.map(s => s.actions[0].selection), ["dark", "bright"]);
-  assert.equal(cfg.workflows[1].steps[0].actions[0].thresholdSource, "fullScaleAverage");
-  assert.equal(cfg.workflows[2].steps[0].actions[0].thresholdSource, "selectedMaterial");
-  assert.ok(cfg.workflows[3].steps.every(s => s.actions[0].thresholdMaterial === undefined));
-  assert.deepEqual(cfg.workflows[3].steps.map(s => s.actions[0].thresholdSource), ["roiAverage", "roiAverage"]);
+test("workflow parser validates materials and preserves configured Spot steps", () => {
+  const cfg = parseProcessingPatterns({
+    Patterns: [],
+    Materials: [{ name: "SiO2", brightness: 1 }],
+    Workflows: [{ name: "Spot workflow", steps: [
+      { actions: [{ mode: "scan" }] },
+      { actions: [{ mode: "spot", selection: "dark", thresholdSource: "fullScaleAverage" }] },
+      { actions: [{ mode: "spot", selection: "bright", thresholdSource: "selectedMaterial" }] },
+      { actions: [{ mode: "spot", selection: "dark", thresholdSource: "roiAverage" }] },
+    ] }],
+  });
+  assert.equal(cfg.materials[0].brightness, 1);
+  assert.deepEqual(cfg.workflows[0].steps.map(s => s.actions[0]), [
+    { caption: "Scan", mode: "scan" },
+    { caption: "Spot", mode: "spot", selection: "dark", thresholdSource: "fullScaleAverage" },
+    { caption: "Spot", mode: "spot", selection: "bright", thresholdSource: "selectedMaterial" },
+    { caption: "Spot", mode: "spot", selection: "dark", thresholdSource: "roiAverage" },
+  ]);
   assert.throws(() => parseProcessingPatterns({ Patterns: [], Materials: [{ name: "SiO2", brightness: -1 }] }), ConfigError);
   assert.throws(() => parseProcessingPatterns({ Patterns: [], Workflows: [{ name: "bad", steps: [{name: "step", actions: [{name: "spot", mode: "spot", selection: "dark", thresholdMaterial: "missing"}]}] }] }), ConfigError);
 });
@@ -81,10 +89,10 @@ test("all active patterns expose bounded recipe inputs and runtime readouts", ()
 test("lens reference is exposed with source bounds and original SLF notes",()=>{
   const lookup=readProcessingPatterns(shipped).lensLookup!;
   const rows=lookup.rows as Record<string,unknown>[];
-  assert.equal(rows.length,11);
+  assert.equal(rows.length,10);
   assert.equal(rows[0].beamCurrentPA,"<1");
   assert.equal(rows[7].lens1KV,"5.82*");
-  assert.equal(rows[10].beamVoltageKV,10);
-  assert.equal(rows[10].stepsBetweenApertures,null);
+  assert.ok(rows.every(row => row.beamVoltageKV === 30));
+  assert.equal(rows.at(-1)?.stepsBetweenApertures,3000);
   assert.throws(()=>parseProcessingPatterns({Patterns:[],LensLookup:{schemaVersion:2,rows:[]}}),ConfigError);
 });

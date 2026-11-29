@@ -11,6 +11,8 @@ from glasgow_service.models import VectorPattern, VectorRequest
 from glasgow_service.service import DeviceService, _simulated_pass_samples
 from GlasgowDataIO.IobeamControl.macros.vector import VectorScanCommand
 
+from .test_simulation_scan_path import make_service
+
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "GlasgowDataIO" / "Json" / "streamData.json"
 
 
@@ -120,8 +122,7 @@ def test_lattice_simulation_batches_samples_and_preserves_the_last_image():
     import asyncio
     from unittest.mock import patch
     from glasgow_service.models import RasterRequest
-    svc = DeviceService(str(CONFIG_PATH))
-    svc._config.IsProduction = False
+    svc = make_service()
     previous = {"kind": "raster", "chunks": []}
     svc._last = previous
     req = _lattice_req(shape={"kind": "rect", "x0": 0, "x1": 512, "y0": 0, "y1": 512},

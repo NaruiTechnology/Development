@@ -78,6 +78,7 @@ tests/test_lattice_vector_service.py
 tests/test_lens_lookup.py
 tests/test_link_pacing.py
 tests/test_live_scan_continuous.py
+tests/test_milling_registration.py
 tests/test_parallel_regions.py
 tests/test_pattern_recipes.py
 tests/test_raster_orientation.py

@@ -40,8 +40,8 @@ test("exposure hook shares a session across segments, View and passes; failures 
     const {worldSelectionToDacROI} = await vite.ssrLoadModule("/src/lib/roiDac.ts");
     const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
     store.dispatch({type: "status/defaults/fulfilled", payload: {
-      is_production: false, exposure_cell_ranges: true, exposure_session_stream: true, raster: {}, vector: {}}});
-    const values = {beamCurrent: 150, dwell: 1, overlap: 50, axis: "x", passes: 2};
+      is_production: true, exposure_cell_ranges: true, exposure_session_stream: true, raster: {}, vector: {}}});
+    const values = {beamCurrent: 150, dwell: 1, overlap: 50, axis: "x", depth: 0.0007, removalRate: 1};
     store.dispatch(processing.fetchProcessingPatterns.fulfilled({patterns: [{key: "box", caption: "Box",
       model: "SolidBoxModel", roi: "rect", parameters: Object.entries(values).map(([name, value]) => ({
         name, label: name, type: typeof value === "string" ? "choice" : "float", default: value, choices: typeof value === "string" ? [value] : [],
@@ -51,6 +51,8 @@ test("exposure hook shares a session across segments, View and passes; failures 
     store.dispatch(scan.updateROI({scan_zoom: 8,
       selection: {x_start: 0.2, x_end: 0.4, y_start: 0.2, y_end: 0.4}}));
     store.dispatch(exposure.setExposureViewZoom(2));
+    store.dispatch(exposure.setExposureMode("auto"));
+    store.dispatch(exposure.setExposureViewPauseSeconds(0));
     assert.equal(store.getState().exposure.parallel, false);
 
     let controls;
@@ -76,21 +78,21 @@ test("exposure hook shares a session across segments, View and passes; failures 
     const field = store.getState().scan.roi;
     assert.equal(viewRequest.roi, null);
     assert.deepEqual(viewRequest.parallel_rois, [
-      worldSelectionToDacROI({x_start: 0.3, x_end: 0.7, y_start: 0.3, y_end: 0.7}, field),
-      worldSelectionToDacROI({x_start: 0.25, x_end: 0.35, y_start: 0.25, y_end: 0.35}, field),
-    ], "View uses its own Zoom for every ROI with exposure Parallel off");
+      worldSelectionToDacROI({x_start: 0.4, x_end: 1.2, y_start: 0.4, y_end: 1.2}, field),
+      worldSelectionToDacROI({x_start: 0.2, x_end: 0.4, y_start: 0.2, y_end: 0.4}, field),
+    ], "View scans centered crops of its enlarged pattern and Scan ROI windows");
     assert.equal(viewRequest.continuous, false);
     assert.equal(store.getState().exposure.viewExpectedSamples, 8);
     await act(async () => { socket.onmessage({data: new ArrayBuffer(8)}); });
     const displayBounds = [
-      {x_start: 0.1, x_end: 0.9, y_start: 0.1, y_end: 0.9},
-      {x_start: 0.2, x_end: 0.4, y_start: 0.2, y_end: 0.4},
+      [0, 1.6, 0, 1.6],
+      [0.1, 0.5, 0.1, 0.5],
     ];
-    assert.deepEqual(store.getState().image.exposureViewFrames.map(frame => frame.bounds), displayBounds,
-      "streaming zoomed samples fill the original ROIs rather than shrinking on screen");
+    const frameBounds = () => store.getState().image.exposureViewFrames.map(({bounds}) =>
+      [bounds.x_start, bounds.x_end, bounds.y_start, bounds.y_end].map(value => Number(value.toFixed(6))));
+    assert.deepEqual(frameBounds(), displayBounds, "streaming samples fill the enlarged display windows");
     await act(async () => { socket.onmessage({data: new ArrayBuffer(8)}); socket.done(); });
-    assert.deepEqual(store.getState().image.exposureViewFrames.map(frame => frame.bounds), displayBounds,
-      "completed zoomed frames retain the original display bounds");
+    assert.deepEqual(frameBounds(), displayBounds, "completed frames retain their display bounds");
     assert.equal(store.getState().exposure.viewPhase, "completed");
     for (let i = 0; i < 100 && store.getState().exposure.phase === "running"; i++)
       await act(async () => socket.done());
@@ -126,7 +128,7 @@ test("exposure hook shares a session across segments, View and passes; failures 
 
 for (const parallel of [false, true]) {
   for (const hold of [0, 1]) {
-    test(`single-pass ROI instances automatically View with hold=${hold}, Parallel=${parallel}`, async () => {
+    test(`the selected ROI automatically Views with hold=${hold}, Parallel=${parallel}`, async () => {
       const previous = {window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch};
       const holds = [], sockets = [];
       globalThis.window = {location: {hostname: "example.test", protocol: "http:", host: "example.test"},
@@ -144,7 +146,10 @@ for (const parallel of [false, true]) {
         close() { this.readyState = 2; }
         finish() {
           const message = this.requests[this.completed++];
-          if (message.kind === "raster") this.onmessage?.({data: new ArrayBuffer(16)});
+          if (message.kind === "raster") {
+            const regions = message.request.parallel_rois?.length ?? 1;
+            this.onmessage?.({data: new ArrayBuffer(2 * regions * message.request.resolution ** 2)});
+          }
           this.onmessage?.({data: JSON.stringify({event: "done"})});
         }
       }
@@ -161,8 +166,8 @@ for (const parallel of [false, true]) {
         const {useExposureRun} = await vite.ssrLoadModule("/src/hooks/useExposureRun.ts");
         const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
         store.dispatch({type: "status/defaults/fulfilled", payload: {
-          is_production: false, exposure_cell_ranges: false, exposure_session_stream: true, raster: {}, vector: {}}});
-        const values = {beamCurrent: 150, dwell: 1, overlap: 50, axis: "x", passes: 1};
+          is_production: true, exposure_cell_ranges: false, exposure_session_stream: true, raster: {}, vector: {}}});
+        const values = {beamCurrent: 150, dwell: 1, overlap: 50, axis: "x", depth: 0.0002, removalRate: 1};
         store.dispatch(processing.fetchProcessingPatterns.fulfilled({patterns: [{key: "box", caption: "Box", model: "SolidBoxModel", roi: "rect",
           parameters: Object.entries(values).map(([name, value]) => ({name, label: name, type: typeof value === "string" ? "choice" : "float",
             default: value, choices: typeof value === "string" ? [value] : []}))}], lensLookup}, "automatic-view"));
@@ -171,6 +176,7 @@ for (const parallel of [false, true]) {
         for (const x of [0.1, 0.6]) store.dispatch(processing.createPatternRoi({key: "box",
           roi: {x_start: x, x_end: x + 0.2, y_start: 0.1, y_end: 0.3}}));
         store.dispatch(exposure.setExposureParallel(parallel));
+        store.dispatch(exposure.setExposureMode("auto"));
         store.dispatch(exposure.setExposureViewPauseSeconds(hold));
         let controls, completion, settled = false;
         function Harness() { controls = useExposureRun(); return null; }
@@ -188,13 +194,14 @@ for (const parallel of [false, true]) {
         assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
         assert.equal(sockets.length, 1, "all ROIs and Views share the owned session");
         const requests = sockets[0].requests;
-        assert.equal(requests.filter(message => message.kind === "vector").length, 2);
+        assert.equal(requests.filter(message => message.kind === "vector").length, 1,
+          "creating a second ROI selects it in place of the first");
         const views = requests.filter(message => message.kind === "raster");
-        const expectedViews = hold ? parallel ? 1 : 2 : 0;
-        assert.equal(views.length, expectedViews, "positive hold scans after each serial pass or parallel round");
+        const expectedViews = hold ? 1 : 0;
+        assert.equal(views.length, expectedViews, "positive hold scans after the selected ROI's pass");
         assert.equal(holds.length, expectedViews, "each automatic View uses the selected hold");
         for (const {request} of views) {
-          assert.equal(request.parallel_rois.length, 2, "View always scans both ROI instances in parallel");
+          assert.equal(request.parallel_rois?.length ?? 1, 1, "View scans the selected ROI");
           assert.equal(request.continuous, false);
         }
       } finally {

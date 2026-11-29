@@ -88,19 +88,13 @@ test("vacuum status is read from the SBC with the SBC token", { timeout: 20000 }
   }
 });
 
-test("vacuum power commands do not require an interactive user session", { timeout: 20000 }, async () => {
+test("the host rejects vacuum power commands without forwarding them to the SBC", { timeout: 20000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "vacuum-power-routing-"));
-  const seen: { method?: string; url?: string; auth?: string; body?: string }[] = [];
+  const seen: Array<string | undefined> = [];
   const sbc = http.createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => { body += chunk; });
-    req.on("end", () => {
-      seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ running: true, connected: true, cascade_stopped: true, pumps: [
-        { name: "UHVacuumPump_1", power: false },
-      ] }));
-    });
+    seen.push(req.url);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ running: true, connected: true, pumps: [] }));
   });
   sbc.listen(0, "127.0.0.1");
   await once(sbc, "listening");
@@ -133,17 +127,14 @@ test("vacuum power commands do not require an interactive user session", { timeo
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ power: false }),
         });
       } catch { /* starting */ }
-      if (response?.ok) break;
+      if (response) break;
       if (child.exitCode !== null) throw new Error(`test backend exited: ${output}`);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    assert.ok(response?.ok, `vacuum command not served: ${output}`);
-    assert.equal((await response!.json()).pumps[0].power, false);
-    const request = seen.find((entry) => entry.url === "/vacuum/pumps/UHVacuumPump_1/power");
-    assert.ok(request, JSON.stringify(seen));
-    assert.equal(request!.method, "POST");
-    assert.equal(request!.auth, "Bearer sbc-secret");
-    assert.deepEqual(JSON.parse(request!.body ?? "{}"), { power: false });
+    assert.ok(response, `vacuum command route unavailable: ${output}`);
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).detail, /runtime commands are disabled/);
+    assert.ok(!seen.includes("/vacuum/pumps/UHVacuumPump_1/power"), JSON.stringify(seen));
   } finally {
     if (child.exitCode === null) {
       const stopped = once(child, "exit");

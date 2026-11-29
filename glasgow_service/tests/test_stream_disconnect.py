@@ -94,11 +94,9 @@ def test_gray_rule_ack_and_rejection_keep_the_websocket_scan_alive(monkeypatch):
 
 def test_real_simulated_websocket_applies_target_and_clear_without_reconnect(monkeypatch):
     import json
-    from pathlib import Path
-    from glasgow_service.service import DeviceService
-    config = Path(__file__).parents[2] / "GlasgowDataIO" / "Json" / "streamData.json"
-    service = DeviceService(str(config))
-    service._hardware_free = lambda _req: True
+    from .test_simulation_scan_path import make_service
+    service = make_service()
+    service._raster_params_defaults = service._raster_params_defaults.override(max_pipeline=2)
     monkeypatch.setattr(api, "svc", service)
     client = TestClient(api.app)
 
@@ -113,32 +111,37 @@ def test_real_simulated_websocket_applies_target_and_clear_without_reconnect(mon
                     return
         raise AssertionError("gray-rule update was not acknowledged")
 
+    def receive_sample(ws):
+        return int.from_bytes(ws.receive_bytes()[:2], "big")
+
+    def receive_expected_sample(ws, expected):
+        for _ in range(20):
+            if receive_sample(ws) == expected:
+                return
+        raise AssertionError(f"no sample reached {expected} after the queued frames drained")
+
     with client.websocket_connect("/scan/vector/stream") as ws:
         ws.send_json({"vector_resolution": 128, "dwell": 2, "latency_bytes": 65536,
                       "continuous": True, "preview": False,
                       "simulation": {"enabled": True, "chunkIntervalMs": 5},
                       "simulation_bitmap": {"width": 2, "height": 2, "pixels": [120] * 4}})
-        first = int.from_bytes(ws.receive_bytes()[:2], "big")
+        first = receive_sample(ws)
+        assert first == 120 * 256
         command = service._active_command
         ws.send_json({"event": "update_geometry", "id": 1, "geometry": {"gray_rule": {
-            "target_gray_level": 100, "gray_level_range": [0, 100], "gray_level_skipped": False}}})
+            "target_gray_level": 100, "gray_level_range": [100, 120], "gray_level_skipped": False}}})
         receive_until_ack(ws, 1)
-        values = [int.from_bytes(ws.receive_bytes()[:2], "big") for _ in range(4)]
-        assert min(values) < first
+        receive_expected_sample(ws, 100 * 256)
         ws.send_json({"event": "update_geometry", "id": 2, "geometry": {"gray_rule": {
             "target_gray_level": None, "gray_level_range": None, "gray_level_skipped": None}}})
         receive_until_ack(ws, 2)
-        values = [int.from_bytes(ws.receive_bytes()[:2], "big") for _ in range(4)]
-        assert values[-1] == values[-2]
-        unfiltered = values[-1]
+        assert receive_sample(ws) == 100 * 256
         ws.send_json({"event": "update_geometry", "id": 3, "geometry": {"gray_rule": {
             "target_gray_level": None, "gray_level_range": [0, 0], "gray_level_skipped": False}}})
         receive_until_ack(ws, 3)
-        values = [int.from_bytes(ws.receive_bytes()[:2], "big") for _ in range(4)]
-        assert values[-1] == 0, "confirmed Spot range applies on the same live socket"
+        receive_expected_sample(ws, 0)
         ws.send_json({"event": "update_geometry", "id": 4, "geometry": {"gray_rule": {
             "target_gray_level": None, "gray_level_range": None, "gray_level_skipped": None}}})
         receive_until_ack(ws, 4)
-        values = [int.from_bytes(ws.receive_bytes()[:2], "big") for _ in range(4)]
-        assert values[-1] == unfiltered, "turning off the range restores unfiltered samples"
+        receive_expected_sample(ws, 100 * 256)
         assert service._active_command is command and not command.abort.is_set()

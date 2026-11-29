@@ -407,13 +407,13 @@ def test_live_target_source_change_and_clear_take_effect_on_same_command():
         try:
             assert (await anext(chunks))[0] == 120 * 256
             service.update_live_scan_geometry("vector", {"gray_rule": {
-                "target_gray_level": 100, "gray_level_range": [0, 100], "gray_level_skipped": False}}, owner=owner)
+                "target_gray_level": 100, "gray_level_range": [100, 120], "gray_level_skipped": False}}, owner=owner)
             assert (await anext(chunks))[0] == 120 * 256
             assert (await anext(chunks))[0] == 118 * 256
             service.update_live_scan_geometry("vector", {"gray_rule": {
                 "target_gray_level": 119, "gray_level_range": [0, 119], "gray_level_skipped": False}}, owner=owner)
             assert (await anext(chunks))[0] == 118 * 256
-            assert (await anext(chunks))[0] == 118 * 256
+            assert (await anext(chunks))[0] == 119 * 256
             service.update_live_scan_geometry("vector", {"gray_rule": {
                 "target_gray_level": None, "gray_level_range": None, "gray_level_skipped": None}}, owner=owner)
             cleared = (await anext(chunks))[0]

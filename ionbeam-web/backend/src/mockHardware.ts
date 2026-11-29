@@ -331,9 +331,9 @@ function sampleSimulationBitmap(
     const value = pixelValue(px) & 0xff;
     const range = bitmap.gray_level_range;
     if (range && value >= Math.min(...range) && value <= Math.max(...range)) {
-      return Math.min(Math.max(0, targetGrayLevel) * 256, 0xFFFF);
+      return Math.min(Math.max(0, targetGrayLevel) * 64, ADC_MAX);
     }
-    return Math.min(value * 256, 0xFFFF);
+    return Math.min(value * 64, ADC_MAX);
   }
   return rawTarget ? Math.min(Math.max(0, pixelValue(px) & 0xff) * 64, ADC_MAX) : sampleBitmapPixel(px, mode);
 }

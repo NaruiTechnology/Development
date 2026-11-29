@@ -31,10 +31,11 @@ test("pattern timeline follows exposure start, elapsed time, completion and stop
       renderer = create(React.createElement(Provider, { store },
         React.createElement(ProcessingWorkflowPanel, { patternKey: "ring" })));
     });
-    const elapsed = () => renderer.root.findByProps({className: "processing-workflow__elapsed"}).children.join("");
+    const timeLeft = () => renderer.root.findByProps({className: "processing-workflow__elapsed"}).findByType("time").children.join("");
+    const elapsed = () => renderer.root.findByProps({className: "processing-workflow__duration processing-workflow__duration--last"}).children.join("");
     const status = name => renderer.root.findAllByProps({className: `processing-workflow__node processing-workflow__node--${name}`});
     assert.equal(status("upcoming").length, 1, "scan workflow remains available before exposure");
-    assert.equal(elapsed(), "Elapsed: 00:00.0");
+    assert.equal(timeLeft(), "00:00:00");
     await act(async () => {
       store.dispatch(exposure.exposurePrepared([node("ring:0:exposure", "Expose ring")]));
       store.dispatch(exposure.exposureStepStarted("ring:0:exposure"));
@@ -44,20 +45,20 @@ test("pattern timeline follows exposure start, elapsed time, completion and stop
     assert.equal(renderer.root.findAllByProps({className: "processing-workflow__step"}).length, 0);
     assert.equal(renderer.root.findByProps({className: "processing-workflow__number"}).props.title, "Expose ring: current");
     await act(async () => { now = 2600; tick(); });
-    assert.equal(elapsed(), "Elapsed: 00:01.6");
+    assert.equal(elapsed(), "00:01.6");
     await act(async () => store.dispatch(exposure.exposureStepCompleted("ring:0:exposure")));
     assert.equal(status("completed").length, 1);
     assert.equal(renderer.root.findByProps({className: "processing-workflow__end"}).props["data-completed"], true);
     assert.equal(tick, undefined, "completed timer is released");
     now = 9000;
-    assert.equal(elapsed(), "Elapsed: 00:01.6", "completed duration is frozen");
+    assert.equal(elapsed(), "00:01.6", "completed duration is frozen");
     await act(async () => {
       store.dispatch(exposure.exposurePrepared([node("ring:0:exposure", "Expose ring")]));
       store.dispatch(exposure.exposureStepStarted("ring:0:exposure"));
     });
     await act(async () => { now = 9500; store.dispatch(exposure.exposureFinished({phase: "stopped"})); });
     assert.equal(status("stopped").length, 1);
-    assert.equal(elapsed(), "Elapsed: 00:00.5");
+    assert.equal(elapsed(), "00:00.5");
     assert.equal(tick, undefined);
     assert.equal(renderer.root.findByProps({className: "processing-workflow__end"}).props["data-completed"], false);
   } finally {

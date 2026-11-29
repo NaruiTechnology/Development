@@ -6,29 +6,12 @@ stores the same values as PNG text chunks. The on-demand download endpoints
 """
 import asyncio
 import io
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from glasgow_service.models import RasterRequest, ROIRequest, VectorRequest
-from glasgow_service.service import DeviceService
-
-CONFIG_PATH = str(
-    Path(__file__).resolve().parents[2] / "GlasgowDataIO" / "Json" / "streamData.json")
-
-RANDOM_SOURCE = {"enabled": True, "mode": "image", "source": "random",
-                 "seed": 5, "imageResolution": 64, "chunkIntervalMs": 1}
-
-
-def make_service():
-    svc = DeviceService(CONFIG_PATH)
-    svc._config.IsProduction = False
-    svc._config.DumpData = False          # the test reads the bytes directly
-    svc._simulation_defaults.clear()
-    svc._simulation_defaults.update(RANDOM_SOURCE)
-    return svc
-
+from .test_simulation_scan_path import make_service
 
 def collect(svc, kind, req):
     async def run():

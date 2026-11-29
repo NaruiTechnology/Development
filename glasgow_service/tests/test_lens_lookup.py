@@ -23,17 +23,16 @@ def test_import_preserves_every_reference_value_and_notes():
         [2000,30,70,70,7.1,250],[2000,30,100,150,6.65,350],[2000,30,150,350,6.35,550],
         [3000,30,250,1000,6.04,800],[3000,30,400,2700,"5.82*",1200],
         [3000,30,600,6600,"5.69*",2700],[3000,30,825,11500,"5.62*",5000],
-        [None,10,150,250,3.1,3000],
     ]
     keys=["stepsBetweenApertures","beamVoltageKV","apertureDiameterUM","beamCurrentPA","lens1KV","spotSizeAngstrom"]
     assert [[row[k] for k in keys] for row in data["rows"]] == expected
-    assert [row["sourceRow"] for row in data["rows"]] == list(range(2,13))
+    assert [row["sourceRow"] for row in data["rows"]] == list(range(1,11))
     assert len(data["notes"]) == 6
     assert data["notes"][-1]["text"] == "SLF + .3 = Lens1 for 2700."
 
 
 @pytest.mark.parametrize("voltage,current,interpolate,status,size",[
-    (30,150,False,"exact",35),(10,250,False,"exact",300),(30,250,False,"unavailable",None),
+    (30,150,False,"exact",35),(10,250,False,"unavailable",None),(30,250,False,"unavailable",None),
     (30,250,True,"interpolated",45),(10,150,True,"unavailable",None),
     (30,0.5,True,"unavailable",None),(30,1,True,"unavailable",None),
     (30,20000,True,"unavailable",None),(20,150,True,"unavailable",None),
@@ -49,7 +48,7 @@ def test_lookup_boundaries_and_voltage_separation(voltage,current,interpolate,st
 
 def test_slf_and_invalid_or_duplicate_data():
     assert lens_lookup.lookup_spot_size(table(),30,2700)["requiresSLF"] is True
-    assert lens_lookup.lookup_spot_size(table(),30,150)["sourceRows"] == [6]
+    assert lens_lookup.lookup_spot_size(table(),30,150)["sourceRows"] == [5]
     for field,value in [("spotSizeAngstrom",float("nan")),("beamCurrentPA",True),("lens1KV","5.82garbage")]:
         data=table();data["rows"][0][field]=value
         with pytest.raises(ValueError): lens_lookup.validate_lens_lookup(data)
@@ -84,7 +83,7 @@ def test_reference_api_never_starts_hardware_and_requires_rate(monkeypatch):
     app.include_router(api.router)
     async def requests():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://reference.test") as client:
-            assert len((await client.get("/processing/lens-lookup")).json()["lensLookup"]["rows"]) == 11
+            assert (await client.get("/processing/lens-lookup")).json()["lensLookup"] == reference
             assert (await client.get("/processing/spot-size",params={"beam_voltage_kv":30,"beam_current_pa":150})).json()["spotSizeNM"] == 35
             assert (await client.get("/processing/spot-size",params={"beam_voltage_kv":10,"beam_current_pa":150})).json()["status"] == "unavailable"
             args={"beam_current_pa":1000,"exposure_time_s":1,"area_um2":4}

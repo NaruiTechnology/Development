@@ -211,7 +211,7 @@ def test_processing_tab_cards_and_ring_drawing(h):
     assert w.active_top == "processing" and w.left_stack.currentWidget() is w.left_pages["processing"]
     assert pp.tool.enabled and w.right_stack.currentWidget() is w.roi_canvas
     # cards come from the JSON, skipped entries have none, all start collapsed
-    assert list(pp.cards) == ["solidBox", "openBox", "stairCut", "cleaningLine", "circle", "ring", "freeHand"]
+    assert list(pp.cards) == ["solidBox", "openBox", "line", "stairCut", "cleaningLine", "circle", "ring", "freeHand"]
     assert all(c.collapsed for c in pp.cards.values())
     # clicking an icon expands that card and collapses the siblings; clicking again disarms
     pp.buttons["openBox"].click()

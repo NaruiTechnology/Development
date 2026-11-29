@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { simulationExposureSteps, preparePatternExposure } from "../.test-dist/lib/patternExposure.js";
 import { sampleExposureLattice, exposureTraceFraction, exposureHeadFraction } from "../.test-dist/lib/exposurePreview.js";
-import { latticeSpec } from "../.test-dist/lib/exposurePlan.js";
+import { latticeCells, latticeSpec } from "../.test-dist/lib/exposurePlan.js";
 import { MODEL_REGISTRY } from "../.test-dist/lib/processingPatterns.js";
 import { parseLensLookup } from "../.test-dist/lib/lensLookup.js";
 
@@ -47,16 +47,16 @@ test("invalid and excessive cleaning workflows fail before queue construction",(
   assert.equal(simulationExposureSteps({model:"CleaningLineModel"},roi,{...parameters,spacing:0.001},0.0175).length,1000);
 });
 
-test("small preview preserves exact serpentine order on both axes",()=>{
+test("small preview follows the execution lattice on both axes",()=>{
   for (const axis of ["x","y"]) {
     const l=latticeSpec(roi,0.25,axis), points=sampleExposureLattice("SolidBoxModel",roi,l,100);
     assert.equal(points.length,16);
     assert.ok(points[4].order > points[3].order);
     assert.equal(points[0].connect,false);
     assert.equal(points[4].connect,true);
-    const coordinate=axis === "x" ? "x" : "y";
-    assert.ok(points[1][coordinate]>points[0][coordinate]);
-    assert.ok(points[5][coordinate]<points[4][coordinate]);
+    assert.deepEqual(points.map(({x,y})=>[x,y]),[...latticeCells(l)].map(([i,j])=>[
+      l.x0+(i+0.5)*l.pitchX,l.y0+(j+0.5)*l.pitchY,
+    ]));
   }
 });
 
@@ -75,9 +75,9 @@ test("completed trace persists; absent samples never fabricate progress",()=>{
   assert.equal(exposureTraceFraction(0,100,true),1);
 });
 
-test("preview head wraps on later passes while the footprint stays visible",()=>{
+test("preview head stays at the last spot until the next pass begins",()=>{
   assert.equal(exposureHeadFraction(0,100),0);
-  assert.equal(exposureHeadFraction(100,100),0);
+  assert.equal(exposureHeadFraction(100,100),1);
   assert.equal(exposureHeadFraction(125,100),0.25);
   assert.equal(exposureTraceFraction(125,100,false),0.25);
 });

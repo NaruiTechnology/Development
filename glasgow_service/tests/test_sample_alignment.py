@@ -6,17 +6,15 @@ input would display four times darker through it (a white bitmap at gray 64/255)
 would not match the configured simulators.
 """
 import asyncio
-from pathlib import Path
 
 import numpy as np
 
 from glasgow_service.models import RasterRequest, SimulationBitmap, VectorRequest, VectorPattern
 from glasgow_service.service import (
-    DeviceService, _bitmap_raster_chunks, _bitmap_vector_chunks, _obi_aligned_int, _obi_aligned_np,
+    _bitmap_raster_chunks, _bitmap_vector_chunks, _obi_aligned_int, _obi_aligned_np,
 )
+from .test_simulation_scan_path import make_service
 
-CONFIG_PATH = str(
-    Path(__file__).resolve().parents[2] / "GlasgowDataIO" / "Json" / "streamData.json")
 WHITE = SimulationBitmap(width=2, height=2, pixels=[255, 255, 255, 255])
 
 
@@ -26,10 +24,7 @@ def all_samples(chunks):
 
 def configured_samples(kind, mode, **extra):
     async def run():
-        svc = DeviceService(CONFIG_PATH)
-        svc._config.IsProduction = False
-        svc._simulation_defaults.clear()
-        svc._simulation_defaults.update({"enabled": True, "mode": mode, "chunkIntervalMs": 0, **extra})
+        svc = make_service(simulation={"enabled": True, "mode": mode, "chunkIntervalMs": 0, **extra})
         if kind == "raster":
             stream = svc.raster_scan(RasterRequest(resolution=128, dwell=2, latency_bytes=4096))
         else:

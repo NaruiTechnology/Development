@@ -23,9 +23,9 @@ test("Patterns help opens the complete source table and computes only supported 
   const trigger=()=>renderer.root.findByProps({className:"help-btn"});
   await act(async()=>trigger().props.onClick({stopPropagation(){},preventDefault(){}}));
   assert.equal(renderer.root.findAllByProps({role:"dialog"}).length,1);
-  assert.equal(renderer.root.findAllByType("tbody")[0].findAllByType("tr").length,11);
+  assert.equal(renderer.root.findAllByType("tbody")[0].findAllByType("tr").length,10);
   const row=n=>renderer.root.findByProps({"data-source-row":n}).findAllByType("td");
-  assert.equal(row(2)[4].children.join(""),"<1");assert.equal(row(9)[5].children.join(""),"5.82*");assert.equal(row(12)[1].children.join(""),"—");
+  assert.equal(row(1)[2].children.join(""),"<1");assert.equal(row(8)[3].children.join(""),"5.82*");
   assert.equal(renderer.root.findAllByType("li").length,6);
   const result=()=>renderer.root.findByProps({"aria-label":"Spot size"}).children.join("");
   assert.equal(result(),"35.00 nm (0.0350 µm)");
@@ -35,10 +35,9 @@ test("Patterns help opens the complete source table and computes only supported 
   const interpolate=()=>renderer.root.findAllByType("input").find(n=>n.props.type==="checkbox");
   await act(async()=>interpolate().props.onChange({target:{checked:true}}));
   assert.equal(result(),"45.00 nm (0.0450 µm)");
-  await act(async()=>renderer.root.findByType("select").props.onChange({target:{value:"10"}}));
-  assert.equal(result(),"300.00 nm (0.3000 µm)");
-  await act(async()=>input().props.onChange({target:{value:"150"}}));
-  assert.equal(result(),"—","the 30kV anchor is not reused for 10kV");
+  assert.deepEqual(renderer.root.findAllByType("option").map(option=>option.props.value),[30]);
+  await act(async()=>input().props.onChange({target:{value:"20000"}}));
+  assert.equal(result(),"—","interpolation stays within the calibrated current range");
   await act(async()=>listeners.get("keydown")({key:"Escape",stopPropagation(){}}));
   assert.equal(renderer.root.findAllByProps({role:"dialog"}).length,0);
   assert.equal(document.body.style.overflow,"auto");

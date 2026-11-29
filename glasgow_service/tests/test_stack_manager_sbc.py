@@ -2,9 +2,8 @@
 
 Once the SBC vacuum controller runs it owns the vacuum system: stopping or
 restarting it powers every pump down.  ``manage-local-system.sh stop`` leaves
-it running; only the explicit ``stop-vacuum``/``restart-vacuum --yes`` actions
-touch it.  The script runs against stand-in commands: nothing real is started
-or stopped.
+it running. Vacuum control is owned by the standalone SBC. The script runs
+against stand-in commands so the tests can inspect every service operation.
 """
 import os
 from pathlib import Path
@@ -75,25 +74,12 @@ def test_stop_leaves_the_sbc_controller_running(tmp_path):
     assert not sbc_calls(calls, "stop") and not sbc_calls(calls, "restart")
     assert any(" stop ionbeam-web-backend.service" in c for c in calls)
     assert any(" stop glasgow-svc.service" in c for c in calls)
-    assert f"{SBC} keeps running" in result.stdout
 
 
-def test_vacuum_actions_require_explicit_confirmation(tmp_path):
-    for action in ("stop-vacuum", "restart-vacuum"):
-        result, calls = run_manager(tmp_path, action)
-        assert result.returncode == 2
-        assert "--yes" in result.stderr
-        assert not sbc_calls(calls, "stop") and not sbc_calls(calls, "restart")
-
-
-def test_confirmed_stop_vacuum_stops_only_the_sbc(tmp_path):
-    result, calls = run_manager(tmp_path, "stop-vacuum", "--yes")
-    assert result.returncode == 0, result.stderr
-    assert sbc_calls(calls, "stop")
-    assert not any(" stop glasgow-svc.service" in c for c in calls)
-
-
-def test_confirmed_restart_vacuum_restarts_the_sbc(tmp_path):
-    result, calls = run_manager(tmp_path, "restart-vacuum", "--yes")
-    assert result.returncode == 0, result.stderr
-    assert sbc_calls(calls, "restart")
+@pytest.mark.parametrize("action", ["stop-vacuum", "restart-vacuum"])
+@pytest.mark.parametrize("flags", [(), ("--yes",)])
+def test_host_launcher_refuses_standalone_vacuum_actions(tmp_path, action, flags):
+    result, calls = run_manager(tmp_path, action, *flags)
+    assert result.returncode == 2
+    assert "The SBC vacuum controller is a standalone system." in result.stderr
+    assert calls == []
