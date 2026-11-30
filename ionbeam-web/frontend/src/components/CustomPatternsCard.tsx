@@ -88,6 +88,11 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   }, [hasCanvasRoi]);
   const title = tr("processing.customPatterns.title", "Custom patterns");
   const shownUpper = progressUpper ?? matchRangeMax;
+  const atMinimum = shownUpper <= matchRangeMin;
+  const hasMatch = match.status === "complete" && match.matches.length > 0;
+  const matchColorClass = hasMatch && appliedCorrectionCount % 2 === 0
+    ? " custom-pattern-match-threshold--matched"
+    : hasMatch ? " custom-pattern-match-threshold--matched-alternate" : "";
   const rangeAccuracyClick = (event: MouseEvent<HTMLDivElement>) => {
     if (match.status === "matching") return;
     if (event.target instanceof HTMLInputElement) return;
@@ -228,8 +233,8 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
       {error && <p className="patterns-card__status patterns-card__status--error" role="alert">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="patterns-card__status">{tr("processing.table.customEmpty", "No custom patterns yet.")}</p>}
       <div className="custom-pattern-match-row">
-        <div className="custom-pattern-match-threshold">
-          <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–{shownUpper}%</output></span>
+        <div className={`custom-pattern-match-threshold${atMinimum ? " custom-pattern-match-threshold--at-limit" : ""}${matchColorClass}`}>
+          <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–<span className="custom-pattern-match-threshold__upper">{shownUpper}%</span></output></span>
           <div className="custom-pattern-range-slider" aria-disabled={match.status === "matching"} onClick={rangeAccuracyClick}>
             <div className="custom-pattern-range-track" />
             <div className="custom-pattern-range-selected" style={{ left: `${(matchRangeMin - 10) / 90 * 100}%`, right: `${100 - (shownUpper - 10) / 90 * 100}%` }} />
@@ -240,18 +245,11 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
                   style={{ left: `${(value - 10) / 90 * 100}%` }}><i>{major ? `${value}%` : ""}</i></span>;
               })}
             </div>
-            <input type="range" className={shownUpper <= matchRangeMin ? "custom-pattern-range-lower--at-limit" : undefined}
+            <input type="range" className="custom-pattern-range-lower"
               min={10} max={100} step={1} value={matchRangeMin} disabled={match.status === "matching"}
               aria-label={tr("processing.customPatterns.matchRangeMin", "Minimum match range")}
               onChange={event => { setMatchRangeMin(Math.min(Number(event.target.value), matchRangeMax)); setProgressUpper(null); }} />
-            <input type="range" className={[
-              shownUpper <= matchRangeMin ? "custom-pattern-range-upper--at-limit" : "",
-              match.status === "complete" && match.matches.length > 0
-                ? appliedCorrectionCount % 2 === 0
-                  ? "custom-pattern-range-upper--matched"
-                  : "custom-pattern-range-upper--matched-alternate"
-                : "",
-            ].filter(Boolean).join(" ") || undefined}
+            <input type="range" className="custom-pattern-range-upper"
               min={10} max={100} step={1} value={shownUpper} disabled={match.status === "matching"}
               aria-label={tr("processing.customPatterns.matchRangeMax", "Maximum match range")}
               onChange={event => { setMatchRangeMax(Number(event.target.value)); setProgressUpper(null); }} />

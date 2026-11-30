@@ -60,6 +60,7 @@ def make_workspace(base):
     frontend = Path("ionbeam-web/frontend/src")
     for rel in (
         "App.tsx",
+        "components/CustomPatternsCard.tsx",
         "components/ExposureControls.tsx",
         "components/ExposureLatticeOverlay.tsx",
         "components/PatternTable.tsx",
