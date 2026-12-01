@@ -12,6 +12,13 @@ from .adcTiming import AdcTiming
 from .skidBuffer import SkidBuffer
 from .upstreamBusController import UpstreamBusController
 
+
+def limit_dac_code(code, bounds):
+    if bounds is None:
+        return code
+    low, high = bounds
+    return Mux(code < low, low, Mux(code > high, high, code))
+
 class BusController(wiring.Component):
     # FPGA-side interface
     dac_stream: In(StreamSignature(SuperDACStream))
@@ -28,7 +35,7 @@ class BusController(wiring.Component):
     def __init__(self, *, adc_half_period: int, adc_latency: int, transforms: Transforms = Transforms(False,False,False),
                  adc_settle_cycles=1, adc_latch_cycles=1,
                  bus_turnaround_cycles=0, dac_data_setup_cycles=1,
-                 dac_latch_cycles=1):
+                 dac_latch_cycles=1, generator_dac_limits=None):
         self.timing = AdcTiming(
             adc_half_period, adc_settle_cycles, adc_latch_cycles,
             bus_turnaround_cycles, dac_data_setup_cycles, dac_latch_cycles)
@@ -38,14 +45,18 @@ class BusController(wiring.Component):
         self.adc_half_period = adc_half_period
         self.adc_latency     = adc_latency
         self.transforms = transforms or Transforms(False, False, False)
+        self.generator_dac_limits = generator_dac_limits or (None, None)
 
         super().__init__()
 
-        self.dac_x_code_transformed = Signal.like(self.dac_stream.payload.dac_x_code)
-        self.dac_y_code_transformed = Signal.like(self.dac_stream.payload.dac_y_code)
+        x_bounds, y_bounds = self.generator_dac_limits
+        self.dac_x_code_transformed = Signal.like(
+            self.dac_stream.payload.dac_x_code, init=x_bounds[0] if x_bounds else 0)
+        self.dac_y_code_transformed = Signal.like(
+            self.dac_stream.payload.dac_y_code, init=y_bounds[0] if y_bounds else 0)
 
     def elaborate(self, platform):
-        if self.timing.uses_upstream_sequence:
+        if self.timing.uses_upstream_sequence and self.generator_dac_limits == (None, None):
             # Execute the pinned upstream FSM itself. Diagnostic stretches
             # below are explicitly outside the reference path.
             return UpstreamBusController.elaborate(self, platform)
@@ -115,14 +126,13 @@ class BusController(wiring.Component):
                         x.eq(self.dac_stream.payload.dac_x_code),
                         y.eq(self.dac_stream.payload.dac_y_code),
                     ]
-                if self.transforms.xflip:
-                    m.d.sync += self.dac_x_code_transformed.eq(16383 - x)
-                else:
-                    m.d.sync += self.dac_x_code_transformed.eq(x)
-                if self.transforms.yflip:
-                    m.d.sync += self.dac_y_code_transformed.eq(16383 - y)
-                else:
-                    m.d.sync += self.dac_y_code_transformed.eq(y)
+                x_code = 16383 - x if self.transforms.xflip else x
+                y_code = 16383 - y if self.transforms.yflip else y
+                x_bounds, y_bounds = self.generator_dac_limits
+                m.d.sync += [
+                    self.dac_x_code_transformed.eq(limit_dac_code(x_code, x_bounds)),
+                    self.dac_y_code_transformed.eq(limit_dac_code(y_code, y_bounds)),
+                ]
                 m.d.comb += self.inline_blank.eq(self.dac_stream.payload.blank)
                 m.d.sync += [
                     accept_sample.eq(Cat(1, accept_sample)),

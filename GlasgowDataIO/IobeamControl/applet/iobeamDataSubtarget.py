@@ -85,6 +85,7 @@ class IobeamDataSubtarget(Elaboratable):
                  adc_latch_cycles=1,
                  bus_turnaround_cycles=0, dac_data_setup_cycles=1,
                  dac_latch_cycles=1,
+                 generator_dac_limits=None,
                  pin_config=None,
                  sim_image=None,
                  sim_image_resolution=64,
@@ -119,6 +120,7 @@ class IobeamDataSubtarget(Elaboratable):
         self.bus_turnaround_cycles = bus_turnaround_cycles
         self.dac_data_setup_cycles = dac_data_setup_cycles
         self.dac_latch_cycles = dac_latch_cycles
+        self.generator_dac_limits = generator_dac_limits
         self.pin_config          = pin_config or {}
         self.sim_image           = sim_image
         self.sim_image_resolution= sim_image_resolution
@@ -156,6 +158,7 @@ class IobeamDataSubtarget(Elaboratable):
             bus_turnaround_cycles=self.bus_turnaround_cycles,
             dac_data_setup_cycles=self.dac_data_setup_cycles,
             dac_latch_cycles=self.dac_latch_cycles,
+            generator_dac_limits=self.generator_dac_limits,
             ext_switch_delay=self.ext_switch_delay,
             transforms=self.transforms)
         m.submodules.serializer = serializer = ImageSerializer()

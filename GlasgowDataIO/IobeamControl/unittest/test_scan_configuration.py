@@ -109,7 +109,8 @@ class ScanConfigurationTest(unittest.TestCase):
         config.IsProduction = False
         self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
         config.IsProduction = True
-        self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        with self.assertRaisesRegex(ValueError, "physical SMH takeover requires calibrated"):
+            configure_scan_args(config, action, SimpleNamespace())
         config.__dict__["allowExternalTakeover"] = False
         self.assertFalse(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
         config.__dict__.pop("allowExternalTakeover")
@@ -117,9 +118,29 @@ class ScanConfigurationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clock reuses pin A2"):
             configure_scan_args(config, action, SimpleNamespace())
 
+    def test_smh_generator_limit_applies_to_commands_before_offsets(self):
+        targets = electrode_targets(200, -200, vox=5)
+        self.assertGreater(max(map(abs, targets["master_volts"])), 200)
+        for vx, vy in ((201, 0), (0, -201)):
+            with self.subTest(vx=vx, vy=vy), self.assertRaisesRegex(ValueError, "within ±200 V"):
+                electrode_targets(vx, vy)
+
+    def test_smh_generator_code_ranges_are_optional_and_validated(self):
+        smh = {"mixCoefficient": 0.414}
+        action = {"smhDeflection": smh}
+        self.assertIsNone(configure_scan_args({}, action, SimpleNamespace()).generator_dac_limits)
+        smh["generatorDacRanges"] = {"x": [100, 15000], "y": [200, 14000]}
+        args = configure_scan_args({}, action, SimpleNamespace())
+        self.assertEqual(args.generator_dac_limits, ((100, 15000), (200, 14000)))
+        for x_bounds in ([True, 10], [-1, 10], [4, 4], [10, 0], [0, 16384]):
+            smh["generatorDacRanges"]["x"] = x_bounds
+            with self.subTest(x_bounds=x_bounds), self.assertRaisesRegex(ValueError, "generatorDacRanges.x"):
+                configure_scan_args({}, action, SimpleNamespace())
+
     def test_production_mode_and_takeover_switch_are_independent(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
         action = GetStateConfigByName(config, "streamData")["actionData"]
+        action["smhDeflection"]["generatorDacRanges"] = {"x": [100, 15000], "y": [200, 14000]}
         for production in (False, True):
             for takeover in (False, True):
                 with self.subTest(IsProduction=production, allowExternalTakeover=takeover):
@@ -199,6 +220,7 @@ class RuntimePowerTest(unittest.IsolatedAsyncioTestCase):
     async def test_voltage_and_inverted_pulls_are_applied_before_activation(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
         config.IsProduction = True
+        config.__dict__["allowExternalTakeover"] = False
         args = configure_scan_args(config, GetStateConfigByName(config, "streamData")["actionData"],
                                    SimpleNamespace())
         events = []

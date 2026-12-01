@@ -216,9 +216,10 @@ class DataStreamApplet(GlasgowApplet):
             self.logger.info(
                 "SMH deflection replacement configured: "
                 "external takeover allowed=%s, mix coefficient=%s, "
-                "correction DAC pin plan=%s, beam pinout=%s",
+                "generator DAC code limits=%s, correction DAC pin plan=%s, beam pinout=%s",
                 args.allow_external_takeover,
                 smh.get("mixCoefficient"),
+                args.generator_dac_limits,
                 smh.get("correctionDacPinPlan", {}),
                 beam_pinout,
             )
@@ -267,6 +268,7 @@ class DataStreamApplet(GlasgowApplet):
             dac_data_setup_cycles = timing.dac_data_setup_cycles,
             dac_latch_cycles      = timing.dac_latch_cycles,
             transforms           = args.transforms,
+            generator_dac_limits = args.generator_dac_limits,
             ext_switch_delay     = args.ext_switch_delay_cycles,
             allow_external_takeover = args.allow_external_takeover,
             blank_when_released  = getattr(args, "blank_when_released", True),

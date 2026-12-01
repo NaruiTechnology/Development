@@ -102,7 +102,18 @@ class PhysicalDataPathTest(unittest.TestCase):
                                 adc_half_period=8, adc_settle_cycles=4,
                                 adc_latch_cycles=4)
 
-    def check_path(self, raster, mode, code, **timing):
+    def test_calibrated_ranges_bound_raster_and_vector_dac_writes(self):
+        for raster in (False, True):
+            for timing in ({}, {"adc_half_period": 8, "adc_settle_cycles": 4, "adc_latch_cycles": 4}):
+                with self.subTest(raster=raster, timing=timing):
+                    self.check_path(
+                        raster, OutputMode.SixteenBit, 0x1234,
+                        expected_dac=({1, 2}, {5} if raster else {5, 6}),
+                        generator_dac_limits=((1, 2), (5, 6)),
+                        transforms=Transforms(False, True, False),
+                        **timing)
+
+    def check_path(self, raster, mode, code, *, expected_dac=None, transforms=None, **timing):
         pins = pin_config("streamData.json")
         tx = SimpleNamespace(r_data=Signal(8), r_rdy=Signal(), r_en=Signal())
         rx = SimpleNamespace(w_data=Signal(8), w_rdy=Signal(), w_en=Signal())
@@ -110,15 +121,15 @@ class PhysicalDataPathTest(unittest.TestCase):
         dut = IobeamDataSubtarget(ports=SimpleNamespace(), out_fifo=tx,
                                  in_fifo=rx, pin_config=pins,
                                  **timing,
-                                 transforms=Transforms(False, False, False))
+                                 transforms=transforms or Transforms(False, False, False))
         sim = Simulator(Fragment.get(dut, platform))
         sim.add_clock(1 / 48_000_000)
         commands = [SynchronizeCommand(cookie=0x1234, output=mode, raster=raster)]
         if raster:
-            commands.append(RasterRegionCommand(DACCodeRange(0, 4, 256), DACCodeRange(0, 1, 256)))
+            commands.append(RasterRegionCommand(DACCodeRange(0, 4, 256), DACCodeRange(16383, 1, 256)))
             commands.extend(RasterPixelCommand(dwell_time=3) for _ in range(4))
         else:
-            commands.extend(VectorPixelCommand(i, i, 3) for i in range(4))
+            commands.extend(VectorPixelCommand(i, 16383 - 2 * i, 3) for i in range(4))
         command_bytes = b"".join(bytes(cmd) for cmd in commands)
         obi_code = code << 2
         expected = (b"\xff\xff\x12\x34" + obi_code.to_bytes(2, "big") * 4
@@ -128,12 +139,19 @@ class PhysicalDataPathTest(unittest.TestCase):
             sent = 0
             received = bytearray()
             observed_adc_window = False
+            x_codes, y_codes = set(), set()
             for tick in range(2500):
                 ctx.set(tx.r_rdy, sent < len(command_bytes) and tick % 5 != 0)
                 ctx.set(tx.r_data, command_bytes[sent] if sent < len(command_bytes) else 0)
                 ctx.set(rx.w_rdy, tick % 11 >= 5)
                 data = platform.ports["data"]
-                oe = platform.ports["control"].adc_oe
+                control = platform.ports["control"]
+                oe = control.adc_oe
+                if expected_dac is not None:
+                    if ctx.get(control.dac_x_le_clk.o):
+                        x_codes.add(ctx.get(data.o))
+                    if ctx.get(control.dac_y_le_clk.o):
+                        y_codes.add(ctx.get(data.o))
                 adc_owns_bus = ctx.get(oe.o) == 0
                 if adc_owns_bus:
                     observed_adc_window = True
@@ -148,6 +166,8 @@ class PhysicalDataPathTest(unittest.TestCase):
             self.assertTrue(observed_adc_window)
             self.assertEqual(sent, len(command_bytes))
             self.assertEqual(bytes(received), expected)
+            if expected_dac is not None:
+                self.assertEqual((x_codes, y_codes), expected_dac)
 
         sim.add_testbench(bench)
         sim.run()

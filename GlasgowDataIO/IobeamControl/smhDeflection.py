@@ -8,6 +8,23 @@ import re
 
 
 CORRECTION_ROLES = {"clock", "data", "select", "update"}
+GENERATOR_LIMIT_VOLTS = 200
+
+
+def generator_dac_limits(settings):
+    """Read inclusive code ranges measured at the SMH separator inputs."""
+    if "generatorDacRanges" not in settings:
+        return None
+    ranges = settings["generatorDacRanges"]
+    if not isinstance(ranges, dict) or set(ranges) != {"x", "y"}:
+        raise ValueError("generatorDacRanges requires x and y code ranges")
+    for axis in ("x", "y"):
+        bounds = ranges[axis]
+        if (not isinstance(bounds, (list, tuple)) or len(bounds) != 2
+                or any(type(code) is not int for code in bounds)
+                or not 0 <= bounds[0] < bounds[1] <= 0x3fff):
+            raise ValueError(f"generatorDacRanges.{axis} requires two increasing 14-bit codes")
+    return tuple(tuple(ranges[axis]) for axis in ("x", "y"))
 
 
 def validate_smh_config(settings, beam_pins=()):
@@ -40,6 +57,8 @@ def electrode_targets(vx, vy, *, vox=0, voy=0, va=0, vb=0, coefficient=0.414,
         slave_scale is not None and not math.isfinite(slave_scale)
     ):
         raise ValueError("voltage inputs and slave scale must be finite")
+    if max(abs(vx), abs(vy)) > GENERATOR_LIMIT_VOLTS:
+        raise ValueError(f"Vx and Vy must be within ±{GENERATOR_LIMIT_VOLTS} V")
     x, y = vx + vox, vy + voy
     ax, ay = coefficient * x, coefficient * y
     halves = (-x + ay, -ax + y, ax + y, x + ay)

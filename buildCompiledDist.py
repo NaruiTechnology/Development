@@ -120,7 +120,9 @@ REQUIRED_DIST_MODULES = (
     'Development/secretstore/__main__',
     'Development/GlasgowDataIO/IobeamControl/IobeamLauncher',
     'Development/GlasgowDataIO/IobeamControl/smhDeflection',
+    'Development/GlasgowDataIO/IobeamControl/scanConfiguration',
     'Development/GlasgowDataIO/IobeamControl/applet/busController',
+    'Development/GlasgowDataIO/IobeamControl/applet/fastBusController',
     'Development/GlasgowDataIO/IobeamControl/applet/upstreamBusController',
     'Development/GlasgowDataIO/IobeamControl/applet/adcTiming',
     'Development/GlasgowDataIO/IobeamControl/applet/iobeamDataSubtarget',
@@ -155,6 +157,8 @@ REQUIRED_DIST_FILES = (
     'Development/GlasgowDataIO/Json/streamData_default.json',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/streamData.smh-commissioning.json',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design.html',
+    'Development/GlasgowDataIO/Hardware/SMHDeflection/README.md',
+    'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design-and-readme.pdf',
     # Shared Processing catalogue and the solid Circle tool's native artwork.
     'Development/GlasgowDataIO/Json/processingPatterns.json',
     'Development/GlasgowDataIO/Json/stepReceipes.json',

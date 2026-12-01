@@ -86,11 +86,15 @@ The alternative adapter uses two differential receivers for X/Y, a calibrated 4�
 
 ## Repository profiles and takeover lock
 
-The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O. The repository’s [active profile](../../Json/streamData.json) selects simulation with image generation disabled, which uses coordinate loopback. The factory-reset profile also selects simulation. All three share the SMH pin roles, mixer coefficient, correction-DAC pin plan and FPGA takeover lock.
+The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O and keeps takeover disabled. The repository’s [active profile](../../Json/streamData.json) selects image-backed FPGA simulation and permits selector requests. A simulation profile can still build with physical output pins and exercise the selector. The factory-reset profile selects physical I/O and disables takeover.
 
-The root-level `IsProduction` setting controls the SMH selector handoff for both raster and vector scans. It defaults to `true`, which leaves the selector outputs inactive. Set it to `false` to let scan commands request external control of the eight-pole deflection path. Verify the analog transfer, selector wiring and hardware blanking under the approved commissioning procedure before enabling this mode. The hardware permit remains necessary to cover periods when the FPGA or port power is unavailable.
+The root-level `allowExternalTakeover` setting controls selector handoff for raster and vector scans. `IsProduction` selects physical or simulated ADC input separately. Use an explicit takeover setting in each profile. Verify the analog transfer, selector wiring and hardware blanking under the approved commissioning procedure before enabling takeover. The hardware permit covers periods when the FPGA or port power is unavailable.
 
 The applet checks the SMH coefficient and verifies that the planned correction pins are distinct from each other and from assigned beam pins. The plan reserves no gateware I/O. The selected DAC, control protocol, and analog interface are needed before adding physical correction outputs.
+
+With the existing SMH separator, the FPGA feeds two X/Y DAC channels. The separator mixes each generator command with the calibrated positioning and stigmation inputs and supplies the electrode voltages for both deflectors. Keep those OEM correction paths connected and verify both electrode sets against the equations before enabling takeover.
+
+After measuring the separator input transfer, add `smhDeflection.generatorDacRanges` to the physical profile before enabling takeover. Set its `x` and `y` keys to two increasing, inclusive 14-bit DAC codes per axis. Use the measured safe range for each physical axis, within ±200 V at the generator input and within the qualified electrode headroom. The FPGA bounds each X/Y code at the DAC latch, after the configured raster or vector axis transforms. Scan paths should stay inside the measured envelope to avoid clipping the trajectory. The distributed profiles omit ranges until instrument measurements are available. The offline calculator rejects generator inputs outside ±200 V.
 
 From the repository’s Development directory, calculate the report example without a device connection.
 

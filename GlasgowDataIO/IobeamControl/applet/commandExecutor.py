@@ -39,7 +39,8 @@ class CommandExecutor(wiring.Component):
                 bus_turnaround_cycles=0, dac_data_setup_cycles=1,
                 dac_latch_cycles=1,
                 ext_switch_delay=960000,
-                transforms: Transforms=Transforms(False, False, False)):
+                transforms: Transforms=Transforms(False, False, False),
+                generator_dac_limits=None):
         self.adc_latency = adc_latency
         self.adc_half_period = adc_half_period
         self.adc_settle_cycles = adc_settle_cycles
@@ -50,6 +51,7 @@ class CommandExecutor(wiring.Component):
         # Time for external control relay/switch to actuate
         self.ext_switch_delay = ext_switch_delay
         self.transforms = transforms
+        self.generator_dac_limits = generator_dac_limits
 
         self.supersampler = Supersampler()
         self.dac_x_code_transformed = Signal(14)
@@ -74,7 +76,8 @@ class CommandExecutor(wiring.Component):
         ext_switch_delay_counter = Signal(24)
 
         if self.out_only:
-            m.submodules.bus_controller = bus_controller = FastBusController()
+            m.submodules.bus_controller = bus_controller = FastBusController(
+                generator_dac_limits=self.generator_dac_limits)
         else:
             m.submodules.bus_controller = bus_controller = BusController(
                 adc_half_period=self.adc_half_period,
@@ -84,7 +87,8 @@ class CommandExecutor(wiring.Component):
                 bus_turnaround_cycles=self.bus_turnaround_cycles,
                 dac_data_setup_cycles=self.dac_data_setup_cycles,
                 dac_latch_cycles=self.dac_latch_cycles,
-                transforms=self.transforms)
+                transforms=self.transforms,
+                generator_dac_limits=self.generator_dac_limits)
         m.submodules.raster_scanner = self.raster_scanner = RasterScanner()
         m.submodules.supersampler = self.supersampler
 

@@ -3,6 +3,7 @@ from amaranth.build import *
 from amaranth.lib import enum, data, io, wiring
 from amaranth.lib.wiring import In, Out, flipped
 from . import * 
+from .busController import limit_dac_code
 
 class FastBusController(wiring.Component):
     # FPGA-side interface
@@ -20,8 +21,9 @@ class FastBusController(wiring.Component):
     }))
     adc_stream: Out(ADC_STREAM_SIGNATURE) # type: ignore
 
-    def __init__(self):
+    def __init__(self, *, generator_dac_limits=None):
         self.delay = 3
+        self.generator_dac_limits = generator_dac_limits or (None, None)
         super().__init__()
 
     def elaborate(self, platform):
@@ -30,12 +32,15 @@ class FastBusController(wiring.Component):
         delay_cycles = Signal(3)
 
         dac_stream_data = Signal.like(self.dac_stream.payload)
+        x_bounds, y_bounds = self.generator_dac_limits
+        x_code = limit_dac_code(dac_stream_data.dac_x_code, x_bounds)
+        y_code = limit_dac_code(dac_stream_data.dac_y_code, y_bounds)
         m.d.comb += self.inline_blank.eq(dac_stream_data.blank)
 
         with m.FSM():
             with m.State("X_DAC_Write"):
                 m.d.comb += [
-                    self.bus.data_o.eq(dac_stream_data.dac_x_code),
+                    self.bus.data_o.eq(x_code),
                     self.bus.data_oe.eq(1),
                 ]
                 m.d.sync += self.bus.dac_clk.eq(0)
@@ -43,7 +48,7 @@ class FastBusController(wiring.Component):
 
             with m.State("X_DAC_Write_2"):
                 m.d.comb += [
-                    self.bus.data_o.eq(dac_stream_data.dac_x_code),
+                    self.bus.data_o.eq(x_code),
                     self.bus.data_oe.eq(1),
                     self.bus.dac_x_le_clk.eq(1),
                 ]
@@ -51,14 +56,14 @@ class FastBusController(wiring.Component):
 
             with m.State("Y_DAC_Write"):
                 m.d.comb += [
-                    self.bus.data_o.eq(dac_stream_data.dac_y_code),
+                    self.bus.data_o.eq(y_code),
                     self.bus.data_oe.eq(1),
                 ]
                 m.next = "Y_DAC_Write_2"
 
             with m.State("Y_DAC_Write_2"):
                 m.d.comb += [
-                    self.bus.data_o.eq(dac_stream_data.dac_y_code),
+                    self.bus.data_o.eq(y_code),
                     self.bus.data_oe.eq(1),
                     self.bus.dac_y_le_clk.eq(1),
                 ]  
