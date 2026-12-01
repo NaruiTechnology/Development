@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glasgow 八极偏转设计</title>
+<style>
+:root{color-scheme:light;--ink:#132945;--muted:#45596e;--paper:#fff;--wash:#ecf2f6;--rule:#ccd9e2;--accent:#096b62;--navy:#142e48}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;background:var(--paper);min-height:100vh}
+header{padding:clamp(28px,6vw,72px);background:var(--navy);color:#fff}
+h1{font-size:clamp(33px,6vw,62px);line-height:1.04;letter-spacing:-.035em;max-width:780px;margin:0 0 22px}
+header p{max-width:750px;color:#e7eff6;font-size:1.12rem;margin-bottom:0}
+nav{display:flex;gap:8px 20px;flex-wrap:wrap;margin-top:25px}
+nav a{color:#a9f0de;text-underline-offset:4px}
+article{padding:0 clamp(20px,5vw,62px) 48px}
+section{padding-top:34px}
+h2{font-size:clamp(23px,4vw,34px);line-height:1.2;margin:0 0 14px;letter-spacing:-.02em}
+h3{font-size:1.18rem;line-height:1.3;margin:26px 0 10px}
+p{max-width:78ch;margin:10px 0 14px}
+a{color:#075e56;text-underline-offset:3px}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;list-style:none;padding:0;margin:18px 0}
+.flow li{position:relative;padding:14px;background:#edf7f5;border-top:3px solid var(--accent);min-width:0}
+.flow li:not(:last-child)::after{content:"→";position:absolute;right:-20px;top:35%;color:var(--accent);font-weight:700}
+.flow strong,.flow span{display:block}.flow span{font-size:.88rem;color:var(--muted)}
+.note{background:#edf7f5;border-left:4px solid var(--accent);padding:13px 16px;margin:14px 0}
+.table-wrap{overflow-x:auto;margin:14px 0 18px}
+table{border-collapse:collapse;width:100%;font-size:.94rem}
+caption{text-align:left;font-weight:650;padding:0 0 8px}
+th,td{border-bottom:1px solid var(--rule);padding:8px 12px;text-align:left;vertical-align:top}
+thead th{background:var(--navy);color:#fff}
+tbody tr:nth-child(even){background:#f2f6f8}
+.math{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+.nowrap{white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums}
+li{padding-left:3px;margin:4px 0}
+section+section{border-top:1px solid var(--rule);margin-top:30px}
+small,.sources{color:var(--muted)}
+@media(max-width:620px){.flow{grid-template-columns:1fr;gap:14px}.flow li:not(:last-child)::after{content:"↓";right:12px;top:auto;bottom:-17px}th,td{padding:7px 8px}}
+@media print{body,main{background:#fff}header{padding:18pt 0;background:#fff;color:var(--ink)}header p{color:var(--ink)}nav{display:none}article{padding:0}section{padding-top:15pt}section+section{margin-top:15pt}thead th{background:#e7edf2;color:var(--ink)}thead{display:table-header-group}tr,.flow,.note{break-inside:avoid}h2,h3{break-after:avoid}a{color:inherit}}
+body{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+h1,h2{letter-spacing:normal}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Glasgow 八极偏转设计</h1>
+<p>复用上游差分 X/Y 扫描信号。生成四对相对电极的驱动信号，并分别控制每对电极的平均电压，使每个偏转器的八个电极都达到目标电压。</p>
+<nav aria-label="报告章节"><a href="#architecture">信号路径</a><a href="#matrix">电压矩阵</a><a href="#wiring">接线</a><a href="#validation">台架验收</a></nav>
+</header>
+<article>
+<section id="architecture">
+<h2>信号路径与通道数</h2>
+<ol class="flow" aria-label="拟议的信号路径">
+  <li><strong>Glasgow revC3</strong><span>现有上游扫描 FPGA 逻辑及备用数字控制引脚</span></li>
+  <li><strong>OBI X/Y</strong><span>两个高速 DAC 通道、四根模拟信号线</span></li>
+  <li><strong>模拟信号分离器</strong><span>混合 X/Y 信号，加入位置偏移和消像散校正，并按比例生成从偏转器信号</span></li>
+  <li><strong>偏转器驱动</strong><span>每个偏转器有八个电极电压</span></li>
+</ol>
+<p>输入信号按 <strong>X+、X−、Y+、Y−</strong> 两对差分信号考虑，与参考设计中 OBI revA4 的 M8 接口一致。如果设备的上游实际提供四对完整差分信号，应分别改变 X、Y 和各校正量，以识别每对信号。只有确认额外的信号对可以独立控制，并满足幅度和时序要求后，才可将其用于 Va 和 Vb。</p>
+<p>如果现有分离器和 SMH 驱动能够实现下述完整电压矩阵，就继续使用它们。如果需要新建低压分离器，先用差分接收器恢复 X 和 Y，再按校准值设置增益和偏移，生成每对电极的半差和平均值。通过验证的驱动级必须能在电极端实现这两项。2 号偏转器为主偏转器。1 号偏转器的完整电压向量等于主偏转器电压向量乘以带符号的系数 k。安装两个偏转器时，1 号偏转器也需要八路实际电极驱动。</p>
+<p class="note"><strong>设计选择</strong>　由现有 X/Y DAC 驱动模拟电路，在模拟电路中按像素速率完成矩阵运算。Glasgow 的备用引脚可以控制独立的低速 DAC，为位置偏移和消像散提供设定值。随像素变化的校正需要可独立控制且同步更新的模拟通道，并须在所需扫描速率下验证带宽和稳定时间。</p>
+</section>
+
+<section id="matrix">
+<h2>八个电极的电压</h2>
+<p>按设计文件取 <strong>a = 0.414</strong>，输入为 <strong>x = Vx + Vox</strong>、<strong>y = Vy + Voy</strong>。校准 OBI 差分输出，使其与电极公式中 Vx 和 Vy 的电压单位一致。下表按原始设计文件的编号将相对电极配对。</p>
+<div class="table-wrap"><table>
+<caption>主偏转器的四对独立控制电极</caption>
+<thead>
+<tr>
+<th scope="col">电极编号</th>
+<th scope="col">半差 h</th>
+<th scope="col">平均值 m</th>
+<th scope="col">第一电极 m + h</th>
+<th scope="col">相对电极 m − h</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">1 / 5</th>
+<td>−x + ay</td>
+<td>Va</td>
+<td>−x + ay + Va</td>
+<td>x − ay + Va</td>
+</tr>
+<tr>
+<th scope="row">2 / 6</th>
+<td>−ax + y</td>
+<td>Vb</td>
+<td>−ax + y + Vb</td>
+<td>ax − y + Vb</td>
+</tr>
+<tr>
+<th scope="row">3 / 7</th>
+<td>ax + y</td>
+<td>−Va</td>
+<td>ax + y − Va</td>
+<td>−ax − y − Va</td>
+</tr>
+<tr>
+<th scope="row">4 / 8</th>
+<td>x + ay</td>
+<td>−Vb</td>
+<td>x + ay − Vb</td>
+<td>−x − ay − Vb</td>
+</tr>
+</tbody>
+</table></div>
+<p>每对电极两端的电压差为 <strong>2h</strong>，平均值为 <strong>m</strong>。施加 Va 或 Vb 时，受影响的一对电极同向平移，另一对受影响的电极反向平移相同的幅度。平均值固定的普通差分驱动可以产生 X/Y 所需的电压差。实现消像散时，还需要控制相应电极对的平均电压。对从偏转器，将 h 和 m 分别乘以 k。<a href="https://www.analog.com/en/resources/design-notes/easytouse-differential-amplifiers-simplify-balanced-signal-designs.html">差分输出与共模控制</a></p>
+<h3>计算示例</h3>
+<p>设 <strong>Vx = 20 V、Vy = −10 V、Vox = 3 V、Voy = −4 V、Va = 2 V、Vb = −1 V</strong>，示例系数取 <strong>k = 0.60</strong>。下表列出电极端所需的电压。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th scope="col">电极</th>
+<th style="text-align:right">主偏转器（V）</th>
+<th style="text-align:right">从偏转器（V）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">1</th>
+<td style="text-align:right">−26.796</td>
+<td style="text-align:right">−16.078</td>
+</tr>
+<tr>
+<th scope="row">2</th>
+<td style="text-align:right">−24.522</td>
+<td style="text-align:right">−14.713</td>
+</tr>
+<tr>
+<th scope="row">3</th>
+<td style="text-align:right">−6.478</td>
+<td style="text-align:right">−3.887</td>
+</tr>
+<tr>
+<th scope="row">4</th>
+<td style="text-align:right">18.204</td>
+<td style="text-align:right">10.922</td>
+</tr>
+<tr>
+<th scope="row">5</th>
+<td style="text-align:right">30.796</td>
+<td style="text-align:right">18.478</td>
+</tr>
+<tr>
+<th scope="row">6</th>
+<td style="text-align:right">22.522</td>
+<td style="text-align:right">13.513</td>
+</tr>
+<tr>
+<th scope="row">7</th>
+<td style="text-align:right">2.478</td>
+<td style="text-align:right">1.487</td>
+</tr>
+<tr>
+<th scope="row">8</th>
+<td style="text-align:right">−16.204</td>
+<td style="text-align:right">−9.722</td>
+</tr>
+</tbody>
+</table></div>
+<p>每对电极中，电压绝对值最大的一端为 <strong>|m| + |h|</strong>。主偏转器用该值检查电压余量，从偏转器用该值乘以 <strong>|k|</strong> 后检查。供电设计中的信号发生器限值 <strong>200 V</strong> 和 SMH 图纸中的 <strong>±150 V</strong> 电源轨对应信号链的不同位置。应根据实测可用电极摆幅、增益、负载、偏移和共模范围设置指令限值。如果扫描超过这一范围，应按同一比例减小幅度，以保持各电极的电压比例。</p>
+</section>
+
+<section id="wiring">
+<h2>Glasgow 与 SMH 接线</h2>
+<div class="table-wrap"><table>
+<caption>模拟接口引脚表</caption>
+<thead>
+<tr>
+<th scope="col">连接</th>
+<th scope="col">物理引脚</th>
+<th scope="col">接入位置或验证要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">OBI revA4 X+/−</th>
+<td>OBI M8 J7 的 2/1 脚</td>
+<td>分离器的 X 差分接收端</td>
+</tr>
+<tr>
+<th scope="row">OBI revA4 Y+/−</th>
+<td>OBI M8 J7 的 3/4 脚</td>
+<td>分离器的 Y 差分接收端</td>
+</tr>
+<tr>
+<th scope="row">SMH AE+/−</th>
+<td>J18 的 1/9 脚</td>
+<td>SMH 电极对 A/E 对应 J7 的 1/20 脚</td>
+</tr>
+<tr>
+<th scope="row">SMH BF+/−</th>
+<td>J18 的 2/10 脚</td>
+<td>SMH 电极对 B/F 对应 J7 的 2/21 脚</td>
+</tr>
+<tr>
+<th scope="row">SMH CG+/−</th>
+<td>J18 的 14/7 脚</td>
+<td>SMH 电极对 C/G 对应 J7 的 33/15 脚</td>
+</tr>
+<tr>
+<th scope="row">SMH OH+/−</th>
+<td>J18 的 25/8 脚</td>
+<td>确认是否对应 J7 的 34/16 脚，即 D/H 对</td>
+</tr>
+</tbody>
+</table></div>
+<p>只有旁路现有分离器时才使用表中的 J18 接线。先追查电极编号与实际 SMH 电极字母的对应关系，再验证信号极性。提供的 SMH 图纸只标出一组 A–H 电极。X1/Y1 和 X2/Y2 的输出名称不足以确定第二组八电极的驱动路径。保留 J7 电极线束，在设备上核实第二个偏转器的驱动器和线束。使用屏蔽线对，并按设备接地方案验证信号回路。</p>
+<p><strong>SMH 兼容性测试</strong>　采用计划使用的滤波和增益设置，分别施加 X、Y、Va 和 Vb 指令，测量八个电极的响应。确定现有的转向和校正输入中哪些控制电极对的平均电压，适用时也检查 J17 路径。仅接收差分量的 J18 接收器可能抑制输入共模变化。如果现有配置不能生成四种独立的电压分布，应保留原有校正通路，或采用经过验证、可独立控制各对平均电压的驱动级。只分配 J18 引脚无法完成这项验证。</p>
+<div class="table-wrap"><table>
+<caption>数字控制与可选校正 DAC 引脚分配</caption>
+<thead>
+<tr>
+<th scope="col">功能</th>
+<th scope="col">Glasgow 引脚</th>
+<th scope="col">配置状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">扫描和束流消隐接管</th>
+<td>A0 / A4，A 口 3 / 11 脚</td>
+<td>仓库配置和调试 JSON 中为拟议缓冲适配器指定的引脚</td>
+</tr>
+<tr>
+<th scope="row">逻辑消隐</th>
+<td>A2 反相 / A3，A 口 7 / 9 脚</td>
+<td>仓库配置和调试 JSON 已定义。初次测试保留原厂 SMH J5 消隐</td>
+</tr>
+<tr>
+<th scope="row">校正 DAC 串行时钟和数据</th>
+<td>B0 / B1，B 口 3 / 5 脚</td>
+<td>拟议的备用引脚。需要 FPGA 中的 DAC 接口或独立控制器</td>
+</tr>
+<tr>
+<th scope="row">校正 DAC 片选和更新</th>
+<td>B2 / B3，B 口 7 / 9 脚</td>
+<td>拟用于片选和同步装载。核实所选 DAC 的接口</td>
+</tr>
+<tr>
+<th scope="row">其他未分配的扫描 GPIO</th>
+<td>A6 / A7 和 B4–B7。候选方案还释放了 A1 / A5</td>
+<td>分配前核实实际走线及是否被其他 applet 占用</td>
+</tr>
+</tbody>
+</table></div>
+<p>B 口 GPIO B2 与 FPGA 封装上名为 B2 的焊球是不同的引脚。后者已经用于 OBI 总线的第 0 位。上游 FPGA 子模块有两个高速 DAC 锁存输出。当前 JSON 支持扫描使能、消隐使能和消隐功能。额外的校正 DAC 控制需要 FPGA 逻辑和软件配合，JSON 分配后才能驱动硬件。低速 DAC 可以提供 Vox、Voy、Va 和 Vb 四个设定值，由模拟分离器决定符号和信号去向。接管应由硬件许可信号控制，并保留原厂消隐的优先级。<a href="https://glasgow-embedded.org/en/revisions/revC3.html#ports-a-b-pinout">Glasgow revC3 接口资料</a> · <a href="https://nanographs.github.io/Open-Beam-Interface/config.html#pinout">OBI 束流引脚功能</a></p>
+</section>
+
+<section id="validation">
+<h2>台架验收</h2>
+<ol>
+<li>记录已安装板卡的版本，确认信号源有两对还是四对差分信号。验证镜筒内的走线、电极编号、极性和主从偏转器接线。</li>
+<li>接上有代表性的负载，分别单独改变 X、Y、Va 和 Vb。每项测试均测量八个电极的响应。用预期的半差和平均值区分接线或符号错误与校正通路缺失。独立验证从偏转器的带符号比例系数。</li>
+<li>在 X/Y 组合扫描的各角点和最大校正量下，对比目标与实测电极电压。在计划使用的增益和负载下检查削顶、稳定时间和交叉耦合。上游 X 与 Y 的锁存相隔两个 48 MHz FPGA 时钟周期，约为 41.7 ns。测量快速跳变时，应考虑这一时差。</li>
+<li>按设备维护规程禁止束流后，验证消隐、切换到新信号源、切回原厂信号源，以及断电或失去控制时的响应。实测电压矩阵、接地、消隐和联锁全部通过验收后，方可放行线束。</li>
+</ol>
+<h3>调试配置与 FPGA 接管锁</h3>
+<p>调试配置和恢复出厂配置均选择实物 ADC/DAC 读写，并禁用接管。仓库当前使用的配置选择基于图像的 FPGA 模拟，同时允许发出切换请求。各配置中，<code>IsProduction</code> 选择 ADC 输入模式，<code>allowExternalTakeover</code> 控制是否允许接管。模拟模式仍可能驱动实际的切换引脚。端口启动时，A0、A2 和 A4 下拉，A3 上拉。启用实物配置的接管之前，应验证接线、放大器传输特性和独立的硬件许可。</p>
+<p>Glasgow 向现有 SMH 模拟分离器提供 X/Y。保留原厂定位和消像散校正通路，并检查两个偏转器的八电极目标值。启用实物接管前，先测量传输特性，再在 <code>smhDeflection.generatorDacRanges</code> 中为实际 X 和 Y 轴分别设置包含端点的 14 位码值范围。FPGA 使用实测范围限制 DAC 写入。信号发生器的限值为 ±200 V。如需更窄的范围，以验证过的电极电压余量为准。随附配置暂未设置限值，等待实测数据。</p>
+<h3>比较实测电极电压</h3>
+<p>仓库中的电压计算工具接受每个偏转器的八个实测电极电压以及明确的允许误差。每次 X、Y 和消像散测试后，应比较单个电极的误差、电极对平均值的误差以及半差的误差。任一实测电极超出允许误差时，计算工具返回失败状态。可选的校正 DAC 引脚表会检查引脚冲突。实际输出校正信号需要先选定 DAC 和控制接口。</p>
+<p><a href="streamData.smh-commissioning.json">调试配置 JSON</a> · <a href="README.md">详细引脚表与既有构建结果</a> · <a href="https://github.com/nanographs/Open-Beam-Interface/tree/0f6e62c829dadbde17a8f9b8d27e1ab839c5ba2f/Hardware/PCBs">OBI 参考硬件文件</a></p>
+<p class="sources">设备参考资料包括《偏转器供电设计.pptx》《八极偏转器.供电.docx》和《SMH偏转放大器原理图与引脚说明.html》（EM20810 信号图重绘）。附件提供了电压公式和接口标识的工程依据。</p>
+</section>
+</article>
+</main>
+</body>
+</html>
