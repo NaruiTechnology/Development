@@ -28,6 +28,7 @@ def test_scan_remains_busy_after_lazy_connection():
         svc._status = ServiceStatus(state=DeviceState.BUSY)
         svc._conn = None
         svc._config = SimpleNamespace()
+        svc._action_defaults = {}
         svc._claim_device = lambda: None
 
         class Connection:
@@ -168,6 +169,7 @@ class EnsureConnErrorTest(unittest.TestCase):
     def test_missing_device_is_reported_as_device_not_ready(self):
         svc = object.__new__(DeviceService)
         svc._config = object()
+        svc._action_defaults = {}
         svc._conn = None
         svc._status = ServiceStatus(state=DeviceState.DISCONNECTED)
 

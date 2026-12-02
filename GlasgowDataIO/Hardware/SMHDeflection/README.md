@@ -37,16 +37,16 @@ Five direct FPGA contacts remain unassigned by the scan resources. They are Glas
 
 The OBI revA4 PCB routes DAC X to M8 J7 contacts **2 (+) and 1 (−)**, DAC Y to **3 (+) and 4 (−)**, and shell to GNDA. Alternatively the revA4 single-ended scan outputs are BNC J5 for X and J6 for Y. Confirm the installed OBI revision and verify X and Y with one-axis ramps into a test load. Feed both axes into the qualified separator or adapter input. A selector or relay interface should keep internal and external sources mutually exclusive, with break-before-make switching, and restore OEM or the equipment-approved safe state on loss of adapter control. [OBI board files](https://github.com/nanographs/Open-Beam-Interface/tree/0f6e62c829dadbde17a8f9b8d27e1ab839c5ba2f/Hardware/PCBs) · [OBI scan-selector design](https://nanographs.github.io/Open-Beam-Interface/hardware/accessory/generic_selector.html)
 
-The team’s hardware review identified the upstream subtarget’s hardware limits as the basis for the 15-pin SMH J18 configuration. The subtarget provides X/Y, and the separator or bypass adapter generates the four differential pairs.
+The team PCB supplies X/Y. The equipment’s deflection amplifier receives four differential pairs at its 15-pin J18. The EM20810 redraw describes a 25-pin J18 and lists OH+ on pin 25. Verify the proposed OH+/− pair at pins 15/8 on the installed 15-pin amplifier before releasing the cable drawing.
 
 | Proposed cable circuit | Source end | Target end |
 | --- | --- | --- |
-| X command | OBI revA4 J7-2/1 (+/−) | Qualified separator or adapter X differential input |
-| Y command | OBI revA4 J7-3/4 (+/−) | Qualified separator or adapter Y differential input |
-| AE | Qualified adapter AE+/− differential output | SMH J18-1/9 |
-| BF | Qualified adapter BF+/− differential output | SMH J18-2/10 |
-| CG | Qualified adapter CG+/− differential output | SMH J18-14/7 |
-| OH, as labelled on the input sheet | Qualified adapter OH+/− differential output | 15-pin SMH J18, pins 15/8 (provisional). Verify pin 15 is OH+ on the installed board and confirm whether OH denotes the D–H output channel |
+| X command | Team PCB, OBI revA4 J7-2/1 (+/−) | Qualified separator or adapter X differential input |
+| Y command | Team PCB, OBI revA4 J7-3/4 (+/−) | Qualified separator or adapter Y differential input |
+| AE | Qualified adapter AE+/− differential output | SMH amplifier J18-1/9 |
+| BF | Qualified adapter BF+/− differential output | SMH amplifier J18-2/10 |
+| CG | Qualified adapter CG+/− differential output | SMH amplifier J18-14/7 |
+| OH, as labelled on the input sheet | Qualified adapter OH+/− differential output | 15-pin SMH amplifier J18, pins 15/8 (provisional). Verify pin 15 is OH+ on the installed board and confirm whether OH denotes the D–H output channel |
 | Detector, where required | Installed detector/video conditioning output | OBI ADC input within its measured range. OBI revA4 J8 is the external BNC ADC input |
 
 Route each analog differential signal on its own shielded twisted pair. Establish receiver common-mode range, return and shield termination from the OEM grounding design. The SMH sheet identifies colgnd at J7-5/24, 12/31 and 17/36. Confirm its relationship to chassis, supply return and OBI GNDA before adding a bond. Match input load and source impedance to the original driver. The J18 signal sheet gives no confirmed input sensitivity, impedance, common-mode or per-gain transfer matrix. J18-12/13 reach an op-amp input on the redraw and require board-level identification before assignment. Connector designators repeat across boards. Use the connector shell markings and mating-face orientation in the release drawing.
@@ -88,7 +88,7 @@ The alternative adapter uses two differential receivers for X/Y, a calibrated 4�
 
 ## Repository profiles and takeover lock
 
-The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O and keeps takeover disabled. The repository’s [active profile](../../Json/streamData.json) selects image-backed FPGA simulation and permits selector requests. A simulation profile can still build with physical output pins and exercise the selector. The factory-reset profile selects physical I/O and disables takeover.
+The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O. The repository’s [active profile](../../Json/streamData.json) selects image-backed FPGA simulation. Takeover is disabled in both and in the factory-reset profile. FPGA simulation can still drive mapped physical DAC pins, so the voltage qualification also applies when a simulation profile with pin mappings requests takeover.
 
 The root-level `allowExternalTakeover` setting controls selector handoff for raster and vector scans. `IsProduction` selects physical or simulated ADC input separately. Use an explicit takeover setting in each profile. Verify the analog transfer, selector wiring and hardware blanking under the approved commissioning procedure before enabling takeover. The hardware permit covers periods when the FPGA or port power is unavailable.
 
@@ -96,7 +96,28 @@ The applet checks the SMH coefficient and verifies that the planned correction p
 
 With the existing SMH separator, the FPGA feeds two X/Y DAC channels. The separator mixes each generator command with the calibrated positioning and stigmation inputs and supplies the electrode voltages for both deflectors. Keep those OEM correction paths connected and verify both electrode sets against the equations before enabling takeover.
 
-After measuring the separator input transfer, add `smhDeflection.generatorDacRanges` to the physical profile before enabling takeover. Set its `x` and `y` keys to two increasing, inclusive 14-bit DAC codes per axis. Use the measured safe range for each physical axis, within ±200 V at the generator input and within the qualified electrode headroom. The FPGA bounds each X/Y code at the DAC latch, after the configured raster or vector axis transforms. Scan paths should stay inside the measured envelope to avoid clipping the trajectory. The distributed profiles omit ranges until instrument measurements are available. The offline calculator rejects generator inputs outside ±200 V.
+### Generator voltage and electrode headroom
+
+The legacy generator specification allows ±200 V on each command axis. With both axes at 200 V and zero offsets or stigmation, the matrix can demand `(1 + 0.414) × 200 = 282.8 V` from one master electrode. The ±150 V SMH supply rails would clip that demand. Using the full rail magnitude gives an ideal equal-axis ceiling of `150 / 1.414 ≈ 106.1 V` before amplifier headroom, positioning offsets, stigmation, and the slave gain are accounted for.
+
+Before enabling takeover, measure the usable plate swing in both polarities at the intended gain, load, and common-mode setting. Record a conservative absolute limit below 150 V for each deflector. Measure the generator-equivalent X/Y voltages at the chosen DAC codes and confirm the transfer stays between those endpoint values across the interval. Bound the OEM positioning and stigmation settings for that same operating mode, and verify combined axis corners and transitions with both deflectors. Update qualification when those conditions change.
+
+Add the following fields under `smhDeflection`. The values below illustrate the format only.
+
+```json
+{
+  "generatorDacRanges": {"x": [4000, 12000], "y": [4100, 11900]},
+  "voltageEnvelope": {
+    "generatorVoltsAtDacLimits": {"x": [-75, 75], "y": [80, -80]},
+    "offsetLimitsVolts": {"vox": 2, "voy": 3, "va": 3, "vb": 4},
+    "masterPlateLimitVolts": 125,
+    "slavePlateLimitVolts": 100,
+    "slaveScale": -0.6
+  }
+}
+```
+
+The FPGA clamps the transformed raster and vector coordinates at the DAC latches using the inclusive 14-bit code ranges. List endpoint voltages in code order, including reversed-polarity axes. The service and applet validate the full X/Y rectangle. If `X` and `Y` are the maximum absolute generator-equivalent commands plus their respective Vox/Voy budgets, the master bound is `max(X + aY, aX + Y) + max(|Va|, |Vb|)`. The slave bound is the master bound multiplied by `|k|`. A profile that exceeds either measured plate limit cannot enable takeover. The FPGA bounds DAC codes and relies on the qualified analog setup and correction settings recorded in the profile. Keep scan trajectories within the rectangle to avoid clipping. Shipped profiles leave calibration data unset pending instrument measurements.
 
 From the repository’s Development directory, calculate the report example without a device connection.
 
@@ -105,9 +126,9 @@ python -m GlasgowDataIO.IobeamControl.smhDeflection --config GlasgowDataIO/Json/
   --vx 20 --vy -10 --vox 3 --voy -4 --va 2 --vb -1 --slave-scale 0.60
 ```
 
-Values are plate targets in volts, ordered 1 through 8. For a single deflector, omit the slave scale. Use the measured signed scale for an installed second deflector.
+Values are plate targets in volts, ordered 1 through 8. With an unqualified profile, the calculator checks the ±200 V generator specification and the ideal ±150 V electrode ceiling. With a qualified profile, it uses the recorded signed slave scale and checks its measured command, correction, and electrode limits. For an unqualified single-deflector calculation, omit the slave scale.
 
-For each bench vector, pass a measured plate set with `--measured-master` or `--measured-slave` followed by eight voltages in electrode order. Supply the equipment’s acceptance tolerance with `--tolerance` in volts. The report contains signed plate errors, pair-average and half-difference errors, and the maximum absolute plate error. Exit status is 1 for a valid measurement outside tolerance and 2 for invalid inputs. A signed slave scale is required for a slave comparison. The example below uses an illustrative 0.1 V tolerance and ideal measurements.
+For each bench vector, pass a measured plate set with `--measured-master` or `--measured-slave` followed by eight voltages in electrode order. Supply the equipment’s acceptance tolerance with `--tolerance` in volts. The report contains signed plate errors, pair-average and half-difference errors, and the maximum absolute plate error. Exit status is 1 for a valid measurement outside tolerance and 2 for invalid inputs. The example below uses an illustrative 0.1 V tolerance and ideal measurements.
 
 ```sh
 python -m GlasgowDataIO.IobeamControl.smhDeflection --config GlasgowDataIO/Json/streamData.json \

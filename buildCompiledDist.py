@@ -157,8 +157,10 @@ REQUIRED_DIST_FILES = (
     'Development/GlasgowDataIO/Json/streamData_default.json',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/streamData.smh-commissioning.json',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design.html',
+    'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design.zh-CN.html',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/README.md',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design-and-readme.pdf',
+    'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design-and-readme.zh-CN.pdf',
     # Shared Processing catalogue and the solid Circle tool's native artwork.
     'Development/GlasgowDataIO/Json/processingPatterns.json',
     'Development/GlasgowDataIO/Json/stepReceipes.json',

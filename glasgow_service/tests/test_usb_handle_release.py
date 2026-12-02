@@ -58,6 +58,7 @@ def make_service():
     svc._status = ServiceStatus(state=DeviceState.IDLE)
     svc._conn = None
     svc._config = SimpleNamespace()
+    svc._action_defaults = {}
     svc._claim_device = lambda: None
     return svc
 

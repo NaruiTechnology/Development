@@ -50,6 +50,7 @@ from GlasgowDataIO.IobeamControl.macros.vector import (
 from GlasgowDataIO.IobeamControl.commands import DACCodeRange
 from GlasgowDataIO.IobeamControl.commands.structs import OutputMode, BeamType
 from GlasgowDataIO.IobeamControl.applet.adcTiming import AdcTiming
+from GlasgowDataIO.IobeamControl.scanConfiguration import smh_scan_dac_limits
 from GlasgowDataIO.IobeamControl.transfer.glasgowStream import GlasgowConnection
 from GlasgowDataIO.IobeamControl.transfer.adcStream import AdcConnection
 
@@ -1912,6 +1913,13 @@ class DeviceService:
         """Return a live connection, opening one if we don't have it."""
         if self._conn is not None and self._conn.connected:
             return self._conn
+
+        try:
+            smh_scan_dac_limits(self._config, self._action_defaults)
+        except ValueError as error:
+            self._status.state = DeviceState.ERROR
+            self._status.last_error = str(error)
+            raise DeviceNotReady(str(error)) from error
 
         # A connection dropped after an error still claims the USB interface:
         # release it first, or the new GlasgowDevice fails with BUSY.

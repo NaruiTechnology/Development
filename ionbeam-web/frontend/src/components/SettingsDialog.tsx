@@ -1061,6 +1061,7 @@ export function PinsTab({ draft, disabled = false }: { draft: unknown; disabled?
   const smhPath = [...ACTION_DATA_PATH, "smhDeflection"];
   const smhConfigured = readPath(draft, smhPath) != null;
   const isProduction = boolField(draft, ["IsProduction"], true);
+  const allowExternalTakeover = boolField(draft, ["allowExternalTakeover"], !isProduction);
   const correctionPins = (["clock", "data", "select", "update"] as const).map((role) => ({
     role,
     pin: stringField(draft, [...smhPath, "correctionDacPinPlan", role], ""),
@@ -1120,8 +1121,8 @@ export function PinsTab({ draft, disabled = false }: { draft: unknown; disabled?
         <>
           <h4 className="settings-form__group">{t("settings.pins.smh.group")}</h4>
           <p className="settings-form__hint">
-            {t(isProduction
-              ? "settings.pins.smh.takeoverLocked" : "settings.pins.smh.takeoverAllowed")}
+            {t(allowExternalTakeover
+              ? "settings.pins.smh.takeoverAllowed" : "settings.pins.smh.takeoverLocked")}
           </p>
           {correctionPins.some(({ pin }) => pin) && (
             <>

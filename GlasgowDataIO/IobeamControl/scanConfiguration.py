@@ -4,7 +4,7 @@ import math
 from .glasgowLib.glasgow.abstract import GlasgowPin
 from .glasgowLib.glasgow.applet import PinArgument
 from .commands.structs import Transforms
-from .smhDeflection import generator_dac_limits, validate_smh_config
+from .smhDeflection import generator_dac_limits, validate_smh_config, validate_voltage_envelope
 
 
 BEAM_PORTS = tuple(f"{beam}_{role}" for beam in ("ebeam", "ibeam")
@@ -32,6 +32,22 @@ def external_takeover_config(config):
             raise ValueError("allowExternalTakeover must be a boolean")
         return value
     return not is_production_config(config)
+
+
+def smh_scan_dac_limits(config, action, beam_pins=()):
+    """Resolve SMH DAC bounds and require voltage qualification for physical takeover."""
+    if "smhDeflection" not in action:
+        return None
+    settings = action["smhDeflection"]
+    validate_smh_config(settings, beam_pins)
+    limits = generator_dac_limits(settings)
+    # ADC loopback can still build and drive the physical OBI output pins.
+    has_physical_io = is_production_config(config) or bool(action.get("pins"))
+    required = has_physical_io and external_takeover_config(config)
+    if required and limits is None:
+        raise ValueError("physical SMH takeover requires calibrated smhDeflection.generatorDacRanges")
+    validate_voltage_envelope(settings, limits, required=required)
+    return limits
 
 
 def configure_scan_args(config, action, args):
@@ -79,12 +95,8 @@ def configure_scan_args(config, action, args):
                                         invert=p.invert) for p in pins])
     smh = action.get("smhDeflection")
     args.allow_external_takeover = external_takeover_config(config)
-    args.generator_dac_limits = None
-    if "smhDeflection" in action:
-        validate_smh_config(smh, (f"{port}{number}" for port, number in seen))
-        args.generator_dac_limits = generator_dac_limits(smh)
-        if is_production and args.allow_external_takeover and args.generator_dac_limits is None:
-            raise ValueError("physical SMH takeover requires calibrated smhDeflection.generatorDacRanges")
+    args.generator_dac_limits = smh_scan_dac_limits(
+        config, action, (f"{port}{number}" for port, number in seen))
     if modern:
         args.port_spec = port_spec
     else:

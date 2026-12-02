@@ -71,7 +71,7 @@ class ScanConfigurationTest(unittest.TestCase):
         self.assertEqual((args.xflip, args.yflip, args.rotate90), (False, False, False))
         self.assertEqual(args.ext_switch_delay_cycles, 960000)
         self.assertEqual(args.voltage, 3.3)
-        self.assertTrue(args.allow_external_takeover)
+        self.assertFalse(args.allow_external_takeover)
 
     def test_factory_default_matches_single_ion_harness_and_voltage(self):
         # streamData_default.json is the restore target for Settings; it must
@@ -107,7 +107,12 @@ class ScanConfigurationTest(unittest.TestCase):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
         action = GetStateConfigByName(config, "streamData")["actionData"]
         config.IsProduction = False
+        config.__dict__["allowExternalTakeover"] = True
+        with self.assertRaisesRegex(ValueError, "physical SMH takeover requires calibrated"):
+            configure_scan_args(config, action, SimpleNamespace())
+        pins = action.pop("pins")
         self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        action["pins"] = pins
         config.IsProduction = True
         with self.assertRaisesRegex(ValueError, "physical SMH takeover requires calibrated"):
             configure_scan_args(config, action, SimpleNamespace())
@@ -140,7 +145,16 @@ class ScanConfigurationTest(unittest.TestCase):
     def test_production_mode_and_takeover_switch_are_independent(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
         action = GetStateConfigByName(config, "streamData")["actionData"]
-        action["smhDeflection"]["generatorDacRanges"] = {"x": [100, 15000], "y": [200, 14000]}
+        action["smhDeflection"].update(
+            generatorDacRanges={"x": [100, 15000], "y": [200, 14000]},
+            voltageEnvelope={
+                "generatorVoltsAtDacLimits": {"x": [-75, 75], "y": [80, -80]},
+                "offsetLimitsVolts": {"vox": 2, "voy": 3, "va": 3, "vb": 4},
+                "masterPlateLimitVolts": 125,
+                "slavePlateLimitVolts": 100,
+                "slaveScale": -0.6,
+            },
+        )
         for production in (False, True):
             for takeover in (False, True):
                 with self.subTest(IsProduction=production, allowExternalTakeover=takeover):
@@ -150,6 +164,33 @@ class ScanConfigurationTest(unittest.TestCase):
                         SimpleNamespace(),
                     )
                     self.assertIs(args.allow_external_takeover, takeover)
+
+    def test_smh_rejects_unqualified_or_over_rail_scan_rectangles(self):
+        config = {"IsProduction": True, "allowExternalTakeover": True}
+        smh = {"mixCoefficient": 0.414,
+               "generatorDacRanges": {"x": [100, 15000], "y": [200, 14000]}}
+        action = {"smhDeflection": smh}
+        with self.assertRaisesRegex(ValueError, "requires calibrated smhDeflection.voltageEnvelope"):
+            configure_scan_args(config, action, SimpleNamespace())
+        envelope = smh["voltageEnvelope"] = {
+            "generatorVoltsAtDacLimits": {"x": [-200, 200], "y": [-200, 200]},
+            "offsetLimitsVolts": {"vox": 0, "voy": 0, "va": 0, "vb": 0},
+            "masterPlateLimitVolts": 149,
+            "slavePlateLimitVolts": 140,
+            "slaveScale": -0.6,
+        }
+        with self.assertRaisesRegex(ValueError, "master worst-case electrode voltage 282.800"):
+            configure_scan_args(config, action, SimpleNamespace())
+        envelope["generatorVoltsAtDacLimits"] = {"x": [-100, 100], "y": [-100, 100]}
+        self.assertEqual(configure_scan_args(config, action, SimpleNamespace()).generator_dac_limits,
+                         ((100, 15000), (200, 14000)))
+        envelope["offsetLimitsVolts"].update(vox=4, va=4)
+        with self.assertRaisesRegex(ValueError, "master worst-case electrode voltage 149.400"):
+            configure_scan_args(config, action, SimpleNamespace())
+        envelope["offsetLimitsVolts"].update(vox=0, va=0)
+        envelope["slaveScale"] = -1
+        with self.assertRaisesRegex(ValueError, "slave worst-case electrode voltage 141.400"):
+            configure_scan_args(config, action, SimpleNamespace())
 
     def test_b_only_pins_use_indices_relative_to_claimed_port(self):
         args = configure_scan_args(None, {"beam": {"ion": {"pinout": {"blank": "B2#,B3"}}}},

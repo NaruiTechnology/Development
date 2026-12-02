@@ -95,26 +95,28 @@ small,.sources{color:var(--muted)}
     </tbody>
   </table>
   </div>
-  <p>For each pair, the largest absolute electrode voltage is <span class="math">|m| + |h|</span>. Use that value and its <span class="math">|k|</span>-scaled equivalent to check headroom on both deflectors. The supply documents’ 200 V generator figure and the SMH sheet’s ±150 V rails describe different points in the chain. Set command limits using the measured usable plate swing, gain, load, offset and common-mode range. If a scan exceeds that envelope, reduce its amplitude coherently to preserve the plate ratios.</p>
+  <p>For each pair, the largest absolute electrode voltage is <span class="math">|m| + |h|</span>. With both generator axes at 200 V and zero offsets and stigmation, one master electrode can demand <span class="math">(1 + 0.414) × 200 = 282.8 V</span>, which clips on the SMH ±150 V rails. The ideal equal-axis ceiling is <span class="math">150 / 1.414 ≈ 106.1 V</span> before amplifier headroom, offsets, stigmation, and slave scaling. Use the measured usable swing on both deflectors at the intended gain, load, and common-mode conditions.</p>
+  <p>Let <span class="math">X</span> and <span class="math">Y</span> bound the absolute commands including their respective positioning offsets. The master peak is bounded by <span class="math">max(X + aY, aX + Y) + max(|Va|, |Vb|)</span>. The slave peak is bounded by that value times <span class="math">|k|</span>. Reduce scan amplitude coherently if the requested trajectory exceeds the qualified range.</p>
 </section>
 
 <section id="wiring">
   <h2>Glasgow and SMH wiring</h2>
   <div class="table-wrap">
   <table>
-    <caption>Analog connector schedule</caption>
+    <caption>Analog connector schedule for the team PCB and 15-pin SMH J18</caption>
     <thead><tr><th scope="col">Connection</th><th scope="col">Physical contacts</th><th scope="col">Destination or qualification</th></tr></thead>
     <tbody>
-      <tr><th scope="row">OBI revA4 X+/−</th><td>OBI M8 J7 pins 2/1</td><td>Separator X differential receiver</td></tr>
-      <tr><th scope="row">OBI revA4 Y+/−</th><td>OBI M8 J7 pins 3/4</td><td>Separator Y differential receiver</td></tr>
-      <tr><th scope="row">SMH AE+/−</th><td>J18 pins 1/9</td><td>SMH plate pair A/E appears at J7 pins 1/20</td></tr>
-      <tr><th scope="row">SMH BF+/−</th><td>J18 pins 2/10</td><td>SMH plate pair B/F appears at J7 pins 2/21</td></tr>
-      <tr><th scope="row">SMH CG+/−</th><td>J18 pins 14/7</td><td>SMH plate pair C/G appears at J7 pins 33/15</td></tr>
-      <tr><th scope="row">SMH OH+/−</th><td>15-pin J18, pins 15/8 (provisional)</td><td>Verify J18 pin 15 is OH+ on the installed board and confirm correspondence to the D/H pair at J7 pins 34/16</td></tr>
+      <tr><th scope="row">OBI revA4 X+/−</th><td>Team PCB, OBI M8 J7 pins 2/1</td><td>Separator X differential receiver</td></tr>
+      <tr><th scope="row">OBI revA4 Y+/−</th><td>Team PCB, OBI M8 J7 pins 3/4</td><td>Separator Y differential receiver</td></tr>
+      <tr><th scope="row">SMH AE+/−</th><td>Amplifier J18 pins 1/9</td><td>SMH plate pair A/E appears at J7 pins 1/20</td></tr>
+      <tr><th scope="row">SMH BF+/−</th><td>Amplifier J18 pins 2/10</td><td>SMH plate pair B/F appears at J7 pins 2/21</td></tr>
+      <tr><th scope="row">SMH CG+/−</th><td>Amplifier J18 pins 14/7</td><td>SMH plate pair C/G appears at J7 pins 33/15</td></tr>
+      <tr><th scope="row">SMH OH+/−</th><td>Amplifier 15-pin J18, pins 15/8 (provisional)</td><td>Verify J18 pin 15 is OH+ on the installed board and confirm correspondence to the D/H pair at J7 pins 34/16</td></tr>
     </tbody>
   </table>
   </div>
-  <p>The team’s hardware review identified the upstream subtarget’s hardware limits as the basis for the 15-pin SMH J18 configuration. The subtarget provides X/Y, and the separator or bypass adapter generates the four differential pairs. Use the J18 rows if the existing separator is bypassed. Start by tracing numbered electrodes to actual SMH plate letters and verifying signal polarity. The supplied SMH sheet labels a single A–H plate set. Its X1/Y1 and X2/Y2 outputs alone do not establish a second eight-electrode drive path. Keep the J7 plate harness and confirm the second deflector’s driver and harness on the instrument. Use shielded pairs and verify signal returns against the equipment grounding scheme.</p>
+  <p class="note"><strong>J18 revision check.</strong> The EM20810 redraw describes a 25-pin J18 and lists OH+ on pin 25. This design uses the equipment’s 15-pin J18 per the team review. Verify the proposed OH+/− pair at pins 15/8 on the installed amplifier before releasing the cable drawing.</p>
+  <p>The team PCB supplies X/Y. The equipment’s deflection amplifier receives four differential pairs at its 15-pin J18. Use the J18 rows if the existing separator is bypassed. Start by tracing numbered electrodes to actual SMH plate letters and verifying signal polarity. The supplied SMH sheet labels a single A–H plate set. Its X1/Y1 and X2/Y2 outputs alone do not establish a second eight-electrode drive path. Keep the J7 plate harness and confirm the second deflector’s driver and harness on the instrument. Use shielded pairs and verify signal returns against the equipment grounding scheme.</p>
   <p><strong>SMH compatibility test.</strong> At the intended filter and gain setting, measure the eight plate responses to independent X, Y, Va and Vb commands. Identify which installed steering/correction inputs, including J17 paths where applicable, control the pair averages. A differential-only J18 receiver may reject incoming common-mode changes. If the installed arrangement cannot produce all four independent voltage patterns, retain the original correction path or use a qualified drive stage with independently controllable pair averages. A J18 pin assignment by itself leaves this unresolved.</p>
   <div class="table-wrap">
   <table>
@@ -141,10 +143,10 @@ small,.sources{color:var(--muted)}
     <li>With the beam inhibited under the equipment service procedure, verify blanking, transfer to the new source, recovery to OEM, and response to power or control loss. Release the harness after the measured voltage matrix, grounding, blanking and interlocks are approved.</li>
   </ol>
   <h3>Commissioning profiles and FPGA lock</h3>
-  <p>The commissioning and factory-reset profiles select physical ADC/DAC I/O with takeover disabled. The active repository profile selects image-backed FPGA simulation and permits selector requests. In each profile, <code>IsProduction</code> selects the ADC input mode and <code>allowExternalTakeover</code> controls selector handoff. Simulation can still exercise the physical selectors. On port startup A0, A2 and A4 pull low and A3 pulls high. Qualify the wiring, amplifier transfer and independent hardware permit before enabling takeover in the physical profile.</p>
-  <p>Glasgow supplies X/Y to the existing SMH analog separator. Keep the OEM positioning and stigmation paths connected, and check both deflectors against their eight-electrode targets. Before enabling physical takeover, measure the transfer and set <code>smhDeflection.generatorDacRanges</code> with inclusive 14-bit code bounds for each physical X and Y axis. The FPGA bounds the DAC writes using these measured limits. The generator limit is ±200 V, with any tighter bounds determined by the qualified electrode headroom. The distributed profiles leave the bounds unset pending measurements.</p>
+  <p>The commissioning and factory-reset profiles select physical ADC/DAC I/O. The active repository profile selects image-backed FPGA simulation. All three disable takeover. On port startup A0, A2 and A4 pull low and A3 pulls high. Qualify the wiring, amplifier transfer, and independent hardware permit before enabling takeover. FPGA simulation can still drive mapped DAC pins and requires the same qualification when takeover is requested.</p>
+  <p>Before enabling takeover, set <code>smhDeflection.generatorDacRanges</code> with inclusive 14-bit code bounds for each physical axis. Set <code>smhDeflection.voltageEnvelope</code> with the measured generator-equivalent voltage at each endpoint, the positioning and stigmation budgets, the signed slave scale, and each deflector’s measured usable absolute plate limit below 150 V. Verify combined corners and transitions with the OEM correction paths connected. The service and applet reject profiles whose full rectangle exceeds either deflector’s limit. The FPGA clamps transformed DAC codes to the qualified ranges. See the README for the configuration fields.</p>
   <h3>Comparing measured plate voltages</h3>
-  <p>The repository voltage calculator accepts eight measured plate voltages per deflector and an explicit tolerance. Compare individual plate errors, pair-average errors and half-difference errors after each X, Y and stigmation test. The calculator returns a failing exit status when any measured plate exceeds tolerance. The optional correction-DAC pin plan is checked for conflicts. Physical correction outputs require a selected DAC and control interface.</p>
+  <p>The repository voltage calculator checks targets against the configured voltage envelope, or against the ideal ±150 V rail ceiling when using an unqualified profile. It accepts eight measured plate voltages per deflector and an explicit tolerance. Compare individual plate errors, pair-average errors, and half-difference errors after each X, Y, and stigmation test. The calculator fails when a target exceeds the voltage limit or a measured plate exceeds tolerance.</p>
   <p><a href="streamData.smh-commissioning.json">Commissioning JSON</a> · <a href="README.md">Detailed mapping and prior build results</a> · <a href="https://github.com/nanographs/Open-Beam-Interface/tree/0f6e62c829dadbde17a8f9b8d27e1ab839c5ba2f/Hardware/PCBs">Reference OBI hardware files</a></p>
   <p class="sources"><small>Equipment references: 偏转器供电设计.pptx, 八极偏转器.供电.docx, and SMH偏转放大器原理图与引脚说明.html (EM20810 signals redraw). The attachments provide engineering evidence for the equations and connector labels.</small></p>
 </section>

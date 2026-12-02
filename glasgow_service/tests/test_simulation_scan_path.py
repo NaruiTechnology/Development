@@ -32,7 +32,7 @@ from glasgow_service.models import (
     ROIRequest, RasterRequest, SimulationBitmap, VectorRequest,
 )
 from glasgow_service.service import (
-    DeviceService, _bitmap_vector_chunks, _dac_codes, _dac_range_for_bounds,
+    DeviceNotReady, DeviceService, _bitmap_vector_chunks, _dac_codes, _dac_range_for_bounds,
     _sample_chunk_to_wire_bytes,
 )
 
@@ -90,6 +90,21 @@ def test_nonproduction_smh_profile_reaches_hardware_for_selector_control():
     assert svc._hardware_free(req) is False
     assert svc._raster_params_defaults.external_control is True
     assert svc._vector_params_defaults.external_control is True
+
+
+def test_smh_takeover_requires_voltage_qualification_before_claiming_usb(monkeypatch):
+    svc = DeviceService(CONFIG_PATH)
+    svc._config.__dict__["allowExternalTakeover"] = True
+    svc._action_defaults["smhDeflection"]["generatorDacRanges"] = {
+        "x": [0, 16383], "y": [0, 16383],
+    }
+
+    def unexpected_claim():
+        pytest.fail("claimed USB before validating SMH electrode limits")
+
+    monkeypatch.setattr(svc, "_claim_device", unexpected_claim)
+    with pytest.raises(DeviceNotReady, match="requires calibrated smhDeflection.voltageEnvelope"):
+        asyncio.run(svc._ensure_conn())
 
 
 def collect(svc, kind, req):

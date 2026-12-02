@@ -1,4 +1,4 @@
-"""Calculate SMH electrode targets in volts for offline calibration."""
+"""Calculate and qualify SMH electrode voltages."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import re
 
 CORRECTION_ROLES = {"clock", "data", "select", "update"}
 GENERATOR_LIMIT_VOLTS = 200
+SMH_RAIL_VOLTS = 150
 
 
 def generator_dac_limits(settings):
@@ -25,6 +26,64 @@ def generator_dac_limits(settings):
                 or not 0 <= bounds[0] < bounds[1] <= 0x3fff):
             raise ValueError(f"generatorDacRanges.{axis} requires two increasing 14-bit codes")
     return tuple(tuple(ranges[axis]) for axis in ("x", "y"))
+
+
+def _finite_number(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def validate_voltage_envelope(settings, code_limits, *, required=False):
+    """Check the worst simultaneous X/Y, positioning and stigmation settings."""
+    if "voltageEnvelope" not in settings:
+        if required:
+            raise ValueError("physical SMH takeover requires calibrated smhDeflection.voltageEnvelope")
+        return None
+    envelope = settings["voltageEnvelope"]
+    if not isinstance(envelope, dict):
+        raise ValueError("smhDeflection.voltageEnvelope must be an object")
+    if code_limits is None:
+        raise ValueError("smhDeflection.voltageEnvelope requires generatorDacRanges")
+
+    axes = envelope.get("generatorVoltsAtDacLimits")
+    if not isinstance(axes, dict) or set(axes) != {"x", "y"}:
+        raise ValueError("voltageEnvelope.generatorVoltsAtDacLimits requires x and y")
+    for axis, endpoints in axes.items():
+        if (not isinstance(endpoints, (tuple, list)) or len(endpoints) != 2
+                or not all(_finite_number(v) and abs(v) <= GENERATOR_LIMIT_VOLTS for v in endpoints)
+                or endpoints[0] == endpoints[1]):
+            raise ValueError(
+                f"voltageEnvelope.generatorVoltsAtDacLimits.{axis} requires two distinct "
+                f"voltages within ±{GENERATOR_LIMIT_VOLTS} V in DAC code order")
+
+    offsets = envelope.get("offsetLimitsVolts")
+    if (not isinstance(offsets, dict) or set(offsets) != {"vox", "voy", "va", "vb"}
+            or not all(_finite_number(v) and 0 <= v < SMH_RAIL_VOLTS for v in offsets.values())):
+        raise ValueError("voltageEnvelope.offsetLimitsVolts requires nonnegative vox, voy, va "
+                         f"and vb magnitudes below {SMH_RAIL_VOLTS} V")
+
+    for key in ("masterPlateLimitVolts", "slavePlateLimitVolts"):
+        limit = envelope.get(key)
+        if not _finite_number(limit) or not 0 < limit < SMH_RAIL_VOLTS:
+            raise ValueError(f"voltageEnvelope.{key} must be positive and below the "
+                             f"{SMH_RAIL_VOLTS} V rail magnitude")
+    k = envelope.get("slaveScale")
+    if not _finite_number(k) or k == 0:
+        raise ValueError("voltageEnvelope.slaveScale requires a finite nonzero signed scale")
+
+    a = settings["mixCoefficient"]
+    x = max(map(abs, axes["x"])) + offsets["vox"]
+    y = max(map(abs, axes["y"])) + offsets["voy"]
+    correction = max(offsets["va"], offsets["vb"])
+    master = max(x + a * y, a * x + y) + correction
+    for deflector, peak in (("master", master), ("slave", abs(k) * master)):
+        limit = envelope[f"{deflector}PlateLimitVolts"]
+        if peak > limit:
+            raise ValueError(f"SMH {deflector} worst-case electrode voltage {peak:.3f} V "
+                             f"exceeds its qualified {limit:g} V limit")
+    return envelope
 
 
 def validate_smh_config(settings, beam_pins=()):
@@ -111,15 +170,40 @@ def main():
         config = json.loads(args.config.read_text(encoding="utf-8"))
         action = next(entry["streamData"]["actionData"] for entry in config["Actions"]
                       if "streamData" in entry)
-        coefficient = validate_smh_config(action["smhDeflection"])
+        settings = action["smhDeflection"]
+        coefficient = validate_smh_config(settings)
+        envelope = validate_voltage_envelope(settings, generator_dac_limits(settings))
+        slave_scale = args.slave_scale
+        if envelope is not None:
+            if slave_scale is not None and slave_scale != envelope["slaveScale"]:
+                raise ValueError("--slave-scale disagrees with the qualified voltageEnvelope.slaveScale")
+            slave_scale = envelope["slaveScale"]
+            for axis, voltage in (("x", args.vx), ("y", args.vy)):
+                low, high = sorted(envelope["generatorVoltsAtDacLimits"][axis])
+                if not low <= voltage <= high:
+                    raise ValueError(f"V{axis} is outside its qualified generator range "
+                                     f"[{low:g}, {high:g}] V")
+            for name, limit in envelope["offsetLimitsVolts"].items():
+                if not abs(getattr(args, name)) <= limit:
+                    raise ValueError(f"{name} is outside its qualified ±{limit:g} V budget")
         targets = electrode_targets(args.vx, args.vy, vox=args.vox, voy=args.voy,
                                     va=args.va, vb=args.vb, coefficient=coefficient,
-                                    slave_scale=args.slave_scale)
+                                    slave_scale=slave_scale)
+        for deflector in ("master", "slave"):
+            voltage = targets.get(f"{deflector}_volts")
+            if voltage is None:
+                continue
+            limit = (envelope[f"{deflector}PlateLimitVolts"]
+                     if envelope is not None else SMH_RAIL_VOLTS)
+            peak = max(map(abs, voltage))
+            if peak > limit:
+                raise ValueError(f"SMH {deflector} target {peak:.3f} V exceeds "
+                                 f"the {limit:g} V {'qualified limit' if envelope else 'rail magnitude'}")
         comparisons = {}
         for deflector, measured in (("master", args.measured_master), ("slave", args.measured_slave)):
             if measured is not None:
-                if deflector == "slave" and args.slave_scale is None:
-                    raise ValueError("--measured-slave requires --slave-scale")
+                if deflector == "slave" and slave_scale is None:
+                    raise ValueError("--measured-slave requires a configured scale or --slave-scale")
                 comparisons[deflector] = compare_electrodes(
                     targets[f"{deflector}_volts"], measured, args.tolerance)
         if comparisons:
