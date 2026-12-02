@@ -37,6 +37,8 @@ Five direct FPGA contacts remain unassigned by the scan resources. They are Glas
 
 The OBI revA4 PCB routes DAC X to M8 J7 contacts **2 (+) and 1 (−)**, DAC Y to **3 (+) and 4 (−)**, and shell to GNDA. Alternatively the revA4 single-ended scan outputs are BNC J5 for X and J6 for Y. Confirm the installed OBI revision and verify X and Y with one-axis ramps into a test load. Feed both axes into the qualified separator or adapter input. A selector or relay interface should keep internal and external sources mutually exclusive, with break-before-make switching, and restore OEM or the equipment-approved safe state on loss of adapter control. [OBI board files](https://github.com/nanographs/Open-Beam-Interface/tree/0f6e62c829dadbde17a8f9b8d27e1ab839c5ba2f/Hardware/PCBs) · [OBI scan-selector design](https://nanographs.github.io/Open-Beam-Interface/hardware/accessory/generic_selector.html)
 
+The team’s hardware review identified the upstream subtarget’s hardware limits as the basis for the 15-pin SMH J18 configuration. The subtarget provides X/Y, and the separator or bypass adapter generates the four differential pairs.
+
 | Proposed cable circuit | Source end | Target end |
 | --- | --- | --- |
 | X command | OBI revA4 J7-2/1 (+/−) | Qualified separator or adapter X differential input |
@@ -44,7 +46,7 @@ The OBI revA4 PCB routes DAC X to M8 J7 contacts **2 (+) and 1 (−)**, DAC Y to
 | AE | Qualified adapter AE+/− differential output | SMH J18-1/9 |
 | BF | Qualified adapter BF+/− differential output | SMH J18-2/10 |
 | CG | Qualified adapter CG+/− differential output | SMH J18-14/7 |
-| OH, as labelled on the input sheet | Qualified adapter OH+/− differential output | SMH J18-25/8. Verify whether OH denotes the D–H output channel |
+| OH, as labelled on the input sheet | Qualified adapter OH+/− differential output | 15-pin SMH J18, pins 15/8 (provisional). Verify pin 15 is OH+ on the installed board and confirm whether OH denotes the D–H output channel |
 | Detector, where required | Installed detector/video conditioning output | OBI ADC input within its measured range. OBI revA4 J8 is the external BNC ADC input |
 
 Route each analog differential signal on its own shielded twisted pair. Establish receiver common-mode range, return and shield termination from the OEM grounding design. The SMH sheet identifies colgnd at J7-5/24, 12/31 and 17/36. Confirm its relationship to chassis, supply return and OBI GNDA before adding a bond. Match input load and source impedance to the original driver. The J18 signal sheet gives no confirmed input sensitivity, impedance, common-mode or per-gain transfer matrix. J18-12/13 reach an op-amp input on the redraw and require board-level identification before assignment. Connector designators repeat across boards. Use the connector shell markings and mating-face orientation in the release drawing.

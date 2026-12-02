@@ -110,11 +110,11 @@ small,.sources{color:var(--muted)}
       <tr><th scope="row">SMH AE+/−</th><td>J18 pins 1/9</td><td>SMH plate pair A/E appears at J7 pins 1/20</td></tr>
       <tr><th scope="row">SMH BF+/−</th><td>J18 pins 2/10</td><td>SMH plate pair B/F appears at J7 pins 2/21</td></tr>
       <tr><th scope="row">SMH CG+/−</th><td>J18 pins 14/7</td><td>SMH plate pair C/G appears at J7 pins 33/15</td></tr>
-      <tr><th scope="row">SMH OH+/−</th><td>J18 pins 25/8</td><td>Confirm correspondence to the D/H pair at J7 pins 34/16</td></tr>
+      <tr><th scope="row">SMH OH+/−</th><td>15-pin J18, pins 15/8 (provisional)</td><td>Verify J18 pin 15 is OH+ on the installed board and confirm correspondence to the D/H pair at J7 pins 34/16</td></tr>
     </tbody>
   </table>
   </div>
-  <p>Use the J18 rows if the existing separator is bypassed. Start by tracing numbered electrodes to actual SMH plate letters and verifying signal polarity. The supplied SMH sheet labels a single A–H plate set. Its X1/Y1 and X2/Y2 outputs alone do not establish a second eight-electrode drive path. Keep the J7 plate harness and confirm the second deflector’s driver and harness on the instrument. Use shielded pairs and verify signal returns against the equipment grounding scheme.</p>
+  <p>The team’s hardware review identified the upstream subtarget’s hardware limits as the basis for the 15-pin SMH J18 configuration. The subtarget provides X/Y, and the separator or bypass adapter generates the four differential pairs. Use the J18 rows if the existing separator is bypassed. Start by tracing numbered electrodes to actual SMH plate letters and verifying signal polarity. The supplied SMH sheet labels a single A–H plate set. Its X1/Y1 and X2/Y2 outputs alone do not establish a second eight-electrode drive path. Keep the J7 plate harness and confirm the second deflector’s driver and harness on the instrument. Use shielded pairs and verify signal returns against the equipment grounding scheme.</p>
   <p><strong>SMH compatibility test.</strong> At the intended filter and gain setting, measure the eight plate responses to independent X, Y, Va and Vb commands. Identify which installed steering/correction inputs, including J17 paths where applicable, control the pair averages. A differential-only J18 receiver may reject incoming common-mode changes. If the installed arrangement cannot produce all four independent voltage patterns, retain the original correction path or use a qualified drive stage with independently controllable pair averages. A J18 pin assignment by itself leaves this unresolved.</p>
   <div class="table-wrap">
   <table>
