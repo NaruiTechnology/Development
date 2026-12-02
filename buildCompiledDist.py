@@ -185,6 +185,8 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/App.tsx',
     'Development/ionbeam-web/frontend/src/components/ProcessingPatternsPanel.tsx',
     'Development/ionbeam-web/frontend/src/components/CustomPatternsCard.tsx',
+    'Development/ionbeam-web/frontend/src/components/EightPoleRuntimeInfo.tsx',
+    'Development/ionbeam-web/frontend/src/components/ImageCanvas.tsx',
     'Development/ionbeam-web/frontend/src/styles/theme.css',
     'Development/ionbeam-web/frontend/src/components/ExposureControls.tsx',
     'Development/ionbeam-web/frontend/src/components/ExposureLatticeOverlay.tsx',

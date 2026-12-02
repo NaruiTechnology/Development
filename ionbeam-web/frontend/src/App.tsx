@@ -25,6 +25,7 @@ import { Header } from "./components/Header";
 import { ImagePanelLayoutControls } from "./components/ImagePanelLayoutControls";
 import { ProcessingImagePanel } from "./components/ProcessingImagePanel";
 import { ExposureLatticeMessage, ExposureLatticeProgress, ExposureViewCanvasOverlay } from "./components/ExposureLatticeOverlay";
+import { EightPoleVoltageDetails } from "./components/EightPoleRuntimeInfo";
 import { controlCanvasKind } from "./lib/controlCanvasKind";
 import { HelpPopover } from "./components/HelpPopover";
 import type { SignedInUser } from "./components/AuthDialog";
@@ -2213,6 +2214,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                     <ExposureLatticeProgress />
                     <div className="processing-image-panel__messages">
                       <ExposureLatticeMessage />
+                      <EightPoleVoltageDetails />
                     </div>
                   </div>
                 </ProcessingImagePanel>

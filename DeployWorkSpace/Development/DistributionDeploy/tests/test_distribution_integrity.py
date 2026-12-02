@@ -61,8 +61,10 @@ def make_workspace(base):
     for rel in (
         "App.tsx",
         "components/CustomPatternsCard.tsx",
+        "components/EightPoleRuntimeInfo.tsx",
         "components/ExposureControls.tsx",
         "components/ExposureLatticeOverlay.tsx",
+        "components/ImageCanvas.tsx",
         "components/PatternTable.tsx",
         "components/ProcessingPatternsPanel.tsx",
         "components/StepRecipe.tsx",

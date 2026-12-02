@@ -4324,6 +4324,28 @@ body {
   font-weight: 500;
 }
 
+.eight-pole-voltage {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--c-border);
+  border-radius: 6px;
+  background: var(--c-panel);
+  color: var(--c-text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.eight-pole-voltage summary { cursor: pointer; font-weight: 600; }
+.eight-pole-voltage p { margin: 5px 0; overflow-wrap: anywhere; }
+.eight-pole-voltage__inputs,
+.eight-pole-voltage td { font-family: var(--font-mono); }
+.eight-pole-voltage__table { overflow-x: auto; }
+.eight-pole-voltage table { width: 100%; max-width: 560px; border-collapse: collapse; }
+.eight-pole-voltage th,
+.eight-pole-voltage td { padding: 2px 6px; border-bottom: 1px solid var(--c-border); text-align: left; }
+.eight-pole-voltage td:nth-last-child(-n + 2),
+.eight-pole-voltage th:nth-last-child(-n + 2) { text-align: right; }
+.eight-pole-voltage td { white-space: nowrap; }
+
 .roi-canvas-wrap {
   position: relative;
   width: 100%;
