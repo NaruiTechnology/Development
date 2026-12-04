@@ -10,8 +10,10 @@ import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationR
 import { applyMillingPassDefaults } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
 import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
+import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
+import { usePatternTableTab } from "./PatternTable";
 
 export function ExposureReviewPauseToggle() {
   const {t} = useTranslation(), dispatch = useAppDispatch();
@@ -119,10 +121,15 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const tabId = useId();
   const defaultsReady = useAppSelector(s => Boolean(s.status.defaults));
   const patterns = useAppSelector(s => s.processing);
+  const advanced = usePatternTableTab() === "custom";
   const { scanBusy, otherBusy } = useExposureScanLocks();
   const viewBusy = state.viewPhase === "queued" || state.viewPhase === "scanning";
   const busy = exposureBusy(state.phase) || viewBusy;
-  const enabled = patterns.specs.filter(spec => (tab !== "milling" || spec.key === patterns.activeKey) && patterns.instances[spec.key]?.enabled && patterns.instances[spec.key]?.roi);
+  const enabled = patterns.specs.filter(spec => {
+    const instance = patterns.instances[spec.key];
+    return (tab !== "milling" || spec.key === patterns.activeKey) &&
+      instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
+  });
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
   const imageRequired = advancedMilling && tab === "milling" && !imageAvailable;
   const startDisabled = disabled || !defaultsReady || registrationUnavailable || driftLimitInvalid || busy || scanBusy || otherBusy || patterns.status !== "ready" || !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;

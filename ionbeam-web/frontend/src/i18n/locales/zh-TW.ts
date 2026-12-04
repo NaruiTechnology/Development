@@ -1572,6 +1572,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.pattern.stairCut": "階梯切割",
   "processing.pattern.cleaningLine": "清潔線",
   "processing.pattern.circle": "空心圓",
+  "processing.pattern.profile": "剖面",
   "processing.pattern.ring": "圓環",
   "processing.param.common.beamCurrent": "束流",
   "processing.param.common.depth": "深度",

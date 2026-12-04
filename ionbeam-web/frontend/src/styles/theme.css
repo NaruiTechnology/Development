@@ -8194,6 +8194,11 @@ body {
   cursor: not-allowed;
 }
 
+.pattern-strip--advanced { flex-wrap: wrap; }
+.pattern-strip--advanced .pattern-strip__btn { flex: 1 1 30px; max-width: 38px; }
+.profile-depth-field .number-stepper__input { color: lawngreen; }
+[data-theme="light"] .profile-depth-field .number-stepper__input { background: #0b1828; }
+
 .patterns-card__status {
   margin: 0;
   padding: 0 10px 8px;

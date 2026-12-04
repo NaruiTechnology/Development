@@ -34,6 +34,8 @@ export interface PatternReadoutSpec {
   unit: string;
 }
 
+export const PROFILE_PATTERN_KEY = "profile";
+
 export interface PatternSpec {
   key: string;
   model: string;

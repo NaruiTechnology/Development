@@ -12,6 +12,7 @@ import { useTranslation, type TranslationKey } from "../i18n";
 import { materialTargetGrayLevel } from "../lib/processingWorkflows";
 import {
   MODEL_REGISTRY,
+  PROFILE_PATTERN_KEY,
   patternParameterError,
   lineEndpoints,
   type CircleRoi,
@@ -124,7 +125,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
           registrationPanel={advancedMilling && <MillingRegistrationPanel resolutions={registrationResolutions}
             resolution={registrationResolution} driftLimitInvalid={driftLimitInvalid}
             onDriftLimitInvalidChange={setInvalidDriftLimit} />}
-          defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey}
+          defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey} advanced
             disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
             onSelect={key => dispatch(selectPattern(key))} />} />}
         {tableTab === "default" && <DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey}
@@ -144,6 +145,7 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   const dispatch = useAppDispatch();
   const processing = useAppSelector((s) => s.processing);
   const { specs, instances, activeKey } = processing;
+  const advanced = usePatternTableTab() === "custom";
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const exposure = useAppSelector(s => s.exposure);
@@ -184,8 +186,9 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   };
   // Only presentation order changes. Catalogue order still determines acquisition/execution order.
   const promotedKey = activeKey && instances[activeKey]?.roi ? activeKey : null;
-  const enabledSpecs = specs.filter(spec => instances[spec.key]?.enabled && instances[spec.key]?.roi);
-  const disabledSpecs = specs.filter(spec => !instances[spec.key]?.enabled || !instances[spec.key]?.roi);
+  const visibleSpecs = advanced ? specs : specs.filter(spec => (instances[spec.key]?.typeKey ?? spec.key) !== PROFILE_PATTERN_KEY);
+  const enabledSpecs = visibleSpecs.filter(spec => instances[spec.key]?.enabled && instances[spec.key]?.roi);
+  const disabledSpecs = visibleSpecs.filter(spec => !instances[spec.key]?.enabled || !instances[spec.key]?.roi);
   const promoteWithinGroup = (group: typeof specs) => {
     const index = group.findIndex(spec => spec.key === promotedKey);
     return index > 0 ? [group[index], ...group.slice(0, index), ...group.slice(index + 1)] : group;
@@ -298,6 +301,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   }, [spec, instance, lensLookup, scanField, simulation, stairPresets, materials, materialRemovalRates]);
   const plannedPasses = planned.passes;
   if (!instance) return null;
+  const profile = instance.typeKey === PROFILE_PATTERN_KEY;
   const materialBrightness = selectedMaterial?.brightness;
   const parametersId = `pattern-parameters-${encodeURIComponent(spec.key)}`;
   const targetGrayLevel = instance.AvgGray !== null && materialBrightness !== undefined
@@ -417,6 +421,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           && !(spec.model === "StairCutModel" && stairRecipeAssigned && (p.name === "depth" || p.name === "overlap"))).map((p) => (
           <ParameterField
             key={p.name}
+            className={profile && p.name === "depth" ? "profile-depth-field" : undefined}
             spec={p}
             label={tr(`processing.param.common.${p.name}`, tr(`processing.param.${spec.key}.${p.name}`, p.label))}
             value={instance.parameters[p.name]}
@@ -427,7 +432,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             onChange={(value) => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))}
           />
         ))}
-        {spec.model !== "StairCutModel" && (
+        {spec.model !== "StairCutModel" && !profile && (
           <>
             <label className="field">
               {tr("processing.material", "Material")}
@@ -484,8 +489,8 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
 }
 
 function ParameterField({
-  spec, label, value, unit, pattern, roi, disabled, onChange,
-}: { spec: ParameterSpec; label: string; value: ParameterValue; unit: string; pattern: PatternSpec; roi: PatternRoi | null;
+  spec, label, value, unit, pattern, roi, disabled, onChange, className,
+}: { spec: ParameterSpec; label: string; value: ParameterValue; unit: string; pattern: PatternSpec; roi: PatternRoi | null; className?: string;
   disabled: boolean; onChange: (value: ParameterValue | string) => void }) {
   const { tr } = useTr();
   const [text, setText] = useState(String(value));
@@ -518,6 +523,7 @@ function ParameterField({
   }
   return (
     <NumberStepperField
+      className={className}
       label={<>{label}{unit && <span className="pattern-card__unit"> ({unit})</span>}</>}
       value={text}
       disabled={disabled}

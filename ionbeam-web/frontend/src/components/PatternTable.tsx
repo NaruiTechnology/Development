@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { CustomPatternsCard } from "./CustomPatternsCard";
-import { useAppSelector } from "../store";
+import { useAppDispatch, useAppSelector, useAppStore } from "../store";
+import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
+import { exposureBusy } from "../store/exposureSlice";
+import { selectPattern, setPatternEnabled } from "../store/processingSlice";
 import { HelpPopover } from "./HelpPopover";
 import { useTranslation, type TranslationKey } from "../i18n";
 
@@ -29,24 +32,43 @@ export function usePatternTableTab(): PatternTableTab {
 }
 
 export function PatternTableTabs() {
+  const dispatch = useAppDispatch();
+  const store = useAppStore();
   const { tr } = useTr();
   const { t } = useTranslation();
   const tab = usePatternTableTab();
   const limit = useAppSelector(state => state.exposure.millingDriftLimitUm);
+  const profileBusy = useAppSelector(({exposure, processing}) =>
+    (exposureBusy(exposure.phase) || exposure.viewPhase === "queued" || exposure.viewPhase === "scanning") &&
+    Object.values(processing.instances).some(instance => instance.typeKey === PROFILE_PATTERN_KEY && instance.enabled));
+  function changeTab(next: PatternTableTab) {
+    if (next === tab) return;
+    if (next === "default") {
+      if (profileBusy) return;
+      const { activeKey, instances } = store.getState().processing;
+      for (const [key, instance] of Object.entries(instances)) {
+        if (instance.typeKey === PROFILE_PATTERN_KEY && instance.enabled)
+          dispatch(setPatternEnabled({ key, enabled: false }));
+      }
+      if (activeKey && instances[activeKey]?.typeKey === PROFILE_PATTERN_KEY) dispatch(selectPattern(null));
+    }
+    setTab(next);
+  }
   const label = (name: PatternTableTab) => name === "default" ? tr("processing.table.default", "Default") : tr("processing.table.custom", "Advanced");
   return <div className="pattern-table__tabs" role="tablist" aria-label={tr("processing.table.aria", "Pattern table")}>
     {TABS.map((name, i) => <div key={name} className="pattern-table__tab" role="presentation">
       <button type="button" role="tab"
         id={`pattern-table-tab-${name}`} aria-controls="pattern-table-panel"
         aria-selected={tab === name} tabIndex={tab === name ? 0 : -1}
-        onClick={() => setTab(name)}
+        disabled={name === "default" && profileBusy}
+        onClick={() => changeTab(name)}
         onKeyDown={event => {
           const next = event.key === "ArrowRight" ? (i + 1) % TABS.length
             : event.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length
             : event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : -1;
-          if (next < 0) return;
+          if (next < 0 || (TABS[next] === "default" && profileBusy)) return;
           event.preventDefault();
-          setTab(TABS[next]);
+          changeTab(TABS[next]);
           event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
         }}>{label(name)}</button>
       {name === "custom" && <HelpPopover title={t("processing.advanced.helpTitle")} ariaLabel={t("processing.advanced.helpTitle")}>

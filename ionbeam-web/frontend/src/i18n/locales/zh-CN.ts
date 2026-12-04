@@ -1567,6 +1567,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.pattern.stairCut": "阶梯切割",
   "processing.pattern.cleaningLine": "清洁线",
   "processing.pattern.circle": "空心圆",
+  "processing.pattern.profile": "剖面",
   "processing.pattern.ring": "圆环",
   "processing.param.common.beamCurrent": "束流",
   "processing.param.common.depth": "深度",

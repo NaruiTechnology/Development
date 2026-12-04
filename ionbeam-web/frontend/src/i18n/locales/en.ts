@@ -1730,6 +1730,7 @@ export const en = {
   "processing.pattern.stairCut": "Stair cut",
   "processing.pattern.cleaningLine": "Cleaning line",
   "processing.pattern.circle": "Circle",
+  "processing.pattern.profile": "Profile",
   "processing.pattern.ring": "Ring",
   "processing.param.common.beamCurrent": "Beam current",
   "processing.param.common.depth": "Depth",

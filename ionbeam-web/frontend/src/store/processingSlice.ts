@@ -7,6 +7,7 @@ import { apiUrl } from "../lib/backendUrl";
 import { readJsonResponse } from "../lib/readJsonResponse";
 import {
   MODEL_REGISTRY,
+  PROFILE_PATTERN_KEY,
   editPatternGeometry,
   syncPatternGeometry,
   patternParameterError,
@@ -373,6 +374,20 @@ const slice = createSlice({
     b.addCase(fetchProcessingPatterns.fulfilled, (s, a) => {
       if (s.recipeRequestId && s.recipeRequestId !== a.meta.requestId) return;
       const { specs, errors } = resolveCatalogue(a.payload.patterns ?? [], a.payload.errors ?? []);
+      const solidBox = specs.find(spec => spec.key === "solidBox" && spec.model === "SolidBoxModel");
+      if (solidBox) {
+        const profileSpec: PatternSpec = {
+          ...solidBox,
+          key: PROFILE_PATTERN_KEY,
+          caption: "Profile",
+          icon: "patternProfile",
+          parameters: solidBox.parameters.map(parameter =>
+            parameter.name === "depth" ? {...parameter, default: 1} : parameter),
+        };
+        const profileIndex = specs.findIndex(spec => spec.key === PROFILE_PATTERN_KEY);
+        if (profileIndex === -1) specs.push(profileSpec);
+        else specs[profileIndex] = profileSpec;
+      }
       s.status = "ready";
       s.lensLookup = null;
       if (a.payload.lensLookup != null) {
@@ -404,12 +419,16 @@ const slice = createSlice({
           : {typeKey: p.key, index: 1, workflow: "default", workflowEnabled: true, material: "", AvgGray: null,
             enabled: false, parameters: defaultParameters(p.parameters), roi: null}];
       }));
-      s.roiCreationOrder = s.roiCreationOrder.filter(key => Boolean(s.instances[key]?.roi));
-      for (const spec of runtimeSpecs) if (s.instances[spec.key]?.roi && !s.roiCreationOrder.includes(spec.key)) s.roiCreationOrder.push(spec.key);
       for (const spec of runtimeSpecs) {
         const inst = s.instances[spec.key];
+        if (inst.typeKey === PROFILE_PATTERN_KEY && spec.roi === "rect" && inst.roi && !("x_start" in inst.roi)) {
+          inst.roi = null;
+          inst.AvgGray = null;
+        }
         if (inst.roi) syncPatternGeometry(spec, inst.roi, inst.parameters);
       }
+      s.roiCreationOrder = s.roiCreationOrder.filter(key => Boolean(s.instances[key]?.roi));
+      for (const spec of runtimeSpecs) if (s.instances[spec.key]?.roi && !s.roiCreationOrder.includes(spec.key)) s.roiCreationOrder.push(spec.key);
       for (const inst of Object.values(s.instances)) {
         if (inst.typeKey === "stairCut") {
           const collection = s.stairReceipes.SMProcess;
@@ -421,9 +440,13 @@ const slice = createSlice({
           } else { delete inst.stairSteps; delete inst.stairRecipeNode; inst.enabled = false; }
         }
         if (!inst.roi) inst.enabled = false;
-        if (!s.materials.some(m => m.name === inst.material)) inst.material = s.materials[0]?.name ?? "";
+        if (inst.typeKey === PROFILE_PATTERN_KEY) inst.material = "Si";
+        else if (!s.materials.some(m => m.name === inst.material)) inst.material = s.materials[0]?.name ?? "";
       }
-      s.roiHistory = s.roiHistory.filter(entry => Boolean(s.instances[entry.key]));
+      s.roiHistory = s.roiHistory.filter(entry => {
+        const instance = s.instances[entry.key];
+        return instance && (instance.typeKey !== PROFILE_PATTERN_KEY || !solidBox || !entry.roi || "x_start" in entry.roi);
+      });
       if (s.activeKey && !s.instances[s.activeKey]) s.activeKey = null;
     });
     b.addCase(fetchProcessingPatterns.rejected, (s, a) => {

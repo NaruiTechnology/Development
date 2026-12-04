@@ -18,7 +18,7 @@ import { VectorScanPathGlyph } from "./VectorScanPathPreview";
 import { ExposureLatticeGeometry } from "./ExposureLatticeOverlay";
 import { createPortal } from "react-dom";
 
-import { MODEL_REGISTRY, lineRoi, patternDisplayBounds, cleaningLines, stairRects, type CircleRoi, type PatternParameters, type PatternRoi, type PatternSpec, type PolygonRoi, type RectRoi, type RingRoi } from "../lib/processingPatterns";
+import { MODEL_REGISTRY, PROFILE_PATTERN_KEY, lineRoi, patternDisplayBounds, cleaningLines, stairRects, type CircleRoi, type PatternParameters, type PatternRoi, type PatternSpec, type PolygonRoi, type RectRoi, type RingRoi } from "../lib/processingPatterns";
 import { resolveStairSteps, type StairRecipeDefaults, type StairStepOverride } from "../lib/stairRecipe";
 import { ROI_CANVAS_EDGE, imageWorldBounds, viewportBounds, worldToCanvasX, worldToCanvasY } from "../lib/roiGeometry";
 import { useAppDispatch, useAppSelector, useWorkspaceActive } from "../store";
@@ -30,6 +30,7 @@ import { scanAuthHeaders } from "../lib/authIdentity";
 import { readJsonResponse } from "../lib/readJsonResponse";
 import { finishCustomPatternMatch, resetCustomPatternMatch, updateCustomPatternMatchThreshold, useCustomPatternMatchState } from "./CustomPatternsCard";
 import { LoadingSpinner } from "./LoadingSpinner";
+import { usePatternTableTab } from "./PatternTable";
 import { undoPatternRoi, createPatternRoi, commitPatternRoiEdit, clearPatternRoi, selectPattern, setPatternEnabled, setPatternRoi } from "../store/processingSlice";
 
 const DRAG_THRESHOLD = 8;           // canvas px, same as the rectangle ROI tool
@@ -73,6 +74,7 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const referenceSelectionActive = useAppSelector(s => s.exposure.millingReferenceSelectionActive);
   const referenceSelection = useAppSelector(s => s.exposure.millingReferenceSelection);
   const { specs, instances, activeKey, stairReceipes } = useAppSelector((s) => s.processing);
+  const advanced = usePatternTableTab() === "custom";
   const customMatch = useCustomPatternMatchState();
   const appliedCustomMatchId = useRef(0);
   const materials = useAppSelector((s) => s.processing.materials);
@@ -80,7 +82,8 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const draft = useRef<Draft | null>(null);
   const referenceDrag = useRef<ReferenceDrag | null>(null);
   const edit = useRef<{ key: string; start: Pt; original: PatternRoi; corner: Corner | null; inner: boolean } | null>(null);
-  const active = specs.find((s) => s.key === activeKey) ?? null;
+  const visibleSpecs = advanced ? specs : specs.filter(spec => instances[spec.key]?.typeKey !== PROFILE_PATTERN_KEY);
+  const active = visibleSpecs.find((s) => s.key === activeKey) ?? null;
   const rangedMaterials = materials.filter(material => material.grayValueRange);
   const grayMaterialMatches = grayTooltip ? rangedMaterials.filter(material => {
     const range = material.grayValueRange;
@@ -500,7 +503,7 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
         <text x="24" y="31">{t("processing.advanced.referenceTitle")}</text>
         <text x="24" y="47" className="pattern-reference-guide__hint">{t("processing.advanced.referenceOverlayPrompt")}</text>
       </g>}
-      {specs.filter(spec => !milling || spec.key === activeKey).map((spec) => {
+      {visibleSpecs.filter(spec => !milling || spec.key === activeKey).map((spec) => {
         const inst = instances[spec.key];
         return inst?.roi ? (
           <g key={spec.key} data-pattern-key={spec.key} style={{ cursor: disabled ? "default" : "grab" }}>

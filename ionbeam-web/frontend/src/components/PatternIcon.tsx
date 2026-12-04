@@ -5,6 +5,12 @@ const ICONS: Record<string, JSX.Element> = {
   patternStairCut: <path d="M3 20V16H8V12H13V8H18V4H21V20Z" fill="currentColor" />,
   patternCleaningLine: <path d="M4 6H20M4 10H20M4 14H20M4 18H20" />,
   patternCircle: <circle cx="12" cy="12" r="9" />,
+  patternProfile: (
+    <g stroke="lawngreen">
+      <rect x="4" y="4" width="16" height="16" />
+      <path d="M8 12h8M12 8v8" />
+    </g>
+  ),
   patternRing: (
     <>
       <circle cx="12" cy="12" r="9" />
