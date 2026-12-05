@@ -3,7 +3,7 @@ import { estimateRevC3ScanTiming } from "./scanTiming.js";
 import type { StairRecipeDefaults } from "./stairRecipe.js";
 import { buildLatticeRequest, linearDacMap, type DacMap } from "./latticeRequest.js";
 import { lookupSpotSize, type LensLookup } from "./lensLookup.js";
-import { doseFromDepth, planExposure, type ExposurePlan } from "./exposurePlan.js";
+import { depthFromDose, doseFromDepth, dosePerPass, planExposure, pointSpacingUM, type ExposurePlan } from "./exposurePlan.js";
 import { stairRects, patternBounds, type RectRoi, type PatternParameters, type PatternRoi, type PatternSpec } from "./processingPatterns.js";
 import type { ROIState } from "../store/scanSlice";
 import type { LatticeRequest } from "../types/api";
@@ -16,6 +16,22 @@ export interface PreparedPatternExposure {
   beamVoltageKV: number;
   beamCurrentPA: number;
   spotSizeNM: number;
+}
+
+/** Nominal depth per pass for replay calibration when the original footprint is unavailable. */
+export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: LensLookup, removalRate: number): number | null {
+  const beamCurrent = Number(parameters.beamCurrent);
+  const dwell = Number(parameters.dwell);
+  const overlap = Number(parameters.overlap);
+  if (![beamCurrent, dwell, removalRate].every(value => Number.isFinite(value) && value > 0) ||
+      !Number.isFinite(overlap) || overlap >= 100) return null;
+  const voltage = lookup.rows[0]?.beamVoltageKV;
+  if (!voltage) return null;
+  const spot = lookupSpotSize(lookup, voltage, beamCurrent);
+  if (spot.status !== "exact" || spot.spotSizeUM === null) return null;
+  const dose = dosePerPass(beamCurrent, dwell, pointSpacingUM(spot.spotSizeUM, overlap));
+  const depth = 1000 * depthFromDose(dose, removalRate);
+  return Number.isFinite(depth) && depth > 0 ? depth : null;
 }
 
 /** Build a shape-only exposure plan. Scan zoom, ROI-scan state, image resolution, image dwell,

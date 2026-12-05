@@ -7,19 +7,23 @@ import { claimWorkspaceRun } from "./useScanWorkspace";
 import { useTranslation } from "../i18n";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
+import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
+import { depthFromDose } from "../lib/exposurePlan";
+import { worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
 import { prepareExposureSequence, exposureRounds, exposureSegments, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
   exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  type MillingProgress } from "../store/exposureSlice";
-import type { LatticeRequest, RasterRequest, VectorRequest } from "../types/api";
-import { decodeScanSamples } from "../lib/scanSamples";
+  profileSampleRecorded, type MillingProgress } from "../store/exposureSlice";
+import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
+import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
 import { prepareScanAssets } from "../lib/scanAssets";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { exposureViewScanRegions, squareExposureViewRegions } from "../lib/processingScanRegions";
+import { previewConfigDefaults } from "../store/statusSlice";
 import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
@@ -184,9 +188,10 @@ export function useExposureRun() {
   }
 
   async function checkAccount() {
-    auth.current = new AbortController();
+    const controller = new AbortController();
+    auth.current = controller;
     const account = await exposureJson(apiUrl("/api/admin/iobeam/auth/current-account"),
-      {cache: "no-store", headers: scanAuthHeaders(), signal: auth.current.signal});
+      {cache: "no-store", headers: scanAuthHeaders(), signal: controller.signal});
     if (!account?.ok) throw new Error(account?.error ?? "Account check failed.");
     if (account.session_expired) throw new Error(t("auth.sessionExpired"));
     if (!account.registered || !account.user?.is_active)
@@ -194,6 +199,7 @@ export function useExposureRun() {
     const role = Number(account.user.role);
     if (!Number.isFinite(role) || role < 1)
       throw new Error("Your account does not have permission to expose pattern lattices.");
+    return controller.signal;
   }
 
   async function view() {
@@ -340,18 +346,35 @@ export function useExposureRun() {
   async function start({ registerMilling = false } = {}) {
     if (running.current) return;
     const snapshot = store.getState();
+    const milling = snapshot.exposure.mode === "milling";
+    const advancedMilling = milling && registerMilling;
+    const replayingProfile = advancedMilling && snapshot.status.defaults?.is_production === false;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
     if (!release) return;
     running.current = true; cancelled.current = false; pendingStop.current = null; stopError.current = null;
     viewPending.current = false; resumeAfterView.current = false;
     dispatch(exposurePreparing());
-    if (registerMilling && snapshot.exposure.mode === "milling") dispatch(millingProgressStarted());
+    if (advancedMilling && !replayingProfile) dispatch(millingProgressStarted());
     dispatch(clearExposureViewFrames());
     let failure: string | null = null;
     try {
-      const milling = snapshot.exposure.mode === "milling";
-      const advancedMilling = milling && registerMilling;
+      let capabilities: ServerDefaults | undefined;
+      if (advancedMilling) {
+        const signal = await checkAccount();
+        capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
+          headers: scanAuthHeaders(), signal}) as ServerDefaults;
+        if (cancelled.current) return;
+        if ((capabilities.is_production === false) !== replayingProfile) {
+          dispatch(previewConfigDefaults({is_production: capabilities.is_production}));
+          throw new Error(t("processing.customPatterns.profileModeChanged"));
+        }
+        if (replayingProfile) {
+          dispatch(exposurePrepared([]));
+          await replayProfileImages(signal, sample => dispatch(profileSampleRecorded(sample)));
+          return;
+        }
+      }
       const referenceSelection = snapshot.exposure.millingReferenceSelection;
       const activePattern = snapshot.processing.activeKey;
       const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
@@ -363,28 +386,62 @@ export function useExposureRun() {
       const registrationBounds = advancedMilling && selectedRoi
         ? millingRegistrationBounds(selectedRoi, field, limitUm) : null;
       if (advancedMilling && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
-      await checkAccount();
+      let captureProfile: ((pass: number, estimatedDepthNM: number | null) => Promise<void>) | undefined;
+      if (registrationBounds && selected) {
+        const margin = (registrationBounds.x_end - registrationBounds.x_start) / 4;
+        const bounds = {...registrationBounds,
+          x_start: Math.max(Math.min(field.x_origin, field.x_end), registrationBounds.x_start - margin),
+          x_end: Math.min(Math.max(field.x_origin, field.x_end), registrationBounds.x_end + margin)};
+        const roi = worldSelectionToDacROI(bounds, field);
+        const pattern = worldSelectionToDacROI(registrationBounds, field);
+        const span = Math.max(1, roi.x_end - roi.x_start);
+        const strip = {left: (pattern.x_start - roi.x_start) / span, right: (pattern.x_end - roi.x_start) / span};
+        const settings = snapshot.scan.raster;
+        const {resolution} = settings;
+        const raster: RasterRequest = {
+          resolution, dwell: settings.dwell, latency_bytes: settings.latency_bytes,
+          frame_blank: settings.frame_blank, cookie: settings.cookie, adc_valid: settings.adc_valid,
+          do_validate: false, output_mode: "SixteenBit", continuous: false, preview: true, exposure_view: true, roi,
+        };
+        const comparison = new ProfileComparison(scaleScanSample);
+        captureProfile = async (pass, estimatedDepthNM) => {
+          const frame = {pixels: new Uint16Array(resolution ** 2), cursor: 0};
+          dispatch(exposureViewChanged({phase: "scanning"}));
+          dispatch(exposureViewExpectedSamples(frame.pixels.length));
+          await runRequest(raster, [frame]);
+          if (cancelled.current) return;
+          dispatch(exposureViewSamplesReceived(frame.pixels.length));
+          dispatch(appendExposureViewFrame({key: selected, bounds, resolution, pixels: frame.pixels}));
+          dispatch(profileSampleRecorded({pass, estimatedDepthNM, ...comparison.measure(frame.pixels, resolution, resolution, strip)}));
+          dispatch(exposureViewChanged({phase: "completed"}));
+        };
+      }
+      if (!advancedMilling) await checkAccount();
       if (cancelled.current) return;
       await hydrateHistory();
       if (!snapshot.status.defaults) throw new Error("Service defaults are unavailable.");
       const registrationResolution = millingRegistrationSelection(
         millingRegistrationOptions(snapshot.status.defaults), snapshot.exposure.millingRegistrationResolution);
-      let cellRanges = snapshot.status.defaults.exposure_cell_ranges;
-      if (cellRanges === undefined || advancedMilling) {
-        const capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
-          headers: scanAuthHeaders(), signal: auth.current?.signal});
-        cellRanges = capabilities.exposure_cell_ranges === true;
-        if (cancelled.current) return;
-        if (advancedMilling) {
-          const options = millingRegistrationOptions(capabilities);
-          if (!options.length) throw new Error(t("processing.advanced.serviceError"));
-          if (registrationResolution === undefined || !options.includes(registrationResolution))
-            throw new Error(t("processing.advanced.resolutionUnavailable"));
-        }
+      const cellRanges = capabilities ? capabilities.exposure_cell_ranges === true :
+        snapshot.status.defaults.exposure_cell_ranges ?? (await exposureJson(apiUrl("/api/defaults"), {
+          cache: "no-store", headers: scanAuthHeaders(), signal: auth.current?.signal,
+        })).exposure_cell_ranges === true;
+      if (cancelled.current) return;
+      if (capabilities) {
+        const options = millingRegistrationOptions(capabilities);
+        if (!options.length) throw new Error(t("processing.advanced.serviceError"));
+        if (registrationResolution === undefined || !options.includes(registrationResolution))
+          throw new Error(t("processing.advanced.resolutionUnavailable"));
       }
       const patterns = {...snapshot.processing, instances: Object.fromEntries(Object.entries(snapshot.processing.instances).map(([key,instance]) => [key,{...instance,enabled:key===selected && instance.enabled && instance.roi!==null}]))};
       const plannedEntries = prepareExposureSequence(patterns, snapshot.scan.roi, snapshot.status.defaults.is_production === false,
         Number(snapshot.status.defaults.adc?.adcHalfPeriod ?? 3));
+      // A single repeatedly exposed footprint has one nominal cumulative
+      // depth. Sequenced footprints can remove different amounts by position.
+      const profileExposure = captureProfile && plannedEntries.length === 1 ? plannedEntries[0].node.exposure : undefined;
+      const profileRate = Number(profileExposure?.removalRate ?? profileExposure?.parameters.removalRate);
+      const profileDepthPerPassNM = profileExposure && Number.isFinite(profileRate) && profileRate > 0
+        ? 1000 * depthFromDose(profileExposure.plan.dosePerPass, profileRate) : null;
       const millingConfig = new Map<string, {geometry: ReturnType<typeof millingPreviewGeometry>; referenceKey:string; aggregate:boolean; lattices:LatticeRequest[]; resolution:number}>();
       if (milling) {
         const field={x:snapshot.scan.roi.x_origin,xEnd:snapshot.scan.roi.x_end,y:snapshot.scan.roi.y_origin,yEnd:snapshot.scan.roi.y_end,
@@ -500,6 +557,8 @@ export function useExposureRun() {
       }
       if (cancelled.current) return;
       if (reference) dispatch(millingProgressUpdated({referenceReady: true}));
+      await captureProfile?.(0, 0);
+      if (cancelled.current) return;
       dispatch(exposurePrepared(plannedEntries.map(e => e.node)));
       // Yield so the pattern cards can render their calculated spot counts before the first lattice starts.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
@@ -508,6 +567,7 @@ export function useExposureRun() {
       const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
       let upcoming = rounds.next();
       let pass = 0;
+      let completedProfilePasses = 0;
       const timingTotals = {captureMs: 0, matchMs: 0, exposureMs: 0, otherMs: 0, cycleMs: 0};
       let timedPasses = 0;
       while (!upcoming.done) {
@@ -648,6 +708,10 @@ export function useExposureRun() {
           viewPending.current = true;
           pauseForReview = store.getState().exposure.pauseAfterView && !upcoming.done;
           dispatch(exposureViewChanged({phase: "queued"}));
+        }
+        if (exposedRound && captureProfile) {
+          completedProfilePasses++;
+          await captureProfile(pass, profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
         const pauseNode = finished.find(n => n.exposure?.after === "viewPause");

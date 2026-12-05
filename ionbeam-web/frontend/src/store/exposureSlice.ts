@@ -2,6 +2,7 @@ import { createSelector, createSlice, type PayloadAction } from "@reduxjs/toolki
 import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
+import { profileTransition, type ProfileSample, type ProfileTransitionKind } from "../lib/profileGray";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
   setStairStepField, setStairSteps, type ProcessingState } from "./processingSlice";
 
@@ -31,6 +32,15 @@ export interface MillingProgress {
   recentCorrections: MillingMatchReport[];
   appliedCorrectionCount: number;
 }
+interface ProfileCandidate {
+  pass: number;
+  grayLevel: number | null;
+  contrastJump: number | null;
+  referenceThreshold: number | null;
+  estimatedDepthNM: number | null;
+  transition: ProfileTransitionKind;
+}
+
 export interface ExposureState {
   mode: "auto" | "milling";
   parallel: boolean;
@@ -49,6 +59,8 @@ export interface ExposureState {
   activeStepIds: string[];
   error: string | null;
   millingProgress: MillingProgress | null;
+  profileSamples: ProfileSample[];
+  profileCandidates: ProfileCandidate[];
   /** Id of the step after which the run is waiting for Resume. */
   pausedAfterId: string | null;
   viewPhase: ExposureViewPhase;
@@ -62,7 +74,7 @@ const initialState: ExposureState = {
   mode: "milling", millingChangeThresholdPercent: 50, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
-  viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
+  viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0, profileSamples: [], profileCandidates: [],
 };
 
 type ExposurePreviewState = {exposure: ExposureState; processing: Pick<ProcessingState, "instances">};
@@ -108,7 +120,27 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   exposurePreparing(s) {
     s.phase = "preparing"; s.error = null; s.activeStepIds = []; s.pausedAfterId = null;
     s.millingProgress = null;
+    s.profileSamples = [];
+    s.profileCandidates = [];
     s.viewPhase = "idle"; s.viewError = null;
+  },
+  profileSampleRecorded(s, a: PayloadAction<ProfileSample>) {
+    s.profileSamples.push(a.payload);
+    if ("pass" in a.payload) {
+      const samples = s.profileSamples;
+      // The latest pass can qualify immediately. The preceding pass can now
+      // qualify as a sustained or regional candidate with this follow-up frame.
+      for (let index = Math.max(0, samples.length - 2); index < samples.length; index++) {
+        const sample = samples[index];
+        const last = s.profileCandidates[s.profileCandidates.length - 1];
+        if (!("pass" in sample) || (last && sample.pass <= last.pass)) continue;
+        const transition = profileTransition(samples, index);
+        if (!transition) continue;
+        const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = sample;
+        s.profileCandidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, transition});
+      }
+    }
+    if (s.profileSamples.length > 120) s.profileSamples.shift();
   },
   millingProgressStarted(s) {
     s.millingProgress = {stage: "preparing", pass: 0, totalPasses: 0, frames: 0, captured: 0,
@@ -235,5 +267,5 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
 export const { setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
-  exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied } = slice.actions;
+  exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied, profileSampleRecorded } = slice.actions;
 export default slice.reducer;

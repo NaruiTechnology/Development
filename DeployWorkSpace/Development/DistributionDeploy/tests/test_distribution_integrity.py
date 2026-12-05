@@ -66,8 +66,10 @@ def make_workspace(base):
         "components/ExposureLatticeOverlay.tsx",
         "components/ImageCanvas.tsx",
         "components/PatternIcon.tsx",
+        "components/PatternOverlay.tsx",
         "components/PatternTable.tsx",
         "components/ProcessingPatternsPanel.tsx",
+        "components/ProfileComparisonChart.tsx",
         "components/StepRecipe.tsx",
         "hooks/useExposureRun.ts",
         "i18n/locales/en.ts",
@@ -78,6 +80,8 @@ def make_workspace(base):
         "lib/exposureStream.ts",
         "lib/millingRegistration.ts",
         "lib/patternExposure.ts",
+        "lib/profileGray.ts",
+        "lib/materialGrayLookup.ts",
         "lib/stairRecipe.ts",
         "store/exposureSlice.ts",
         "store/processingSlice.ts",
@@ -87,7 +91,7 @@ def make_workspace(base):
     ):
         source = frontend / rel
         real[str(source)] = DEVELOPMENT / source
-    for rel in ("exposureSession.ts", "accountIdentity.ts"):
+    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
     for rel in (

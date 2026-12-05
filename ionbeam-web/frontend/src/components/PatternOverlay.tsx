@@ -28,6 +28,7 @@ import { useTranslation } from "../i18n";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { readJsonResponse } from "../lib/readJsonResponse";
+import { nearestGrayMaterials } from "../lib/materialGrayLookup";
 import { finishCustomPatternMatch, resetCustomPatternMatch, updateCustomPatternMatchThreshold, useCustomPatternMatchState } from "./CustomPatternsCard";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { usePatternTableTab } from "./PatternTable";
@@ -84,26 +85,9 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const edit = useRef<{ key: string; start: Pt; original: PatternRoi; corner: Corner | null; inner: boolean } | null>(null);
   const visibleSpecs = advanced ? specs : specs.filter(spec => instances[spec.key]?.typeKey !== PROFILE_PATTERN_KEY);
   const active = visibleSpecs.find((s) => s.key === activeKey) ?? null;
-  const rangedMaterials = materials.filter(material => material.grayValueRange);
-  const grayMaterialMatches = grayTooltip ? rangedMaterials.filter(material => {
-    const range = material.grayValueRange;
-    return range !== undefined && range !== null && grayTooltip.value >= range[0] && grayTooltip.value <= range[1];
-  }) : [];
-  const materialRangeDistance = (material: typeof materials[number]) => {
-    const range = material.grayValueRange;
-    if (!grayTooltip || !range) return Number.POSITIVE_INFINITY;
-    return grayTooltip.value < range[0] ? range[0] - grayTooltip.value
-      : grayTooltip.value > range[1] ? grayTooltip.value - range[1] : 0;
-  };
-  const nearestDistance = grayTooltip && !grayMaterialMatches.length && rangedMaterials.length
-    ? Math.min(...rangedMaterials.map(materialRangeDistance)) : Number.POSITIVE_INFINITY;
-  const nearestMaterials = grayTooltip && !grayMaterialMatches.length && rangedMaterials.length
-    ? rangedMaterials.filter(material => materialRangeDistance(material) === nearestDistance) : [];
-  const grayMaterialText = grayTooltip && grayMaterialMatches.length
-    ? t("roi.materialLookup.tooltip", { materials: grayMaterialMatches.map(material => material.caption ?? material.name).join(", ") })
-    : grayTooltip && nearestMaterials.length
-      ? t("roi.materialLookup.nearest", { materials: nearestMaterials.map(material => material.caption ?? material.name).join(", ") })
-      : null;
+  const grayMaterial = nearestGrayMaterials(grayTooltip?.value ?? null, materials);
+  const grayMaterialText = grayMaterial ? t(grayMaterial.distance === 0 ? "roi.materialLookup.tooltip" : "roi.materialLookup.nearest",
+    {materials: grayMaterial.materials.map(material => material.caption ?? material.name).join(", ")}) : null;
 
   useEffect(() => {
     if (customMatch.status !== "matching" || !customMatch.pattern) return;

@@ -116,7 +116,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
         <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
           registrationUnavailable={advancedMilling && registrationResolution === undefined}
           driftLimitInvalid={driftLimitInvalid}
-          disabled={patternsLoading || exposureDisabled || countValidationFailed} />
+          disabled={exposureDisabled || (!(advancedMilling && simulation) && (patternsLoading || countValidationFailed))} />
         {patternsLoading && <LoadingSpinner label={t("processing.loading")} />}
         <PatternTableTabs />
         {tableTab === "custom" && <PatternTableCustom imageAvailable={imageAvailable}

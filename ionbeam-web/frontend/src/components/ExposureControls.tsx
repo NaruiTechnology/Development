@@ -119,7 +119,8 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
     if (mode === "milling") dispatch(applyMillingPassDefaults());
   };
   const tabId = useId();
-  const defaultsReady = useAppSelector(s => Boolean(s.status.defaults));
+  const defaults = useAppSelector(s => s.status.defaults);
+  const defaultsReady = Boolean(defaults);
   const patterns = useAppSelector(s => s.processing);
   const advanced = usePatternTableTab() === "custom";
   const { scanBusy, otherBusy } = useExposureScanLocks();
@@ -131,8 +132,11 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
       instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
   });
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
-  const imageRequired = advancedMilling && tab === "milling" && !imageAvailable;
-  const startDisabled = disabled || !defaultsReady || registrationUnavailable || driftLimitInvalid || busy || scanBusy || otherBusy || patterns.status !== "ready" || !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
+  const replayingProfile = advancedMilling && tab === "milling" && defaults?.is_production === false;
+  const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
+  const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
+    !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
+  const startDisabled = disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
   return <div className="patterns-exposure" role="group" aria-label={t("processing.exposure.card")}>
       <div className="patterns-exposure__tabs" role="tablist" aria-label={t("processing.exposure.card")}>
         {(["milling", "auto"] as const).map(name => <button type="button" role="tab" key={name}
@@ -171,7 +175,8 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
             ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
                 onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
             : <button type="button" className="btn btn--primary" disabled={startDisabled}
-                title={imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
+                title={replayingProfile ? t("processing.customPatterns.profileReplay") :
+                  imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
                   ? t("processing.advanced.serviceError") : driftLimitInvalid
                     ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
                 onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
@@ -241,6 +246,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
         </div>}
         {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
         {serialRequired && <p className="scan-inline-error">{t("processing.exposure.serialRequired")}</p>}
+        {replayingProfile && state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
       </div>
   </div>;
 }
