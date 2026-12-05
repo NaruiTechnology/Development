@@ -181,8 +181,18 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.match(comparison().findByType("title").props.children, /11\.png · Layer boundary candidate · Confirmed/);
     assert.equal(comparison().findByProps({className: "profile-gray__help"}).findAllByType("li").length, 3);
     assert.ok(comparison().findAllByType("th").some(node => node.props.children === "Depth (nm)"));
-    const depthCells = () => comparison().findByType("tbody").findAllByType("tr")
-      .map(row => row.findAllByType("td").at(-1).props.children);
+    const tableRows = () => comparison().findByType("tbody").findAllByType("tr");
+    const sampleRows = () => tableRows().filter(row => row.props.className !== "profile-gray__transition-row");
+    const transitionRows = () => tableRows().filter(row => row.props.className === "profile-gray__transition-row");
+    const depthCells = () => sampleRows().map(row => row.findAllByType("td").at(-1).props.children);
+    assert.ok(comparison().findAllByType("th").some(node => node.props.children === "ID"));
+    assert.deepEqual(comparison().findByProps({className: "profile-gray__marker-values"}).props.children,
+      ["125", " → ", "100"]);
+    assert.deepEqual(sampleRows().map(row => row.findByType("th").props.children), ["1", "2", "3", "4"]);
+    assert.deepEqual(tableRows().slice(3, 5), transitionRows(), "both transition details follow their frame");
+    assert.deepEqual(transitionRows().map(row => row.findByType("th").props.children), ["Before", "After"]);
+    const transitionJumps = () => transitionRows().map(row => row.findAllByType("td")[1].props.children);
+    assert.deepEqual(transitionJumps(), ["0", "-30"]);
     const depthInputs = () => comparison().findByProps({className: "profile-gray__replay-depth"}).findAllByType("input");
     assert.equal(depthInputs()[0].props.value, "3");
     assert.ok(depthInputs().every(input => input.props.className.includes("number-stepper__input")));
@@ -200,6 +210,7 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.deepEqual(depthInputs().map(input => input.props.value), ["3", "0.132"]);
     assert.deepEqual(depthCells().slice(0, 2), ["3", "87.5"], "recorded depth takes precedence over the recipe");
     assert.equal(depthCells()[2], "3.264");
+    assert.deepEqual(transitionRows().map(row => row.findAllByType("td").at(-1).props.children), ["87.5", "3.264"]);
     assert.ok(Number(depthCells()[3]) > Number(depthCells()[2]));
     await act(async () => {
       const [first, step] = depthInputs();
@@ -213,9 +224,9 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       for (const [index, image] of ["13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png"].entries())
         store.dispatch(profileSampleRecorded({...previous, image, replayIndex: 4 + index, contrastJump: 0}));
     });
-    const rows = comparison().findByType("tbody").findAllByType("tr");
+    const rows = sampleRows();
     assert.equal(rows.length, 11);
-    assert.equal(rows[4].findByType("th").props.children, "13.png", "the fifth replay frame stays in the table");
+    assert.equal(rows[4].findByType("th").props.children, "5", "the fifth replay frame stays in the table");
 
     requests.length = 0;
     production = true;
@@ -257,12 +268,12 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     const recordLivePass = (pass, contrastJump, referenceRelativeGray) => {
       store.dispatch(profileSampleRecorded({
         ...samples().at(-1), pass, estimatedDepthNM: pass * depthPerPassNM,
-        contrastJump, referenceRelativeGray, referenceThreshold: 9,
+        grayLevel: 120 + referenceRelativeGray, contrastJump, referenceRelativeGray, referenceThreshold: 9,
       }));
     };
-    const candidatePasses = () => comparison().findByType("tbody").findAllByType("th").map(row => row.props.children);
+    const candidatePasses = () => sampleRows().flatMap(row => row.findAllByType("th").map(cell => cell.props.children));
     await act(async () => recordLivePass(3, 12, 12));
-    assert.deepEqual(candidatePasses(), ["Pass 3"], "a strong jump appears immediately");
+    assert.deepEqual(candidatePasses(), ["3"], "a strong jump appears immediately");
     assert.deepEqual(store.getState().exposure.profileCandidates[0].transition,
       {kind: "jump", score: 12 / 9, confirmed: false});
     await act(async () => {
@@ -270,15 +281,18 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       recordLivePass(5, 7, 19);
     });
     assert.equal(store.getState().exposure.profileCandidates[0].transition.confirmed, true);
-    assert.deepEqual(candidatePasses(), ["Pass 3"], "a smaller jump waits for confirmation");
+    assert.deepEqual(candidatePasses(), ["3"], "a smaller jump waits for confirmation");
     await act(async () => {
       recordLivePass(6, 0, 19);
       for (let pass = 7; pass <= 130; pass++) recordLivePass(pass, 0, 19);
     });
     assert.equal(samples().length, 120);
     assert.ok(samples()[0].pass > 5, "early passes have left the plot window");
-    assert.deepEqual(candidatePasses(), ["Pass 3", "Pass 5"]);
+    assert.deepEqual(candidatePasses(), ["3", "5"]);
     assert.ok(depthCells().every(value => value !== "—"));
+    assert.deepEqual(transitionRows().map(row => row.findAllByType("td")[0].props.children),
+      ["120", "132", "132", "139"]);
+    assert.deepEqual(transitionJumps(), ["0", "12", "0", "7"]);
     const [firstCandidate] = store.getState().exposure.profileCandidates;
     assert.equal(firstCandidate.previousDepthNM, 2 * depthPerPassNM);
 

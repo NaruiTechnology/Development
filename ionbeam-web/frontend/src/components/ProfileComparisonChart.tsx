@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { profileRegionalTransition, profileStepResponse, profileTransitionEvidence,
@@ -13,7 +13,7 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const {t, fmt} = useTranslation();
   const samples = useAppSelector(s => s.exposure.profileSamples);
   const candidates = useAppSelector(s => s.exposure.profileCandidates);
-  const candidatesByPass = useMemo(() => new Map(candidates.map(candidate => [candidate.pass, candidate.transition])), [candidates]);
+  const candidatesByPass = useMemo(() => new Map(candidates.map(candidate => [candidate.pass, candidate])), [candidates]);
   const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
   const [enteredFirstDepth, setFirstDepth] = useState<string | null>(null);
   const [enteredDepthStep, setDepthStep] = useState<string | null>(null);
@@ -39,15 +39,29 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   };
   const label = (sample: {image: string} | {pass: number}) => "image" in sample ? sample.image :
     t("processing.customPatterns.profilePass", {pass: sample.pass});
-  const transitions = samples.map((sample, index) => "image" in sample
-    ? profileTransitionEvidence(samples, index) : candidatesByPass.get(sample.pass) ?? null);
-  const rows = replay
-    ? samples.map((sample, index) => ({...sample, transition: transitions[index],
-      previousDepthNM: depthNM(samples[index - 1]), depth: depthNM(sample)}))
-    : candidates.map(candidate => ({...candidate, depth: candidate.estimatedDepthNM}));
+  const sampleId = (sample: {replayIndex: number} | {pass: number}) =>
+    fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
+  const plottedRows = samples.map((sample, index) => {
+    const candidate = "pass" in sample ? candidatesByPass.get(sample.pass) : undefined;
+    const previous = samples[index - 1];
+    return {
+      ...sample,
+      transition: "image" in sample ? profileTransitionEvidence(samples, index) : candidate?.transition ?? null,
+      previousGrayLevel: candidate?.previousGrayLevel ?? previous?.grayLevel ?? null,
+      previousContrastJump: candidate?.previousContrastJump ?? previous?.contrastJump ?? null,
+      previousDepthNM: candidate?.previousDepthNM ?? depthNM(previous),
+      depth: depthNM(sample),
+    };
+  });
+  const rows = replay ? plottedRows : candidates.map(candidate => ({...candidate, depth: candidate.estimatedDepthNM}));
+  const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
+  const markerGap = Math.min(Infinity, ...markerIndices.slice(1).map((index, i) => index - markerIndices[i]));
+  // Give adjacent labels enough space at production pass counts.
+  const plotWidth = Math.max(320, 68 + 54 * (samples.length - 1) / markerGap);
+  const plotEnd = plotWidth - 26;
   const range = Math.max(1, ...samples.map(sample =>
     Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
-  const x = (index: number) => samples.length === 1 ? 177 : 42 + 270 * index / (samples.length - 1);
+  const x = (index: number) => samples.length === 1 ? 177 : 42 + (plotEnd - 42) * index / (samples.length - 1);
   const y = (counts: number) => 58 - 46 * counts / range;
   const tickCount = Math.min(samples.length, 11);
   const frameTicks = Array.from({length: tickCount}, (_, index) =>
@@ -61,15 +75,17 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
       return value === null ? "" : `${command}${x(index)} ${y(value)}`;
     }).join(" ");
   };
-  const number = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 1});
+  const number = (value: number | null) => value === null ? "—" :
+    fmt(Math.abs(value) < 0.05 ? 0 : value, {maximumFractionDigits: 1});
   const formatDepth = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 3});
   const depthInterval = (first: number, second: number) => ({
     start: formatDepth(Math.min(first, second)), end: formatDepth(Math.max(first, second)),
   });
-  const lastTransition = transitions.reduce((latest, transition, index) => transition ? index : latest, -1);
-  const beforeDepth = depthNM(samples[lastTransition - 1]);
-  const afterDepth = depthNM(samples[lastTransition]);
-  const regional = transitions[lastTransition]?.kind === "regional" ? profileRegionalTransition(samples, lastTransition) : null;
+  const lastTransition = markerIndices.at(-1) ?? -1;
+  const latest = plottedRows[lastTransition];
+  const beforeDepth = latest?.previousDepthNM ?? null;
+  const afterDepth = latest?.depth ?? null;
+  const regional = latest?.transition?.kind === "regional" ? profileRegionalTransition(samples, lastTransition) : null;
   const step = regional ? null : profileStepResponse(samples, lastTransition);
   const markerLabel = (transition: ProfileTransitionKind) => {
     switch (transition) {
@@ -87,13 +103,15 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
     <figcaption>
       {label(samples[samples.length - 1])}
     </figcaption>
-    <svg viewBox="0 0 320 138" role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
-      <path className="profile-gray__grid" d="M42 12H312M42 58H312M42 104H312M42 12V104" />
+    <div className="profile-gray__plot">
+    <svg viewBox={`0 0 ${plotWidth} 138`} style={{minWidth: plotWidth > 320 ? plotWidth : undefined}}
+      role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
+      <path className="profile-gray__grid" d={`M42 12H${plotEnd}M42 58H${plotEnd}M42 104H${plotEnd}M42 12V104`} />
       <g className="profile-gray__ticks">
         <text x="38" y="15" textAnchor="end">{number(range)}</text>
         <text x="38" y="61" textAnchor="end">0</text>
         <text x="38" y="107" textAnchor="end">{number(-range)}</text>
-        <text x="177" y="133" textAnchor="middle">{t(replay
+        <text x={(42 + plotEnd) / 2} y="133" textAnchor="middle">{t(replay
           ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
       </g>
       <g className="profile-gray__ticks profile-gray__frame-ticks">
@@ -103,7 +121,7 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
           return <g key={index}>
             <line x1={position} x2={position} y1={104} y2={108} />
             <text x={position} y={119} textAnchor={index === samples.length - 1 && tickCount > 1 ? "end" : "middle"}>
-              {fmt("image" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false})}
+              {sampleId(sample)}
             </text>
           </g>;
         })}
@@ -112,13 +130,20 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
       <path className="profile-gray__limit" d={trace(sample =>
         sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
       <path className="profile-gray__line" d={trace(sample => sample.contrastJump)} />
-      {transitions.map((transition, index) => transition &&
-        <g key={label(samples[index])} className={markerClass(transition.kind)} data-confirmed={transition.confirmed}>
-          <title>{`${label(samples[index])} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
+      {plottedRows.map((row, index) => {
+        const {transition, contrastJump} = row;
+        if (!transition || contrastJump === null) return null;
+        const pointY = y(contrastJump);
+        return <g key={label(row)} className={markerClass(transition.kind)} data-confirmed={transition.confirmed}>
+          <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
           <path d={`M${x(index)} 12V104`} />
-          <circle cx={x(index)} cy={y(samples[index].contrastJump!)} r={3} />
-        </g>)}
+          <circle cx={x(index)} cy={pointY} r={3} />
+          <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
+            textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>
+        </g>;
+      })}
     </svg>
+    </div>
     <div className="profile-gray__legend">
       <span>━ {t("processing.customPatterns.profileContrastJump")}</span>
       <span>┄ {t("processing.customPatterns.profileAdaptiveLimit")}</span>
@@ -131,7 +156,7 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
       <strong>{label(samples[lastTransition])}</strong>
       {beforeDepth !== null && afterDepth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
         depthInterval(beforeDepth, afterDepth))}</span>}
-      {transitions[lastTransition]?.kind === "persistent" && <span>{markerLabel("persistent")}</span>}
+      {latest.transition?.kind === "persistent" && <span>{markerLabel("persistent")}</span>}
       {regional && <span>{t("processing.customPatterns.profileRegionalStep",
         {value: number(regional.step), tiles: regional.tiles})}</span>}
       {step !== null && <span>{t("processing.customPatterns.profileFourFrameStep", {value: number(step)})}</span>}
@@ -142,7 +167,7 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
     <div className="profile-gray__table-wrap">
       <table className="profile-gray__table">
         <thead><tr>
-          <th scope="col">{t(replay ? "processing.customPatterns.profileFrame" : "processing.customPatterns.profilePassOrder")}</th>
+          <th scope="col">{t("processing.customPatterns.profileId")}</th>
           <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
           <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
           <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
@@ -151,8 +176,8 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
           {rows.map(row => {
             const interval = row.transition && row.previousDepthNM != null && row.depth != null
               ? depthInterval(row.previousDepthNM, row.depth) : null;
-            return <tr key={label(row)}>
-              <th scope="row">{label(row)}</th>
+            return <Fragment key={label(row)}><tr>
+              <th scope="row">{sampleId(row)}</th>
               <td>{number(row.grayLevel)}</td>
               <td className={row.transition ? markerClass(row.transition.kind) : undefined}
                 title={row.referenceThreshold === null ? undefined :
@@ -164,7 +189,22 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
               <td title={interval ? t("processing.customPatterns.profileDepthInterval", interval) : undefined}>
                 {interval && !replay ? t("processing.customPatterns.profileDepthRange", interval) : formatDepth(row.depth)}
               </td>
-            </tr>;
+            </tr>
+            {row.transition && <>
+              <tr className="profile-gray__transition-row">
+                <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
+                <td>{number(row.previousGrayLevel)}</td>
+                <td>{number(row.previousContrastJump)}</td>
+                <td>{formatDepth(row.previousDepthNM)}</td>
+              </tr>
+              <tr className="profile-gray__transition-row">
+                <th scope="row">{t("processing.customPatterns.profileAfter")}</th>
+                <td>{number(row.grayLevel)}</td>
+                <td>{number(row.contrastJump)}</td>
+                <td>{formatDepth(row.depth)}</td>
+              </tr>
+            </>}
+            </Fragment>;
           })}
           {!rows.length && <tr><td colSpan={4}>{t("processing.customPatterns.profileNoCandidates")}</td></tr>}
         </tbody>

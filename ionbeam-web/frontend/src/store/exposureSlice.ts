@@ -35,7 +35,9 @@ export interface MillingProgress {
 interface ProfileCandidate {
   pass: number;
   grayLevel: number | null;
+  previousGrayLevel: number | null;
   contrastJump: number | null;
+  previousContrastJump: number | null;
   referenceThreshold: number | null;
   estimatedDepthNM: number | null;
   previousDepthNM: number | null;
@@ -144,9 +146,12 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
           continue;
         }
         const previous = samples[index - 1];
+        const previousGrayLevel = previous?.grayLevel ?? null;
+        const previousContrastJump = previous?.contrastJump ?? null;
         const previousDepthNM = previous && "pass" in previous ? previous.estimatedDepthNM : null;
         const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = sample;
-        s.profileCandidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, previousDepthNM, transition});
+        s.profileCandidates.push({pass, grayLevel, previousGrayLevel, contrastJump, previousContrastJump, referenceThreshold,
+          estimatedDepthNM, previousDepthNM, transition});
       }
     }
     if (s.profileSamples.length > 120) s.profileSamples.shift();
