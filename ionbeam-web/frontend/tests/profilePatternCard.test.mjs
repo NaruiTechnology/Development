@@ -93,11 +93,18 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(card("profile").findByProps({ id: "pattern-parameters-profile" }).props.hidden, false);
     assert.equal(depth("profile").props.value, "1.00");
     assert.ok(card("profile").findByProps({ className: "field profile-depth-field" }).findByType("input"));
-    assert.equal(card("profile").findAllByProps({ "aria-label": "Profile: Material" }).length, 0);
-    assert.equal(card("profile").findAllByProps({ "aria-label": "Profile: Sr" }).length, 0);
+    const material = () => card("profile").findByProps({ "aria-label": "Profile: Material" });
+    const removalRate = () => card("profile").findByProps({ "aria-label": "Profile: Sr" });
+    assert.equal(material().props.value, "Si");
+    assert.equal(removalRate().props.children, "0.27");
+    await act(async () => material().props.onChange({ target: { value: "Au" } }));
+    await act(async () => store.dispatch(fetchProcessingPatterns.fulfilled(catalogue, "profile-card")));
+    assert.equal(material().props.value, "Au");
+    assert.equal(removalRate().props.children, "1.5");
     assert.equal(depth("circle").props.value, "1.00");
-    assert.ok(card("circle").findByProps({ "aria-label": "Circle: Material" }));
-    assert.ok(card("circle").findByProps({ "aria-label": "Circle: Sr" }));
+    assert.equal(card("circle").findAllByProps({ "aria-label": "Circle: Material" }).length, 0);
+    assert.equal(card("circle").findAllByProps({ "aria-label": "Circle: Sr" }).length, 0);
+    assert.equal(card("solidBox").findAllByProps({ "aria-label": "Solid box: Material" }).length, 0);
 
     await act(async () => tab("default").props.onClick());
     assert.deepEqual(palette().map(button => button.props["aria-label"]), ["Solid box", "Circle"]);

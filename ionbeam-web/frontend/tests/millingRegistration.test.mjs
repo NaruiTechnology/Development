@@ -157,10 +157,10 @@ test("Advanced Milling starts without a reference circle and registers outside t
     assert.match(selectReference.findByType("svg").props.className, /\bicon--edit\b/);
     assert.equal(panel.findAllByType("button").at(-1), selectReference);
     const savedPatterns = renderer.root.findByProps({className: "custom-pattern-tiles-section"});
-    const registrationPanel = panel.parent;
-    const cardBody = savedPatterns.parent;
-    assert.equal(registrationPanel.parent, cardBody);
-    assert.equal(cardBody.children.indexOf(savedPatterns), cardBody.children.indexOf(registrationPanel) + 1);
+    const settings = savedPatterns.findByProps({className: "custom-pattern-tiles-settings"});
+    assert.equal(panel.parent, settings);
+    assert.ok(settings.findByProps({className: "custom-pattern-range-slider"}));
+    assert.equal(settings.parent, savedPatterns);
     const selector = panel.findByType("select");
     assert.equal(selector.props.value, 512);
     assert.deepEqual(selector.findAllByType("option").map(option => option.props.value), [512]);

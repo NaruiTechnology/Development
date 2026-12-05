@@ -8,6 +8,7 @@ import { useTranslation } from "../i18n";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
+import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileReplayPatternKey, profileSeriesKey } from "../lib/profileScope";
 import { depthFromDose } from "../lib/exposurePlan";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
@@ -22,9 +23,11 @@ import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } fro
 import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
 import { prepareScanAssets } from "../lib/scanAssets";
+import { estimateRevC3ScanTiming } from "../lib/scanTiming";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { exposureViewScanRegions, squareExposureViewRegions } from "../lib/processingScanRegions";
 import { previewConfigDefaults } from "../store/statusSlice";
+import { profileTestEnabled as isProfileTestEnabled } from "../lib/profileTestSetting";
 import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
@@ -38,6 +41,8 @@ function millingReference(key:string,request:VectorRequest,field:unknown):string
   return JSON.stringify(["milling-preview-v2",key,l?.shape,l?.pitch_x,l?.pitch_y,l?.axis,l?.dwell,field]);
 }
 const FULL_DAC_ROI = { x_start: 0, x_end: 16383, y_start: 0, y_end: 16383 };
+const PROFILE_CAPTURE_MAX_RESOLUTION = 256;
+const PROFILE_CAPTURE_MAX_DWELL = 1;
 
 /** Match Scan + ROI Parallel: one raster request carries each region in parallel_rois. */
 function combineRasterRegions(requests: RasterRequest[]): RasterRequest {
@@ -350,13 +355,15 @@ export function useExposureRun() {
     const milling = snapshot.exposure.mode === "milling";
     const advancedMilling = milling && registerMilling;
     const simulationConfigured = snapshot.status.defaults?.is_production === false;
+    const profileSettings = snapshot.settings.draft ?? snapshot.settings.source;
+    const profileTestEnabled = isProfileTestEnabled(profileSettings, snapshot.status.defaults?.is_production);
     const activePattern = snapshot.processing.activeKey;
     const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
-    const replayPattern = advancedMilling && simulationConfigured
+    const replayPattern = advancedMilling && profileTestEnabled
       ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
-    const profilePattern = advancedMilling ? replayPattern ?? selected : null;
+    const profilePattern = advancedMilling && profileTestEnabled ? replayPattern ?? selected : null;
     const profileKey = profilePattern ? profileSeriesKey(profilePattern) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
@@ -367,6 +374,9 @@ export function useExposureRun() {
     if (profileKey) dispatch(setProfileExpanded(profilePattern));
     if (advancedMilling && !replayPattern) dispatch(millingProgressStarted());
     dispatch(clearExposureViewFrames());
+    let profileAnalyzer: ReturnType<typeof createProfileAnalyzer> = null;
+    let profileAnalysisQueue = Promise.resolve();
+    let profileCaptureTotalMs = 0, profileCaptureCount = 0;
     let failure: string | null = null;
     try {
       let capabilities: ServerDefaults | undefined;
@@ -404,11 +414,15 @@ export function useExposureRun() {
         const span = Math.max(1, roi.x_end - roi.x_start);
         const strip = {left: (pattern.x_start - roi.x_start) / span, right: (pattern.x_end - roi.x_start) / span};
         const settings = snapshot.scan.raster;
-        const {resolution} = settings;
+        // Layer profiling compares regional medians, so a 256² image at short
+        // dwell retains many samples per region while avoiding a full scan-rate
+        // raster after every exposure pass. Milling and drift settings are unchanged.
+        const resolution = Math.min(settings.resolution, PROFILE_CAPTURE_MAX_RESOLUTION);
+        const profileDwell = Math.min(settings.dwell, PROFILE_CAPTURE_MAX_DWELL);
         const simulated = !scansUseHardware(snapshot.status.defaults?.is_production, snapshot.status.sessionSimulation);
         const base: RasterRequest = {
-          resolution, dwell: settings.dwell,
-          latency_bytes: simulated ? Math.max(settings.latency_bytes, 65536 * Math.max(1, settings.dwell)) : settings.latency_bytes,
+          resolution, dwell: profileDwell,
+          latency_bytes: simulated ? Math.max(settings.latency_bytes, 65536 * Math.max(1, profileDwell)) : settings.latency_bytes,
           frame_blank: settings.frame_blank, cookie: settings.cookie, adc_valid: settings.adc_valid,
           do_validate: false, output_mode: "SixteenBit", continuous: false, preview: true, exposure_view: true, roi,
           ...(snapshot.status.sessionSimulation ? {simulation: snapshot.status.sessionSimulation} : {}),
@@ -416,28 +430,46 @@ export function useExposureRun() {
         const source = simulated ? await rasterRequestWithBitmapSelection(base, {...field, selection: null},
           {isProduction: false, allowBitmapSimulation: true}) : base;
         const raster = await prepareScanAssets(source, {signal: auth.current?.signal});
+        dispatch(millingProgressUpdated({profileCaptureMs: estimateRevC3ScanTiming(resolution, profileDwell,
+          Number(snapshot.status.defaults?.adc?.adcHalfPeriod ?? 3)).frameSeconds * 1000}));
         const comparison = new ProfileComparison(scaleScanSample);
+        profileAnalyzer = createProfileAnalyzer();
         captureProfile = async (pass, estimatedDepthNM, correction = [0, 0]) => {
           const [dx, dy] = correction;
           const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
             y_start: roi.y_start + dy, y_end: roi.y_end + dy};
           // Keep the sampling footprint and scale fixed in sample coordinates.
           if (shiftedRoi.x_start < 0 || shiftedRoi.x_end > DAC_MAX || shiftedRoi.y_start < 0 || shiftedRoi.y_end > DAC_MAX) {
-            dispatch(profileSampleRecorded({key: profileKey, sample: {pass, estimatedDepthNM, ...comparison.alignmentGap()}}));
+            const gap = profileAnalyzer ? profileAnalyzer.alignmentGap() : Promise.resolve(comparison.alignmentGap());
+            profileAnalysisQueue = profileAnalysisQueue.then(async () => {
+              dispatch(profileSampleRecorded({key: profileKey, sample: {pass, estimatedDepthNM, ...await gap}}));
+            });
             return;
           }
           const frame = {pixels: new Uint16Array(resolution ** 2), cursor: 0};
+          dispatch(millingProgressUpdated({profileCaptureStartedAt: Date.now()}));
           dispatch(exposureViewChanged({phase: "scanning"}));
           dispatch(exposureViewExpectedSamples(frame.pixels.length));
+          const captureStarted = performance.now();
           await runRequest({...raster, roi: shiftedRoi}, [frame]);
+          const captureMs = performance.now() - captureStarted;
+          profileCaptureTotalMs += captureMs;
+          profileCaptureCount++;
+          dispatch(millingProgressUpdated({profileCaptureStartedAt: undefined,
+            profileCaptureMs: profileCaptureTotalMs / profileCaptureCount}));
           if (cancelled.current) return;
           dispatch(exposureViewSamplesReceived(frame.pixels.length));
           const [wx, wy] = millingDriftUM(correction, field);
           dispatch(appendExposureViewFrame({key: selected, resolution, pixels: frame.pixels,
             bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
               y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
-          dispatch(profileSampleRecorded({key: profileKey,
-            sample: {pass, estimatedDepthNM, ...comparison.measure(frame.pixels, resolution, resolution, strip)}}));
+          const record = profileAnalyzer
+            ? profileAnalyzer.measure(frame.pixels, resolution, resolution, strip)
+            : Promise.resolve(comparison.measure(frame.pixels, resolution, resolution, strip));
+          profileAnalysisQueue = profileAnalysisQueue.then(async () => {
+            dispatch(profileSampleRecorded({key: profileKey,
+              sample: {pass, estimatedDepthNM, ...await record}}));
+          });
           dispatch(exposureViewChanged({phase: "completed"}));
         };
       }
@@ -747,8 +779,10 @@ export function useExposureRun() {
         // Nothing left to expose: pausing after the last step would only delay completion.
         if (pauseNode && !upcoming.done && !cancelled.current) await waitForResume(pauseNode.id);
       }
+      await profileAnalysisQueue;
     } catch (e) { if (!cancelled.current) failure = e instanceof Error ? e.message : String(e); }
     finally {
+      profileAnalyzer?.terminate();
       await pendingStop.current;
       failure ??= stopError.current;
       dispatch(exposureFinished({phase: failure ? "error" : cancelled.current ? "stopped" : "completed", error: failure ?? undefined}));

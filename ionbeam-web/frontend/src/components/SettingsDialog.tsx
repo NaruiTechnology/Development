@@ -654,6 +654,7 @@ function GeneralTab({
   const allowExternalTakeover = boolField(draft, ["allowExternalTakeover"], false);
   const vacuumEnabled = useAppSelector((s) => s.settings.draftVacuumEnabled);
   const dumpData = boolField(draft, ["DumpData"], false);
+  const enableProfileTest = !isProduction && boolField(draft, ["EnableProfileTest"], true);
   const frameBlank = boolField(draft, [...RASTER_PATH, "frameBlank"], true);
   const [confirmFrameBlankOff, setConfirmFrameBlankOff] = useState(false);
 
@@ -674,6 +675,11 @@ function GeneralTab({
   function set(p: ReadonlyArray<string | number>, v: unknown) {
     dispatch(setDraft(writePath(draft, p, v)));
   }
+
+  useEffect(() => {
+    if (isProduction && boolField(draft, ["EnableProfileTest"], true))
+      dispatch(setDraft(writePath(draft, ["EnableProfileTest"], false)));
+  }, [dispatch, draft, isProduction]);
 
   return (
     <div className="settings-form">
@@ -710,7 +716,10 @@ function GeneralTab({
         <CheckboxField
           label={t("settings.general.isProduction")}
           value={isProduction}
-          onChange={(v) => set(["IsProduction"], v)}
+          onChange={(v) => {
+            if (v) dispatch(setDraft(writePath(writePath(draft, ["IsProduction"], true), ["EnableProfileTest"], false)));
+            else dispatch(setDraft(writePath(writePath(draft, ["IsProduction"], false), ["EnableProfileTest"], true)));
+          }}
           role="switch"
         />
         <CheckboxField
@@ -746,6 +755,13 @@ function GeneralTab({
           label={t("settings.general.dumpData")}
           value={dumpData}
           onChange={(v) => set(["DumpData"], v)}
+        />
+        <CheckboxField
+          label={t("settings.general.enableProfileTest")}
+          value={enableProfileTest}
+          disabled={isProduction}
+          onChange={(v) => set(["EnableProfileTest"], v)}
+          role="switch"
         />
       </div>
 

@@ -27,6 +27,8 @@ export interface MillingProgress {
   referenceReady: boolean;
   rasterSize?: number;
   cycleStartedAt?: number;
+  profileCaptureStartedAt?: number;
+  profileCaptureMs?: number;
   timing?: {captureMs: number; matchMs: number; exposureMs: number; otherMs: number; cycleMs: number};
   match?: MillingMatchReport;
   recentCorrections: MillingMatchReport[];

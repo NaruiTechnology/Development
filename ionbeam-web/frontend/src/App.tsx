@@ -35,7 +35,7 @@ import { vacuumWindowState, type VacuumWindowState, vacuumIsReadyForControls, sh
 import { dimensionBoundsFromGeometry, geometryFromConfig, toAppliedGeometry } from "./lib/scanGeometry";
 import { fetchScanGeometry } from "./lib/scanGeometryApi";
 import { fetchDimensionCalibrationRemote } from "./lib/dimensionCalibrationApi";
-import { selectedEquipmentId } from "./lib/adminActivity";
+import { selectedEquipmentId, selectedEquipmentRegion } from "./lib/adminActivity";
 import { placeCompletedScan, replaceCompletedScanPane, type ImagePanelLayout } from "./lib/imagePanelLayout";
 import { setScanGeometry, setStreamTransforms } from "./store/scanSlice";
 import { saveDimensionCalibration } from "./store/dimensionCalibrationSlice";
@@ -201,6 +201,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const [processingEntryRequest, setProcessingEntryRequest] = useState(0);
   const [processingImageError, setProcessingImageError] = useState<string | null>(null);
+  const [processingSelectionError, setProcessingSelectionError] = useState(false);
 
   // Slot at the bottom of the scan parameters card (under Validated run
   // options) that ScanControls portals Run validated + Clear into.
@@ -1595,6 +1596,12 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
 
   // Processing: pattern ROIs are drawn on the ROI canvas, so it runs on the "roi" kind like the dimension view.
   function activateProcessingTopTab() {
+    if (selectedEquipmentId() === null || !selectedEquipmentRegion().trim()) {
+      setProcessingSelectionError(true);
+      setActiveTopTab("scan");
+      return;
+    }
+    setProcessingSelectionError(false);
     if (autoLoadLastScanToPatterns) {
       // Auto-load ON means entering PATTERNS should restore the latest scan,
       // even if that same scan was cleared earlier.
@@ -1864,6 +1871,8 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                 {t("tabs.calibrate.short")}
               </button>
             </div>
+            {activeTopTab === "scan" && processingSelectionError &&
+              <p className="scan-inline-error" role="alert">{t("processing.selectionRequired")}</p>}
             {activeTopTab === "scan" ? (
               <div className="tabs tabs--sub" role="tablist" aria-label={t("tabs.scan.aria")}>
                 <button
@@ -1989,6 +1998,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
               {activeTopTab === "processing" && <>
                 <SimulationImageCard
                   defaultCollapsed
+                  collapseOnExposureStart
                   disabled={panelDisabled}
                   lastScanImageUrl={availableLastScanImageUrl}
                   onLoadLastScan={handleLoadLastScan}
@@ -2057,9 +2067,13 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                       </div>
                     </div>
                     </div>
-                  {activeTopTab === "processing" && <ProcessingPatternCards
-                    disabled={scanControlsSafetyDisabled || phase === "stopping" || workflowRunning}
-                    enableDisabled={scanControlsSafetyDisabled || phase === "stopping" || pixelWorkflowRunning} />}
+                  <WorkspaceProvider workspace="processing" active={activeTopTab === "processing"}>
+                    <div hidden={activeTopTab !== "processing"}>
+                      <ProcessingPatternCards
+                        disabled={scanControlsSafetyDisabled || phase === "stopping" || workflowRunning}
+                        enableDisabled={scanControlsSafetyDisabled || phase === "stopping" || pixelWorkflowRunning} />
+                    </div>
+                  </WorkspaceProvider>
                   {activeTopTab === "scan" && <div className="card save-results-card">
                     <div className="card__header">
                       <span className="card__title">{t("card.runReport")}</span>

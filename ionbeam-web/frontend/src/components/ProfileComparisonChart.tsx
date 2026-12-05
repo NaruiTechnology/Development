@@ -31,7 +31,10 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState(false);
-  const series = savedSeries ?? liveSeries;
+  const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
+  const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
+  const hasLiveSamples = liveSamples.length > 0;
+  const series = hasLiveSamples ? liveSeries : savedSeries ?? liveSeries;
   const allSamples = series?.samples ?? NO_SAMPLES;
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
@@ -51,7 +54,6 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       activeRequest?.abort();
       const controller = new AbortController();
       activeRequest = controller;
-      setSavedAvailable(false);
       try {
         const response = await fetch(`${endpoint}&available=1`, {
           cache: "no-store", headers: scanAuthHeaders(), signal: controller.signal,
@@ -68,13 +70,16 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       window.removeEventListener("focus", checkAvailability);
       activeRequest?.abort();
     };
-  }, [endpoint, hasScope, pending, savedSeries]);
+  }, [busy, endpoint, hasScope, pending, savedSeries]);
   useEffect(() => {
     if (allSamples.length === 0) setWindowEnd(null);
   }, [allSamples.length]);
   const end = Math.min(windowEnd ?? allSamples.length, allSamples.length);
   const start = Math.max(0, end - PLOT_WINDOW);
   const samples = allSamples.slice(start, end);
+  const savedWindowEnd = windowEnd === null || !allSamples.length ? savedSamples.length :
+    Math.min(savedSamples.length, Math.round(end / allSamples.length * savedSamples.length));
+  const savedPlotSamples = savedSamples.slice(Math.max(0, savedWindowEnd - PLOT_WINDOW), savedWindowEnd);
   const replay = allSamples.length > 0 && "image" in allSamples[0];
   const firstDepth = enteredFirstDepth ?? DEFAULT_REPLAY_START_DEPTH_NM;
   const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
@@ -119,7 +124,8 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const plotWidth = Math.max(320, 84 + 46 * (samples.length - 1) / markerGap);
   const plotEnd = plotWidth - 42;
   const range = Math.max(1, ...samples.map(sample =>
-    Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
+    Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
+  ...savedPlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
   const x = (index: number) => samples.length === 1 ? 177 : 42 + (plotEnd - 42) * index / (samples.length - 1);
   const y = (counts: number) => 58 - 46 * counts / range;
   const tickCount = Math.min(samples.length, 11);
@@ -132,6 +138,17 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       const command = continuous ? "L" : "M";
       continuous = value !== null;
       return value === null ? "" : `${command}${x(index)} ${position(value)}`;
+    }).join(" ");
+  };
+  const savedTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
+    let continuous = false;
+    return savedPlotSamples.map((sample, index) => {
+      const value = read(sample);
+      const command = continuous ? "L" : "M";
+      continuous = value !== null;
+      const sampleX = savedPlotSamples.length === 1 ? 177 :
+        42 + (plotEnd - 42) * index / (savedPlotSamples.length - 1);
+      return value === null ? "" : `${command}${sampleX} ${position(value)}`;
     }).join(" ");
   };
   const number = (value: number | null) => value === null ? "—" :
@@ -222,7 +239,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     </div>
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
-    {!samples.length ? <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p> :
+    {!samples.length && !savedPlotSamples.length ? <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p> :
     <figure className="profile-gray">
     <figcaption>
       {savedSeries && <span className="profile-gray__saved-label">{t("processing.customPatterns.profileSavedPlot")}</span>}
@@ -258,13 +275,20 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
       <path className="profile-gray__limit" d={trace(sample =>
         sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
-      <path className="profile-gray__level-line" d={trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
-      <path className="profile-gray__line" d={trace(sample => sample.contrastJump)} />
+      {hasLiveSamples && <>
+        <path className="profile-gray__level-line" d={trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+        <path className="profile-gray__line" d={trace(sample => sample.contrastJump)} />
+      </>}
+      {savedSeries && <>
+        <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+        <path className="profile-gray__saved-line" d={savedTrace(sample => sample.contrastJump)} />
+      </>}
       {plottedRows.map((row, index) => {
         const {transition, contrastJump} = row;
         if (!transition || contrastJump === null) return null;
         const pointY = y(contrastJump);
-        return <g key={label(row)} className={markerClass(transition.kind)} data-confirmed={transition.confirmed}>
+        return <g key={label(row)} className={`${markerClass(transition.kind)}${!hasLiveSamples && savedSeries ? " profile-gray__saved-marker" : ""}`}
+          data-confirmed={transition.confirmed}>
           <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
             "processing.customPatterns.profileMarkerMeasurements",
             {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
@@ -288,6 +312,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       </button>
     </div>}
     <div className="profile-gray__legend">
+      {savedSeries && <span className="profile-gray__saved-legend">━ {t("processing.customPatterns.profileSavedPlot")}</span>}
       <span className="profile-gray__level-legend">━ {t("processing.customPatterns.profileGrayLevel")}</span>
       <span>━ {t("processing.customPatterns.profileContrastJump")}</span>
       <span>┄ {t("processing.customPatterns.profileAdaptiveLimit")}</span>

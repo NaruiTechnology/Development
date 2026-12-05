@@ -43,6 +43,7 @@ import { ExposureControls, MillingRegistrationPanel } from "./ExposureControls";
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
+import { profileTestEnabled } from "../lib/profileTestSetting";
 import { profileReplayPatternKey } from "../lib/profileScope";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
@@ -71,6 +72,8 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const field = useAppSelector(s => s.scan.roi);
   const defaults = useAppSelector(s => s.status.defaults);
   const simulation = defaults?.is_production === false;
+  const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
+    s.status.defaults?.is_production));
   const selectedSpotCount = useMemo(() => {
     if (!processing.lensLookup) return null;
     try {
@@ -89,7 +92,8 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const profileExpandedKey = useAppSelector(s => s.exposure.profileExpandedKey);
   const preferredResolution = useAppSelector(s => s.exposure.millingRegistrationResolution);
   const advancedMilling = tableTab === "custom" && exposureMode === "milling";
-  const replayingProfile = advancedMilling && simulation && profileReplayPatternKey(processing, profileExpandedKey) !== null;
+  const replayingProfile = profileTest && advancedMilling && simulation &&
+    profileReplayPatternKey(processing, profileExpandedKey) !== null;
   const registrationResolutions = millingRegistrationOptions(defaults);
   const registrationResolution = millingRegistrationSelection(registrationResolutions, preferredResolution);
   const [invalidDriftLimit, setInvalidDriftLimit] = useState(false);
@@ -151,6 +155,8 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   const processing = useAppSelector((s) => s.processing);
   const { specs, instances, activeKey } = processing;
   const advanced = usePatternTableTab() === "custom";
+  const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
+    s.status.defaults?.is_production));
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const exposure = useAppSelector(s => s.exposure);
@@ -191,7 +197,8 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   };
   // Only presentation order changes. Catalogue order still determines acquisition/execution order.
   const promotedKey = activeKey && instances[activeKey]?.roi ? activeKey : null;
-  const visibleSpecs = advanced ? specs : specs.filter(spec => (instances[spec.key]?.typeKey ?? spec.key) !== PROFILE_PATTERN_KEY);
+  const visibleSpecs = specs.filter(spec => (instances[spec.key]?.typeKey ?? spec.key) !== PROFILE_PATTERN_KEY ||
+    (advanced && profileTest));
   const enabledSpecs = visibleSpecs.filter(spec => instances[spec.key]?.enabled && instances[spec.key]?.roi);
   const disabledSpecs = visibleSpecs.filter(spec => !instances[spec.key]?.enabled || !instances[spec.key]?.roi);
   const promoteWithinGroup = (group: typeof specs) => {
@@ -447,7 +454,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             onChange={(value) => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))}
           />
         ))}
-        {spec.model !== "StairCutModel" && !profile && (
+        {profile && (
           <>
             <label className="field">
               {tr("processing.material", "Material")}

@@ -72,12 +72,13 @@ test("pattern timeline follows exposure start, elapsed time, completion and stop
       store.dispatch(exposure.exposureStepStarted(step.id));
       store.dispatch(exposure.millingProgressUpdated({
         stage: "capture", cycleStartedAt: now,
+        profileCaptureMs: 1000,
         timing: {captureMs: 2500, matchMs: 500, exposureMs: 1000, otherMs: 1000, cycleMs: 5000},
       }));
     });
-    assert.equal(timeLeft(), "00:00:40", "remaining time includes the measured work between passes");
+    assert.equal(timeLeft(), "00:00:48", "remaining time includes drift registration and layer-profile captures");
     await act(async () => { now += 1500; tick(); });
-    assert.equal(timeLeft(), "00:00:38", "the estimate advances during capture");
+    assert.equal(timeLeft(), "00:00:46", "the estimate advances during capture");
   } finally {
     await act(async () => renderer?.unmount());
     await vite.close();

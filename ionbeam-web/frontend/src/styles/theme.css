@@ -8647,7 +8647,6 @@ body {
 .stair-steps__table th { padding: 2px 4px; text-align: left; font-weight: 500; color: var(--c-text-muted); white-space: nowrap; }
 .stair-steps__table td { padding: 2px 4px; }
 .stair-steps__input { width: 4.5rem; min-width: 0; }
-.stair-steps__material { width: 6.5rem; }
 .stair-steps__input[data-invalid] { border-color: var(--c-danger, #c0392b); }
 .stair-steps__message { margin: 8px 0 0; color: var(--c-danger, #c0392b); font-size: 0.75rem; }
 .stair-steps__actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -8846,7 +8845,8 @@ body {
 }
 .profile-gray figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .profile-gray figcaption span:last-child { margin-inline-start: auto; }
-.profile-gray__saved-label { color: var(--c-accent); }
+.profile-gray__saved-label { color: #ff4545; }
+.profile-gray__saved-legend { color: #ff4545; }
 .profile-gray__empty { margin: 0; }
 .profile-gray__plot { overflow-x: auto; }
 .profile-gray__plot > svg { display: block; width: 100%; height: auto; }
@@ -8855,6 +8855,10 @@ body {
 .profile-gray__frame-ticks line { stroke: var(--c-text-muted); }
 .profile-gray__frame-ticks text { fill: var(--c-text); }
 .profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.profile-gray__saved-line,
+.profile-gray__saved-level-line { fill: none; stroke: #ff4545; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.profile-gray__saved-level-line { stroke-dasharray: 4 2; }
+.profile-gray__saved-marker { color: #ff4545; }
 .profile-gray__level-line { fill: none; stroke: var(--c-success); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .profile-gray__level-ticks { fill: var(--c-success); }
 .profile-gray__level-legend { color: var(--c-success); }
@@ -8866,6 +8870,9 @@ body {
 .profile-gray__marker--regional { color: var(--c-text-muted); }
 .profile-gray__marker--regional > :is(circle, span) { color: #fff; }
 .profile-gray__marker--regional circle { fill: var(--c-bg-elev); stroke: currentColor; }
+.profile-gray__marker.profile-gray__saved-marker { color: #ff4545; }
+.profile-gray__marker.profile-gray__saved-marker.profile-gray__marker--regional > :is(circle, span) { color: #ff4545; }
+.profile-gray__marker.profile-gray__saved-marker.profile-gray__marker--regional circle { stroke: #ff4545; }
 .profile-gray__marker-values {
   fill: currentColor;
   stroke: var(--c-bg-elev);
@@ -8930,6 +8937,7 @@ body {
 .milling-reference-control > .btn[aria-pressed="true"] { border-color: var(--c-accent); }
 .milling-registration-panel > .scan-inline-error { grid-column: 1 / -1; }
 .custom-pattern-tiles-section { min-width: 0; border: 1px solid var(--c-border-soft); border-radius: 5px; overflow: hidden; }
+.custom-pattern-tiles-settings { display: grid; gap: 8px; padding: 8px; border-top: 1px solid var(--c-border-soft); background: color-mix(in srgb, var(--c-bg-deep) 62%, transparent); }
 .custom-pattern-tiles-loading { display: flex; min-height: 96px; align-items: center; justify-content: center; padding: 8px; background: var(--c-bg-deep); }
 .custom-pattern-tiles-loading .loading-spinner--block { padding: 12px 0; }
 .custom-pattern-tiles-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 0; background: rgb(95 184 255 / 8%); color: var(--c-text-dim); font: inherit; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
@@ -8937,6 +8945,7 @@ body {
 .custom-pattern-tiles-toggle .icon { width: 14px; height: 14px; transition: transform .15s ease; }
 .custom-pattern-tiles-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .custom-pattern-match-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.custom-pattern-tiles-settings .milling-registration-panel { margin-top: 0; }
 .custom-pattern-match-row > button { justify-self: end; }
 .custom-pattern-match-threshold { --match-upper-color: lawngreen; display: grid; gap: 4px; color: var(--c-text-dim); font-size: 12px; }
 .custom-pattern-match-threshold--at-limit { --match-upper-color: #ff4545; }

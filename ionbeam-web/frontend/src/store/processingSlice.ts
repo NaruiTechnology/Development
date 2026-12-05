@@ -440,8 +440,10 @@ const slice = createSlice({
           } else { delete inst.stairSteps; delete inst.stairRecipeNode; inst.enabled = false; }
         }
         if (!inst.roi) inst.enabled = false;
-        if (inst.typeKey === PROFILE_PATTERN_KEY) inst.material = "Si";
-        else if (!s.materials.some(m => m.name === inst.material)) inst.material = s.materials[0]?.name ?? "";
+        if (!s.materials.some(material => material.name === inst.material)) {
+          inst.material = inst.typeKey === PROFILE_PATTERN_KEY && s.materials.some(material => material.name === "Si")
+            ? "Si" : s.materials[0]?.name ?? "";
+        }
       }
       s.roiHistory = s.roiHistory.filter(entry => {
         const instance = s.instances[entry.key];

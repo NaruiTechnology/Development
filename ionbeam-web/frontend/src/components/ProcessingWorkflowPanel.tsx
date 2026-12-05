@@ -27,7 +27,8 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
       caption: step.caption, action: step.actions[0].caption, status: "upcoming" as const, threshold: null, spot: 0, total: 0 }));
   });
   const [now, setNow] = useState(Date.now);
-  const running = exposurePhase !== "paused" && nodes.some(node => node.status === "current" && node.startedAt !== undefined);
+  const running = (exposurePhase !== "paused" && nodes.some(node => node.status === "current" && node.startedAt !== undefined)) ||
+    millingProgress?.profileCaptureStartedAt !== undefined;
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
@@ -51,8 +52,14 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
   }, [exposureProgress, exposurePhase, patternKey, specs, instance, lensLookup, field, simulation, adcHalfPeriod, materials, stairPresets]);
   const timeLeftMs = useMemo(() => {
     if (exposurePhase === "completed" || exposurePhase === "stopped" || exposurePhase === "error") return 0;
+    const profileCaptureMs = millingProgress?.profileCaptureMs ?? 0;
+    const captureElapsedMs = millingProgress?.profileCaptureStartedAt === undefined
+      ? 0 : Math.max(0, now - millingProgress.profileCaptureStartedAt);
+    const currentProfileCaptureMs = millingProgress?.profileCaptureStartedAt === undefined ? 0 :
+      Math.max(0, (profileCaptureMs || captureElapsedMs) - captureElapsedMs);
     const planned = exposureProgress.filter(node => node.id.startsWith(`${patternKey}:`) && node.exposure);
-    if (!planned.length || exposurePhase === "idle" || exposurePhase === "preparing") return estimateSeconds * 1000;
+    if (!planned.length || exposurePhase === "idle" || exposurePhase === "preparing")
+      return estimateSeconds * 1000 + currentProfileCaptureMs;
     return planned.reduce((remaining, node) => {
       if (node.status !== "current" && node.status !== "upcoming") return remaining;
       const exposure = node.exposure!;
@@ -63,13 +70,13 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
         : plannedPassMs;
       const pendingPasses = Math.max(0, exposure.plan.passes - completedPasses);
       const timing = millingProgress?.timing;
-      const cycleMs = passMs + (timing ? timing.captureMs + timing.matchMs + timing.otherMs : 0);
+      const cycleMs = passMs + (timing ? timing.captureMs + timing.matchMs + timing.otherMs : 0) + profileCaptureMs;
       const cycleStart = millingProgress?.cycleStartedAt;
       const currentPassMs = node.status === "current" && timing && cycleStart !== undefined
         ? Math.max(0, now - cycleStart)
         : exposure.currentPassExposureMs ?? 0;
       return remaining + Math.max(0, pendingPasses * cycleMs - Math.min(cycleMs, currentPassMs));
-    }, 0);
+    }, currentProfileCaptureMs);
   }, [exposurePhase, exposureProgress, millingProgress, now, patternKey, estimateSeconds]);
   const completed = nodes.filter(n => n.status === "completed").length;
   const currentNode = nodes.find(node => node.status === "current");

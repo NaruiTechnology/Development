@@ -20,9 +20,12 @@ export function SimulationImageCard({
   onImageChange,
   calibration = false,
   defaultCollapsed,
+  collapseOnExposureStart = false,
 }: {
   disabled: boolean;
   calibration?: boolean;
+  /** Collapse this card when a Processing exposure run starts. */
+  collapseOnExposureStart?: boolean;
   /** Override the initial state for tabs such as Processing. */
   defaultCollapsed?: boolean;
   lastScanImageUrl?: string | null;
@@ -36,9 +39,13 @@ export function SimulationImageCard({
   // Same rule as ScanControls: anything but an explicit IsProduction=false
   // (including defaults not loaded yet) counts as production.
   const isProduction = useAppSelector((s) => s.status.defaults?.is_production !== false);
+  const exposurePhase = useAppSelector((s) => s.exposure.phase);
   const initialCollapsed = defaultCollapsed ?? (calibration ? false : isProduction);
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   useEffect(() => setCollapsed(initialCollapsed), [initialCollapsed]);
+  useEffect(() => {
+    if (collapseOnExposureStart && exposurePhase === "preparing") setCollapsed(true);
+  }, [collapseOnExposureStart, exposurePhase]);
 
   return (
     <div className="card simulation-image-card">

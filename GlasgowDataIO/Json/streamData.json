@@ -217,5 +217,6 @@
         "xflip": false,
         "yflip": false,
         "rotate90": false
-    }
+    },
+    "EnableProfileTest": true
 }

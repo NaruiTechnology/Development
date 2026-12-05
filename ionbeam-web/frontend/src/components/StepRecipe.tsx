@@ -9,24 +9,24 @@ import {
   STAIR_AFTER_VALUES, type StairAfter, type StairStep, type StairStepOverride,
 } from "../lib/stairRecipe";
 
-type NumericField = "depth" | "dwell" | "overlap" | "removalRate";
+type NumericField = "depth" | "dwell" | "overlap";
 
 /** One recipe cell. Empty = inherit the card-level default (shown as the placeholder). */
-function Cell({ label, value, placeholder, disabled, integer, title, onCommit }: {
-  label: string; value: number | undefined; placeholder: number; disabled: boolean; integer?: boolean; title?: string;
+function Cell({ label, value, placeholder, disabled, onCommit }: {
+  label: string; value: number | undefined; placeholder: number; disabled: boolean;
   onCommit: (value: number | undefined) => void;
 }) {
   const [text, setText] = useState(value === undefined ? "" : String(value));
   useEffect(() => { setText(cur => (cur !== "" && Number(cur) === value) || (cur === "" && value === undefined) ? cur : value === undefined ? "" : String(value)); }, [value]);
-  const invalid = text.trim() !== "" && (!Number.isFinite(Number(text)) || (integer && !Number.isInteger(Number(text))));
+  const invalid = text.trim() !== "" && !Number.isFinite(Number(text));
   return (
-    <input className="input stair-steps__input" type="text" inputMode={integer ? "numeric" : "decimal"} aria-label={label} title={title ?? label}
+    <input className="input stair-steps__input" type="text" inputMode="decimal" aria-label={label} title={label}
       aria-invalid={invalid} data-invalid={invalid || undefined} disabled={disabled} value={text} placeholder={String(placeholder)}
       onChange={e => {
         const v = e.target.value;
         setText(v);
         if (v.trim() === "") onCommit(undefined);
-        else if (Number.isFinite(Number(v)) && (!integer || Number.isInteger(Number(v)))) onCommit(Number(v));
+        else if (Number.isFinite(Number(v))) onCommit(Number(v));
       }} />
   );
 }
@@ -99,18 +99,10 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
   const problem = stairStepsError(resolved);
   const set = (index: number, field: keyof StairStep, value: number | string | boolean | undefined) =>
     dispatch(setStairStepField({ key: patternKey, index, field, value }));
-  const num = (index: number, field: NumericField, label: string, integer = false) => {
-    const step = resolved[index];
-    const material = materials.find(item => item.name === step?.material);
-    const value = field === "removalRate"
-      ? (overrides[index]?.removalRate && overrides[index]!.removalRate! > 0
-        ? overrides[index]!.removalRate : material?.removalRateUM3PerNC)
-      : overrides[index]?.[field];
-    return <Cell label={`${caption} ${tr("processing.stair.step", "Step")} ${index + 1}: ${label}`}
-      title={field === "removalRate" ? material?.removalRateSource : undefined} value={value}
-      placeholder={field === "removalRate" ? 0 : defaultStairStep(instance.parameters, index, presetSteps?.[index])[field]} disabled={disabled} integer={integer}
-      onCommit={v => set(index, field, v)} />
-  };
+  const num = (index: number, field: NumericField, label: string) =>
+    <Cell label={`${caption} ${tr("processing.stair.step", "Step")} ${index + 1}: ${label}`}
+      value={overrides[index]?.[field]} placeholder={defaultStairStep(instance.parameters, index, presetSteps?.[index])[field]}
+      disabled={disabled} onCommit={v => set(index, field, v)} />;
 
   return (
     <fieldset className="stair-steps" disabled={disabled} data-stair-steps={patternKey}>
@@ -121,7 +113,6 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
         <table className="stair-steps__table">
           <thead><tr>
             <th>#</th><th>{tr("processing.stair.on", "On")}</th><th>{tr("processing.stair.depth", "Depth (µm)")}</th>
-            <th>{tr("processing.stair.material", "Material")}</th><th>{tr("processing.stair.sr", "Sr (µm³/nC)")}</th>
             <th>{tr("processing.stair.dwell", "Dwell (µs)")}</th><th>{tr("processing.stair.overlap", "Overlap (%)")}</th>
             <th>{tr("processing.stair.passes", "Passes")}</th>
             <th>{tr("processing.stair.after", "After step")}</th>
@@ -134,12 +125,6 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
                   aria-label={`${caption} ${tr("processing.stair.step", "Step")} ${i + 1}: ${tr("processing.stair.on", "On")}`}
                   onChange={e => set(i, "enabled", e.target.checked ? undefined : false)} /></td>
                 <td>{num(i, "depth", tr("processing.stair.depth", "Depth (µm)"))}</td>
-                <td><select className="select stair-steps__input stair-steps__material" value={resolved[i].material} disabled={disabled}
-                  aria-label={`${caption} ${tr("processing.stair.step", "Step")} ${i + 1}: ${tr("processing.stair.material", "Material")}`}
-                  onChange={e => set(i, "material", e.target.value === "" ? undefined : e.target.value)}>
-                  {materials.map(material => <option key={material.name} value={material.name}>{material.caption ?? material.name}</option>)}
-                </select></td>
-                <td>{num(i, "removalRate", tr("processing.stair.sr", "Sr (µm³/nC)"))}</td>
                 <td>{num(i, "dwell", tr("processing.stair.dwell", "Dwell (µs)"))}</td>
                 <td>{num(i, "overlap", tr("processing.stair.overlap", "Overlap (%)"))}</td>
             <td><output className="stair-steps__pass-readout"

@@ -25,13 +25,14 @@ import { useAppDispatch, useAppSelector, useWorkspaceActive } from "../store";
 import { setMillingReferenceSelection, setMillingReferenceSelectionActive } from "../store/exposureSlice";
 import { millingReferenceCoordinate } from "../lib/millingRegistration";
 import { useTranslation } from "../i18n";
+import { profileTestEnabled } from "../lib/profileTestSetting";
+import { usePatternTableTab } from "./PatternTable";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { readJsonResponse } from "../lib/readJsonResponse";
 import { nearestGrayMaterials } from "../lib/materialGrayLookup";
 import { finishCustomPatternMatch, resetCustomPatternMatch, updateCustomPatternMatchThreshold, useCustomPatternMatchState } from "./CustomPatternsCard";
 import { LoadingSpinner } from "./LoadingSpinner";
-import { usePatternTableTab } from "./PatternTable";
 import { undoPatternRoi, createPatternRoi, commitPatternRoiEdit, clearPatternRoi, selectPattern, setPatternEnabled, setPatternRoi } from "../store/processingSlice";
 
 const DRAG_THRESHOLD = 8;           // canvas px, same as the rectangle ROI tool
@@ -68,14 +69,16 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   apiRef.current = api;
   const workspaceActive = useWorkspaceActive();
   const { t } = useTranslation();
+  const advanced = usePatternTableTab() === "custom";
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [grayTooltip, setGrayTooltip] = useState<{ x: number; y: number; value: number } | null>(null);
   const roi = useAppSelector((s) => s.scan.roi);
   const milling = useAppSelector(s => s.exposure.mode === "milling");
+  const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
+    s.status.defaults?.is_production));
   const referenceSelectionActive = useAppSelector(s => s.exposure.millingReferenceSelectionActive);
   const referenceSelection = useAppSelector(s => s.exposure.millingReferenceSelection);
   const { specs, instances, activeKey, stairReceipes } = useAppSelector((s) => s.processing);
-  const advanced = usePatternTableTab() === "custom";
   const customMatch = useCustomPatternMatchState();
   const appliedCustomMatchId = useRef(0);
   const materials = useAppSelector((s) => s.processing.materials);
@@ -83,7 +86,8 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const draft = useRef<Draft | null>(null);
   const referenceDrag = useRef<ReferenceDrag | null>(null);
   const edit = useRef<{ key: string; start: Pt; original: PatternRoi; corner: Corner | null; inner: boolean } | null>(null);
-  const visibleSpecs = advanced ? specs : specs.filter(spec => instances[spec.key]?.typeKey !== PROFILE_PATTERN_KEY);
+  const visibleSpecs = specs.filter(spec => instances[spec.key]?.typeKey !== PROFILE_PATTERN_KEY ||
+    (advanced && profileTest));
   const active = visibleSpecs.find((s) => s.key === activeKey) ?? null;
   const grayMaterial = nearestGrayMaterials(grayTooltip?.value ?? null, materials);
   const grayMaterialText = grayMaterial ? t(grayMaterial.distance === 0 ? "roi.materialLookup.tooltip" : "roi.materialLookup.nearest",

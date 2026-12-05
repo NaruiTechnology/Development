@@ -257,6 +257,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(new URLSearchParams(savedQuery).get("region"), "Beijing(北京)");
     assert.equal(new URLSearchParams(savedQuery).get("patternKey"), "solidBox");
     assert.deepEqual(database.get(savedQuery), {samples: samples()});
+    assert.equal(button("Load saved plot").props.disabled, false, "saved data enables the load toggle");
     const emptyQuery = new URLSearchParams(savedQuery);
     emptyQuery.set("equipmentId", "8");
     emptyQuery.set("region", "Shanghai(上海)");
@@ -272,11 +273,15 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(samples().length, 4);
     await click("Load saved plot");
     assert.equal(samples().length, 4, "loading a snapshot preserves the live plot in memory");
+    assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), "saved contrast is overlaid in red");
+    assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), "saved gray level is overlaid in red");
     assert.equal(button("Unload saved plot").props["aria-pressed"], true);
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
-    assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "saved data overlays without replacing live measurements");
     await click("Unload saved plot");
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
+    assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
+      "the toggle hides the saved series");
     assert.deepEqual(axisTicks(), ["0", "1", "2", "3"]);
     database.delete(savedQuery);
     await act(async () => window.dispatchEvent(new Event("focus")));
