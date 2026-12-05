@@ -1,11 +1,11 @@
 import { constants } from "node:fs";
 import { open, readdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { Express, RequestHandler } from "express";
 
-const profileDirectory = join(homedir(), "Pictures", "Screenshots", "Profile");
+// Both backend/src and backend/dist are three levels below Development.
+const profileDirectory = resolve(__dirname, "..", "..", "..", "unitest", "Profile");
 const pngName = (name: string) => basename(name) === name && /\.png$/i.test(name);
 const imageNameOrder = new Intl.Collator("en", {numeric: true});
 
@@ -61,7 +61,7 @@ export function registerProfileImageRoutes(app: Express, authorize: RequestHandl
       images = entries.filter(entry => entry.isFile() && pngName(entry.name))
         .map(entry => entry.name).sort(imageNameOrder.compare);
     } catch {
-      res.status(404).json({error: "Could not read ~/Pictures/Screenshots/Profile."});
+      res.status(404).json({error: "Could not read unitest/Profile."});
       return;
     }
     try {

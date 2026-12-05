@@ -8861,7 +8861,6 @@ body {
 .profile-gray__marker--regional > :is(circle, span) { color: #fff; }
 .profile-gray__marker--regional circle { fill: var(--c-bg-elev); stroke: currentColor; }
 .profile-gray__legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
-.profile-gray__evidence { display: block; color: var(--c-text-dim); }
 .profile-gray__help { margin-top: 8px; font-size: 11px; }
 .profile-gray__help summary { cursor: pointer; }
 .profile-gray__help summary .icon { vertical-align: middle; }

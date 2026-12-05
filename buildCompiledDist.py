@@ -53,6 +53,8 @@ SKIP_DIRS = {
     'LoadFPGAImage',
 }
 
+PROFILE_REPLAY_DIR = os.path.join('Development', 'unitest', 'Profile')
+
 # Non-Python source trees copied verbatim. Paths are relative to src_dir.
 # Anything in here is packaged in full, preserving every file regardless of
 # extension (package.json, package-lock.json, tsconfig.json, vite.config.*,
@@ -61,6 +63,7 @@ COPY_TREES = [
     'Scripts',
     os.path.join('Development', 'glasgow_service', 'deploy'),
     os.path.join('Development', 'ionbeam-web'),
+    PROFILE_REPLAY_DIR,
     os.path.join('Development', 'IobeamAdmin'),
     os.path.join(
         'Development', 'GlasgowDataIO', 'IobeamControl', 'unittest', 'testData'),
@@ -499,6 +502,15 @@ def validate_dist_contents(dist_dir, deliver_raw=False):
     if missing:
         raise FileNotFoundError(
             'Distribution is missing required member(s): ' + ', '.join(missing))
+    profile_dir = os.path.join(dist_dir, PROFILE_REPLAY_DIR)
+    if os.path.isdir(profile_dir):
+        with os.scandir(profile_dir) as entries:
+            has_frames = any(entry.is_file(follow_symlinks=False)
+                             and entry.name.lower().endswith('.png') for entry in entries)
+    else:
+        has_frames = False
+    if not has_frames:
+        raise FileNotFoundError('Distribution is missing Profile replay PNGs in ' + PROFILE_REPLAY_DIR)
     print('Validated %d required distribution members.'
           % len(required_dist_members(deliver_raw)))
 

@@ -94,6 +94,9 @@ def make_workspace(base):
     for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
+    for source in (DEVELOPMENT / "unitest/Profile").iterdir():
+        if source.is_file():
+            real[str(source.relative_to(DEVELOPMENT))] = source
     for rel in (
         "GlasgowDataIO/Json/stepReceipes.json",
         "glasgow_service/glasgow_service/auth.py",
@@ -215,6 +218,8 @@ class BuilderEndToEndTests(unittest.TestCase):
         self.assertEqual(listings[0], listings[1])
         self.assertEqual(listings[0], listings[2])
         self.assertIn("Development/GlasgowDataIO/Json/streamData.json", listings[0])
+        self.assertIn("Development/unitest/Profile/1.png", listings[0])
+        self.assertIn("Development/unitest/Profile/depths.json", listings[0])
         self.assertIn("dist_manifest.json", listings[0])
 
     def test_working_tree_runtime_additions_are_packaged(self):
@@ -265,6 +270,10 @@ class BuilderEndToEndTests(unittest.TestCase):
         self.assertTrue(manifest["compiled"])
         self.assertEqual(manifest["python"]["magic"], importlib.util.MAGIC_NUMBER.hex())
         self.assertEqual(manifest["version"], "0.8.0")
+        profile = self.ws / "Development/unitest/Profile"
+        for fixture in profile.iterdir():
+            self.assertEqual(manifest["files"][f"Development/unitest/Profile/{fixture.name}"]["sha256"],
+                             distributionManifest.sha256_bytes(fixture.read_bytes()))
         pyc = "Development/GlasgowDataIO/IobeamControl/applet/busController.pyc"
         self.assertIn(pyc, manifest["required"])
         source = (self.ws / "Development/GlasgowDataIO/IobeamControl/applet/busController.py").read_bytes()

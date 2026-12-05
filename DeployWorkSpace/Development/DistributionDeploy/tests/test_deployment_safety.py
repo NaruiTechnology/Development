@@ -26,6 +26,28 @@ from workstates.setupIonbeamWeb_state import setupIonbeamWeb_state
 
 
 class DeploymentGateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_web_setup_requires_packaged_profile_replay_frames(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("backend", "frontend"):
+                project = root / "Development/ionbeam-web" / name
+                project.mkdir(parents=True)
+                (project / "package.json").write_text("{}")
+            thread = SimpleNamespace(deployRoot=str(root), GetStateConfig=lambda _: {
+                "actionData": {"createBackendEnv": False, "npmInstall": False, "npmBuild": False},
+            })
+            state = setupIonbeamWeb_state(thread)
+            state.error = Mock()
+            await state.DoWork()
+            self.assertFalse(state._success)
+            self.assertIn("Profile replay PNGs missing", state.error.call_args.args[0])
+
+            profile = root / "Development/unitest/Profile"
+            profile.mkdir(parents=True)
+            (profile / "1.png").touch()
+            await state.DoWork()
+            self.assertTrue(state._success)
+
     async def test_stop_uses_incoming_script_and_failure_preserves_installation(self):
         for succeeds in (False, True):
             with tempfile.TemporaryDirectory() as temporary:

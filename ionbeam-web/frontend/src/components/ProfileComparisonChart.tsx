@@ -158,11 +158,8 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
                 title={row.referenceThreshold === null ? undefined :
                   t("processing.customPatterns.profileLimitValue", {value: number(row.referenceThreshold)})}>
                 {number(row.contrastJump)}
-                {row.transition && <>
-                  <span title={markerLabel(row.transition.kind)} aria-label={markerLabel(row.transition.kind)}>
-                    {row.transition.kind === "regional" ? " ○" : " ◆"}</span>
-                  <small className="profile-gray__evidence">{evidenceLabel(row.transition)}</small>
-                </>}
+                {row.transition && <span title={markerLabel(row.transition.kind)} aria-label={markerLabel(row.transition.kind)}>
+                  {row.transition.kind === "regional" ? " ○" : " ◆"}</span>}
               </td>
               <td title={interval ? t("processing.customPatterns.profileDepthInterval", interval) : undefined}>
                 {interval && !replay ? t("processing.customPatterns.profileDepthRange", interval) : formatDepth(row.depth)}

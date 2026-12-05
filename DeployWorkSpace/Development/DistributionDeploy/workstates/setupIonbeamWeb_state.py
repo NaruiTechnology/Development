@@ -7,6 +7,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 
 from buildingblocks.decorators import overrides
 from buildingblocks.definitions import Consts
@@ -84,6 +85,16 @@ class setupIonbeamWeb_state(distributionDeploy_state):
                     .format(type(self).__name__, webRoot,
                             webRootContents or "<empty>",
                             "\n    ".join(missing)))
+                self._success = False
+                return
+
+            profile_dir = Path(self.resolveDeployPath("Development/unitest/Profile"))
+            if not profile_dir.is_dir() or not any(
+                frame.suffix.lower() == ".png" and frame.is_file() and not frame.is_symlink()
+                for frame in profile_dir.iterdir()
+            ):
+                self.error("[{}] Profile replay PNGs missing from {}. Rebuild and extract the distribution."
+                           .format(type(self).__name__, profile_dir))
                 self._success = False
                 return
 

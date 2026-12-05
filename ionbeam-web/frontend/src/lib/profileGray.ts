@@ -263,7 +263,7 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
   const {images, depthsNM, technologyNodeNM} = await (await profileResponse("", signal)).json() as {
     images: string[]; depthsNM?: Record<string, number>; technologyNodeNM?: number;
   };
-  if (!images.length) throw new Error("No PNG files found in ~/Pictures/Screenshots/Profile.");
+  if (!images.length) throw new Error("No PNG files found in unitest/Profile.");
   const comparison = new ProfileComparison();
   for (const [index, name] of images.entries()) {
     const response = await profileResponse(`/${encodeURIComponent(name)}`, signal);

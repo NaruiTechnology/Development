@@ -39,6 +39,10 @@ directory does not matter:
 python3 Development/buildCompiledDist.py
 ```
 
+The archive includes the Profile simulation replay frames and any depth metadata
+from `Development/unitest/Profile`. Web setup checks that extraction provided the
+replay PNGs before installing dependencies or building the web app.
+
 To carry the target's prepared credentials in the handoff package, pass a
 mode-600 secrets file explicitly:
 
