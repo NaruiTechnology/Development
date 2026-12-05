@@ -5,7 +5,7 @@ import { useExposureRun } from "../hooks/useExposureRun";
 import { useOtherWorkspaceBusy } from "../hooks/useScanWorkspace";
 import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm,
   setMillingReferenceSelectionActive, setMillingReferenceSelection,
-  setAdvancedMillingContext,
+  setAdvancedMillingContext, setProfileExpanded,
   setExposureMode, setExposureParallel, setExposureViewZoom, setExposureViewPauseSeconds, setExposurePauseAfterView } from "../store/exposureSlice";
 import { applyMillingPassDefaults } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -179,7 +179,10 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
                   imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
                   ? t("processing.advanced.serviceError") : driftLimitInvalid
                     ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
-                onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
+                onClick={() => {
+                  if (advancedMilling) dispatch(setProfileExpanded(true));
+                  void start({registerMilling: advancedMilling});
+                }}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
         </div>
         {tab === "milling" && <div className="patterns-exposure__view-row patterns-exposure__change-row">
           <div className="patterns-exposure__pause">

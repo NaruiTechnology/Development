@@ -2,7 +2,7 @@ import { createSelector, createSlice, type PayloadAction } from "@reduxjs/toolki
 import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
-import { profileTransition, type ProfileSample, type ProfileTransitionKind } from "../lib/profileGray";
+import { profileTransitionEvidence, type ProfileSample, type ProfileTransitionEvidence } from "../lib/profileGray";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
   setStairStepField, setStairSteps, type ProcessingState } from "./processingSlice";
 
@@ -38,7 +38,8 @@ interface ProfileCandidate {
   contrastJump: number | null;
   referenceThreshold: number | null;
   estimatedDepthNM: number | null;
-  transition: ProfileTransitionKind;
+  previousDepthNM: number | null;
+  transition: ProfileTransitionEvidence;
 }
 
 export interface ExposureState {
@@ -60,6 +61,7 @@ export interface ExposureState {
   error: string | null;
   millingProgress: MillingProgress | null;
   profileSamples: ProfileSample[];
+  profileExpanded: boolean;
   profileCandidates: ProfileCandidate[];
   /** Id of the step after which the run is waiting for Resume. */
   pausedAfterId: string | null;
@@ -74,7 +76,8 @@ const initialState: ExposureState = {
   mode: "milling", millingChangeThresholdPercent: 50, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
-  viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0, profileSamples: [], profileCandidates: [],
+  viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
+  profileSamples: [], profileCandidates: [], profileExpanded: false,
 };
 
 type ExposurePreviewState = {exposure: ExposureState; processing: Pick<ProcessingState, "instances">};
@@ -124,20 +127,26 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     s.profileCandidates = [];
     s.viewPhase = "idle"; s.viewError = null;
   },
+  setProfileExpanded(s, a: PayloadAction<boolean>) { s.profileExpanded = a.payload; },
   profileSampleRecorded(s, a: PayloadAction<ProfileSample>) {
     s.profileSamples.push(a.payload);
     if ("pass" in a.payload) {
       const samples = s.profileSamples;
-      // The latest pass can qualify immediately. The preceding pass can now
-      // qualify as a sustained or regional candidate with this follow-up frame.
+      // The new frame can mark a jump and confirm a candidate on the preceding pass.
       for (let index = Math.max(0, samples.length - 2); index < samples.length; index++) {
         const sample = samples[index];
         const last = s.profileCandidates[s.profileCandidates.length - 1];
-        if (!("pass" in sample) || (last && sample.pass <= last.pass)) continue;
-        const transition = profileTransition(samples, index);
+        if (!("pass" in sample) || (last && sample.pass < last.pass)) continue;
+        const transition = profileTransitionEvidence(samples, index);
         if (!transition) continue;
+        if (last?.pass === sample.pass) {
+          last.transition = transition;
+          continue;
+        }
+        const previous = samples[index - 1];
+        const previousDepthNM = previous && "pass" in previous ? previous.estimatedDepthNM : null;
         const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = sample;
-        s.profileCandidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, transition});
+        s.profileCandidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, previousDepthNM, transition});
       }
     }
     if (s.profileSamples.length > 120) s.profileSamples.shift();
@@ -267,5 +276,6 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
 export const { setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
-  exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied, profileSampleRecorded } = slice.actions;
+  exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
+  setProfileExpanded, profileSampleRecorded } = slice.actions;
 export default slice.reducer;

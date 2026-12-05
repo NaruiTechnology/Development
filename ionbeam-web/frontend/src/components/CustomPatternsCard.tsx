@@ -9,7 +9,6 @@ import { useTranslation, type TranslationKey } from "../i18n";
 import { fetchCurrentRole } from "../lib/calibrationApi";
 import { ROLE_SUPER_USER } from "../lib/calibrationModel";
 import { useAppSelector } from "../store";
-import { ProfileComparisonChart } from "./ProfileComparisonChart";
 
 // Pattern confirmed with the Select button. Shared so other Patterns components can consume it.
 let confirmed: CustomPattern | null = null;
@@ -327,7 +326,6 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
         {t("processing.customPatterns.matchFailedAtLimit", { threshold: Math.round(match.threshold * 100) })}
       </p>}
       {match.status === "error" && <p className="patterns-card__status patterns-card__status--error" role="alert">{match.error}</p>}
-      <ProfileComparisonChart />
     </div>
   </div>;
 }

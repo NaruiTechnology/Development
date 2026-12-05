@@ -9,7 +9,7 @@ import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
 import { depthFromDose } from "../lib/exposurePlan";
-import { worldSelectionToDacROI } from "../lib/roiDac";
+import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
 import { prepareExposureSequence, exposureRounds, exposureSegments, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 import { selectPattern } from "../store/processingSlice";
@@ -386,7 +386,7 @@ export function useExposureRun() {
       const registrationBounds = advancedMilling && selectedRoi
         ? millingRegistrationBounds(selectedRoi, field, limitUm) : null;
       if (advancedMilling && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
-      let captureProfile: ((pass: number, estimatedDepthNM: number | null) => Promise<void>) | undefined;
+      let captureProfile: ((pass: number, estimatedDepthNM: number | null, correction?: [number, number]) => Promise<void>) | undefined;
       if (registrationBounds && selected) {
         const margin = (registrationBounds.x_end - registrationBounds.x_start) / 4;
         const bounds = {...registrationBounds,
@@ -404,14 +404,25 @@ export function useExposureRun() {
           do_validate: false, output_mode: "SixteenBit", continuous: false, preview: true, exposure_view: true, roi,
         };
         const comparison = new ProfileComparison(scaleScanSample);
-        captureProfile = async (pass, estimatedDepthNM) => {
+        captureProfile = async (pass, estimatedDepthNM, correction = [0, 0]) => {
+          const [dx, dy] = correction;
+          const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
+            y_start: roi.y_start + dy, y_end: roi.y_end + dy};
+          // Keep the sampling footprint and scale fixed in sample coordinates.
+          if (shiftedRoi.x_start < 0 || shiftedRoi.x_end > DAC_MAX || shiftedRoi.y_start < 0 || shiftedRoi.y_end > DAC_MAX) {
+            dispatch(profileSampleRecorded({pass, estimatedDepthNM, ...comparison.alignmentGap()}));
+            return;
+          }
           const frame = {pixels: new Uint16Array(resolution ** 2), cursor: 0};
           dispatch(exposureViewChanged({phase: "scanning"}));
           dispatch(exposureViewExpectedSamples(frame.pixels.length));
-          await runRequest(raster, [frame]);
+          await runRequest({...raster, roi: shiftedRoi}, [frame]);
           if (cancelled.current) return;
           dispatch(exposureViewSamplesReceived(frame.pixels.length));
-          dispatch(appendExposureViewFrame({key: selected, bounds, resolution, pixels: frame.pixels}));
+          const [wx, wy] = millingDriftUM(correction, field);
+          dispatch(appendExposureViewFrame({key: selected, resolution, pixels: frame.pixels,
+            bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
+              y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
           dispatch(profileSampleRecorded({pass, estimatedDepthNM, ...comparison.measure(frame.pixels, resolution, resolution, strip)}));
           dispatch(exposureViewChanged({phase: "completed"}));
         };
@@ -711,7 +722,8 @@ export function useExposureRun() {
         }
         if (exposedRound && captureProfile) {
           completedProfilePasses++;
-          await captureProfile(pass, profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM);
+          await captureProfile(pass, profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
+            alignment?.correction?.dac);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
         const pauseNode = finished.find(n => n.exposure?.after === "viewPause");

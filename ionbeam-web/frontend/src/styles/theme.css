@@ -8829,26 +8829,24 @@ body {
 .custom-pattern-delete-dialog { width: min(440px, calc(100vw - 32px)); }
 
 .custom-patterns-card { margin: 0; }
-.custom-patterns-card .card__collapse-btn { margin-left: auto; }
+.custom-patterns-card .card__collapse-btn { margin-inline-start: auto; }
 .custom-patterns-card__body { display: flex; flex-direction: column; gap: 10px; }
 .custom-patterns-card__body[hidden] { display: none; }
+.profile-analysis { border-top: 1px solid var(--c-border); padding-top: 8px; }
+.profile-analysis h3 { margin: 0; font-size: 12px; }
 .profile-gray {
   margin: 0;
-  padding: 8px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
   min-width: 0;
 }
-.profile-gray figcaption {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+.profile-gray figcaption,
+.profile-gray__empty {
+  color: var(--c-text-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.profile-gray figcaption span { color: var(--c-text-muted); }
-.profile-gray svg { display: block; width: 100%; height: auto; }
+.profile-gray figcaption { text-align: end; }
+.profile-gray__empty { margin: 0; }
+.profile-gray > svg { display: block; width: 100%; height: auto; }
 .profile-gray__grid { fill: none; stroke: var(--c-border); }
 .profile-gray__ticks { fill: var(--c-text-muted); font-size: 10px; }
 .profile-gray__frame-ticks line { stroke: var(--c-text-muted); }
@@ -8858,10 +8856,16 @@ body {
 .profile-gray__marker { color: var(--c-warn); }
 .profile-gray__marker path { stroke: currentColor; stroke-dasharray: 3 3; }
 .profile-gray__marker circle { fill: currentColor; }
+.profile-gray__marker[data-confirmed="false"] circle { fill: var(--c-bg-elev); stroke: currentColor; }
 .profile-gray__marker--regional { color: var(--c-text-muted); }
 .profile-gray__marker--regional > :is(circle, span) { color: #fff; }
 .profile-gray__marker--regional circle { fill: var(--c-bg-elev); stroke: currentColor; }
 .profile-gray__legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
+.profile-gray__evidence { display: block; color: var(--c-text-dim); }
+.profile-gray__help { margin-top: 8px; font-size: 11px; }
+.profile-gray__help summary { cursor: pointer; }
+.profile-gray__help summary .icon { vertical-align: middle; }
+.profile-gray__help ul { padding-inline-start: 18px; }
 .profile-gray__table-wrap { max-height: 18rem; overflow: auto; margin-top: 8px; }
 .profile-gray__table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .profile-gray__table thead { position: sticky; top: 0; background: var(--c-bg-elev); }

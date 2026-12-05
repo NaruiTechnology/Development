@@ -16,6 +16,10 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     {name: "Al", caption: "Aluminium", brightness: 1.47, removalRateUM3PerNC: 1, grayValueRange: [110, 140]},
     {name: "SiO2", caption: "Silicon dioxide", brightness: 1, grayValueRange: null},
   ];
+  const parameters = {beamCurrent: 150, dwell: 1, overlap: 50, depth: 1e-8, loops: 2};
+  const box = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect", icon: "patternSolidBox",
+    parameters: Object.entries(parameters).map(([name, value]) =>
+      ({name, label: name, type: "float", default: value}))};
   let production = false;
   let store, spotPositions, renderer;
   globalThis.window = {
@@ -28,12 +32,15 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     is_production: production, exposure_session_stream: true, exposure_cell_ranges: false,
     milling_drift_registration: true, milling_registration_resolutions: [16], raster: {}, vector: {},
   });
-  globalThis.fetch = async input => {
+  globalThis.fetch = async (input, options) => {
     const {pathname} = new URL(String(input), "http://example.test");
     if (pathname.endsWith("/current-account"))
       return Response.json({ok: true, registered: true, user: {is_active: true, role: 5}});
     if (pathname === "/api/defaults") return Response.json(defaults());
-    if (pathname.endsWith("/milling-registration")) return Response.json({offset: [0, 0]});
+    if (pathname.endsWith("/milling-registration")) {
+      const {pass_index} = JSON.parse(options.body);
+      return Response.json({offset: pass_index === 2 ? [120, -80] : [0, 0]});
+    }
     if (pathname.endsWith("/profile-images")) return Response.json({
       images: ["2.png", "10.png", "11.png", "12.png"], depthsNM: {"10.png": 87.5}, technologyNodeNM: 48,
     });
@@ -41,7 +48,7 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       requests.push(decodeURIComponent(pathname.split("/").at(-1)));
       return new Response(new Uint8Array([1]), {headers: {"Content-Type": "image/png"}});
     }
-    return Response.json({patterns: [], materials});
+    return Response.json({patterns: pathname === "/api/processing/patterns" ? [box] : [], materials});
   };
   const wave = index => 100 + 60 * Math.cos(2 * Math.PI * index / 8);
   globalThis.createImageBitmap = async () => ({width: 64, height: 32, close() {}});
@@ -83,7 +90,8 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     ({store} = await vite.ssrLoadModule("/src/store/index.ts"));
     ({millingSpotPositions: spotPositions} = await vite.ssrLoadModule("/src/lib/millingLiveView.ts"));
     const {nearestGrayMaterials} = await vite.ssrLoadModule("/src/lib/materialGrayLookup.ts");
-    const {ProfileComparison, profileRegionalTransition, profileTransition} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
+    const {ProfileComparison, profileRegionalTransition, profileTransitionEvidence} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
+    const profileTransition = (samples, index) => profileTransitionEvidence(samples, index)?.kind ?? null;
     assert.deepEqual(nearestGrayMaterials(105, materials).materials.map(material => material.name), ["Si", "Al"]);
     assert.equal(nearestGrayMaterials(90, [{name: "SiO2", grayValueRange: null}]), null);
     const trial = lastGray => {
@@ -118,35 +126,46 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.equal(localized[2].contrastJump, 0, "the whole-area median misses the localized shift");
     assert.equal(profileTransition(localized.slice(0, 3), 2), null);
     assert.equal(profileTransition(localized, 2), "regional");
-    assert.deepEqual(profileRegionalTransition(localized, 2), {tiles: 2, step: 8});
+    assert.deepEqual(profileRegionalTransition(localized, 2), {tiles: 2, step: 8, score: 8});
     assert.equal(profileTransition(regionalTrial(false), 2), null);
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const {profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {updateROI, updateRaster} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
-    const {ProcessingPatternsPanel} = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
+    const {ProcessingPatternsPanel, ProcessingPatternCards} = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
     globalThis.document = imageDocument;
     const samples = () => store.getState().exposure.profileSamples;
     const phase = () => store.getState().exposure.phase;
     const loadDefaults = () => store.dispatch({type: "status/defaults/fulfilled", payload: defaults()});
     const startButton = () => renderer.root.findAllByType("button")
       .find(button => Array.isArray(button.props.children) && button.props.children.includes("Start"));
+    const grayscaleCard = () => renderer.root.findByProps({"data-pattern": "profile"});
+    const grayscaleToggle = () => grayscaleCard().findByProps({className: "card__collapse-btn"});
+    const grayscaleBody = () => grayscaleCard().findByProps({className: "pattern-card__body"});
     const run = async () => {
       assert.equal(startButton().props.disabled, false);
+      act(() => startButton().props.onClick());
+      assert.equal(grayscaleToggle().props["aria-expanded"], true);
+      assert.equal(grayscaleBody().props.hidden, false);
       await act(async () => {
-        startButton().props.onClick();
         for (let i = 0; i < 400 && ["preparing", "running"].includes(phase()); i++)
           await new Promise(resolve => setTimeout(resolve, 10));
       });
       assert.equal(phase(), "completed", store.getState().exposure.error);
     };
 
+    const renderPanel = imageAvailable => React.createElement(Provider, {store},
+      React.createElement(React.Fragment, null,
+        React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable}),
+        React.createElement(ProcessingPatternCards, {disabled: false})));
     loadDefaults();
     await act(async () => {
-      renderer = create(React.createElement(Provider, {store},
-        React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable: false})));
+      renderer = create(renderPanel(false));
     });
     await act(async () => renderer.root.findByProps({id: "pattern-table-tab-custom"}).props.onClick());
+    assert.equal(grayscaleToggle().props["aria-expanded"], false);
+    assert.equal(grayscaleBody().props.hidden, true);
+    assert.ok(grayscaleBody().findByProps({className: "profile-analysis"}));
     await run();
     assert.deepEqual(requests, ["2.png", "10.png", "11.png", "12.png"]);
     assert.equal(samples()[0].contrastJump, null);
@@ -154,12 +173,13 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.equal(samples()[2].image, "11.png");
     assert.ok(Math.abs(samples()[2].contrastJump + 30) < 1, "the reference cancels whole-frame brightness drift");
     assert.ok(Math.abs(samples()[3].contrastJump) < 1, "the fourth frame only changed common-mode brightness");
-    const comparison = () => renderer.root.findByProps({className: "profile-gray"});
+    const comparison = () => grayscaleBody().findByProps({className: "profile-gray"});
     const axisTicks = () => comparison().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
       .findAllByType("text").map(tick => tick.props.children);
     assert.deepEqual(axisTicks(), ["1", "2", "3", "4"]);
     assert.equal(comparison().findAllByProps({className: "profile-gray__limit"}).length, 2);
-    assert.equal(comparison().findByType("title").props.children, "11.png · Layer boundary candidate");
+    assert.match(comparison().findByType("title").props.children, /11\.png · Layer boundary candidate · Confirmed/);
+    assert.equal(comparison().findByProps({className: "profile-gray__help"}).findAllByType("li").length, 3);
     assert.ok(comparison().findAllByType("th").some(node => node.props.children === "Depth (nm)"));
     const depthCells = () => comparison().findByType("tbody").findAllByType("tr")
       .map(row => row.findAllByType("td").at(-1).props.children);
@@ -171,10 +191,6 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
 
     const {LensLookup: lensLookup} = JSON.parse(readFileSync(new URL(
       "../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
-    const parameters = {beamCurrent: 150, dwell: 1, overlap: 50, depth: 1e-8, loops: 2};
-    const box = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect", icon: "patternSolidBox",
-      parameters: Object.entries(parameters).map(([name, value]) =>
-        ({name, label: name, type: "float", default: value}))};
     const recipeButtons = () => comparison().findAllByProps({className: "btn profile-gray__recipe-depth"});
     await act(async () => {
       store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [box], materials, lensLookup},
@@ -206,21 +222,28 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     await act(async () => {
       loadDefaults();
       store.dispatch(fetchProcessingPatterns.fulfilled({
-        patterns: [{...box, key: "box"}],
+        patterns: [box, {...box, key: "box"}],
         materials, lensLookup,
       }, store.getState().processing.recipeRequestId ?? "spectrum-test"));
       store.dispatch(updateROI({x_origin: 0, x_end: 1, y_origin: 0, y_end: 1}));
       store.dispatch(updateRaster({resolution: 64}));
-      store.dispatch(setMillingDriftLimitUm(0));
+      store.dispatch(setMillingDriftLimitUm(0.02));
       store.dispatch(createPatternRoi({key: "box", roi: {x_start: 0.3, x_end: 0.6, y_start: 0.3, y_end: 0.6}}));
-      renderer.update(React.createElement(Provider, {store},
-        React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable: true})));
+      renderer.update(renderPanel(true));
     });
+    act(() => grayscaleToggle().props.onClick());
+    assert.equal(grayscaleBody().props.hidden, true);
     await run();
+    assert.equal(store.getState().processing.activeKey, "box", "opening Profile does not change the milling target");
     assert.deepEqual(requests, ["raster:16", "raster:64", "vector", "raster:64", "raster:16", "vector", "raster:64"]);
     assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
     assert.deepEqual(axisTicks(), ["0", "1", "2"]);
-    assert.ok(rawCaptureWindows.every(roi => JSON.stringify(roi) === JSON.stringify(rawCaptureWindows[0])));
+    const [nominalRoi, firstPassRoi, secondPassRoi] = rawCaptureWindows;
+    assert.deepEqual(firstPassRoi, nominalRoi);
+    assert.deepEqual(secondPassRoi, {
+      x_start: nominalRoi.x_start + 120, x_end: nominalRoi.x_end + 120,
+      y_start: nominalRoi.y_start - 80, y_end: nominalRoi.y_end - 80,
+    });
     assert.ok(rawCaptureWindows[0].x_start < 0.3 * 16383 && rawCaptureWindows[0].x_end > 0.6 * 16383);
     assert.equal(samples()[2].grayLevel, 120);
     assert.equal(samples()[2].contrastJump, 0);
@@ -240,10 +263,13 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     const candidatePasses = () => comparison().findByType("tbody").findAllByType("th").map(row => row.props.children);
     await act(async () => recordLivePass(3, 12, 12));
     assert.deepEqual(candidatePasses(), ["Pass 3"], "a strong jump appears immediately");
+    assert.deepEqual(store.getState().exposure.profileCandidates[0].transition,
+      {kind: "jump", score: 12 / 9, confirmed: false});
     await act(async () => {
       recordLivePass(4, 0, 12);
       recordLivePass(5, 7, 19);
     });
+    assert.equal(store.getState().exposure.profileCandidates[0].transition.confirmed, true);
     assert.deepEqual(candidatePasses(), ["Pass 3"], "a smaller jump waits for confirmation");
     await act(async () => {
       recordLivePass(6, 0, 19);
@@ -253,6 +279,21 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.ok(samples()[0].pass > 5, "early passes have left the plot window");
     assert.deepEqual(candidatePasses(), ["Pass 3", "Pass 5"]);
     assert.ok(depthCells().every(value => value !== "—"));
+    const [firstCandidate] = store.getState().exposure.profileCandidates;
+    assert.equal(firstCandidate.previousDepthNM, 2 * depthPerPassNM);
+
+    const gapComparison = new ProfileComparison();
+    gapComparison.measure(new Uint16Array(64 * 64).fill(100), 64, 64);
+    assert.equal(gapComparison.alignmentGap().alignmentUnavailable, true);
+    assert.equal(gapComparison.measure(new Uint16Array(64 * 64).fill(200), 64, 64).contrastJump, null);
+    const thin = [0, 0, 12, 0, 0].map((gray, pass, sequence) => ({
+      pass, regions: [], referenceRelativeGray: gray, referenceThreshold: 9,
+      contrastJump: pass ? gray - sequence[pass - 1] : null,
+    }));
+    for (const index of [2, 3]) {
+      assert.equal(profileTransitionEvidence(thin, index)?.kind, "jump");
+      assert.equal(profileTransitionEvidence(thin, index)?.confirmed, false);
+    }
   } finally {
     await act(async () => renderer?.unmount());
     await vite.close();

@@ -25,6 +25,7 @@ import {
   type RingRoi,
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
+import { setProfileExpanded } from "../store/exposureSlice";
 import { fetchProcessingPatterns, setPatternMaterial, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField } from "./NumberStepperField";
@@ -41,6 +42,7 @@ import { prepareExposureSequence, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_P
 import { ExposureControls, MillingRegistrationPanel } from "./ExposureControls";
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
 import { LoadingSpinner } from "./LoadingSpinner";
+import { ProfileComparisonChart } from "./ProfileComparisonChart";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -282,7 +284,9 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const isActiveExposurePattern = activeExposureNode?.id.startsWith(`${spec.key}:`) ?? false;
   const typeCaption = tr(`processing.pattern.${instance?.typeKey ?? spec.key}`, spec.caption);
   const caption = indexed ? `${typeCaption} - ${instance?.index}` : typeCaption;
-  const label = active ? t("processing.collapse") : t("processing.expand");
+  const profile = instance?.typeKey === PROFILE_PATTERN_KEY;
+  const expanded = active || (profile && exposureState.profileExpanded);
+  const label = expanded ? t("processing.collapse") : t("processing.expand");
   const activeMaterialName = instance?.material || materials[0]?.name;
   const selectedMaterial = activeMaterialName ? materials.find(material => material.name === activeMaterialName) : undefined;
   const materialRemovalRates = useMemo(() => Object.fromEntries(materials
@@ -301,7 +305,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   }, [spec, instance, lensLookup, scanField, simulation, stairPresets, materials, materialRemovalRates]);
   const plannedPasses = planned.passes;
   if (!instance) return null;
-  const profile = instance.typeKey === PROFILE_PATTERN_KEY;
   const materialBrightness = selectedMaterial?.brightness;
   const parametersId = `pattern-parameters-${encodeURIComponent(spec.key)}`;
   const targetGrayLevel = instance.AvgGray !== null && materialBrightness !== undefined
@@ -331,17 +334,23 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
         <button
           type="button"
           className="card__collapse-btn"
-          aria-expanded={active}
+          aria-expanded={expanded}
           aria-label={`${caption}: ${label}`}
           data-tooltip={`${caption}: ${label}`}
           data-styled-tooltip="true"
-          disabled={disabled}
-          onClick={() => dispatch(selectPattern(active ? null : spec.key))}
+          disabled={disabled && (!profile || active)}
+          onClick={() => {
+            if (profile) {
+              dispatch(setProfileExpanded(!expanded && disabled));
+              if (disabled || (expanded && !active)) return;
+            }
+            dispatch(selectPattern(active ? null : spec.key));
+          }}
         >
           <Icon name="chevronDown" />
         </button>
       </div>
-      <div className="pattern-card__body" hidden={!active}>
+      <div className="pattern-card__body" hidden={!expanded}>
         {workflows.some(workflow => workflow.name !== "default") && <details className="pattern-image-guided" open={instance.workflowEnabled && instance.workflow !== "default"}>
           <summary>{tr("processing.imageGuided.title", "Image-guided removal (Scan only)")}</summary>
           <p className="pattern-image-guided__note">{tr("processing.imageGuided.note", "These gray-level workflow settings act on the Scan image path. Exposure Start uses the step recipe and ignores them.")}</p>
@@ -460,6 +469,10 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           stairSteps={instance.stairSteps}
           defaultMaterial={spec.model === "StairCutModel" ? materials[0]?.name : activeMaterialName} simulation={simulation} />
         <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\nAvgGray: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
+        {profile && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
+          <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
+          <ProfileComparisonChart patternKey={spec.key} />
+        </section>}
       </div>
     </div>
   );

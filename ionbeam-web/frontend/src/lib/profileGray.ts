@@ -19,6 +19,7 @@ interface ProfileContrast {
 export interface ProfileMeasurement extends ProfileContrast {
   grayLevel: number | null;
   regions: ProfileContrast[];
+  alignmentUnavailable?: true;
 }
 
 export type ProfileSample = ProfileMeasurement & (
@@ -82,6 +83,13 @@ export class ProfileComparison {
   private referenceNoise: number[] = [];
 
   constructor(private readonly toLookupGray: (value: number) => number = Math.round) {}
+
+  alignmentGap(): ProfileMeasurement {
+    this.previous = undefined;
+    this.referenceNoise = [];
+    return {grayLevel: null, referenceRelativeGray: null, contrastJump: null, referenceThreshold: null,
+      regions: [], alignmentUnavailable: true};
+  }
 
   measure(pixels: ArrayLike<number>, width: number, height: number, strip = DEFAULT_STRIP): ProfileMeasurement {
     const top = Math.floor(height / 4);
@@ -171,28 +179,39 @@ export function profileRegionalTransition(samples: readonly ProfileSample[], ind
   if (window.some(sample => sample.regions.length !== 2 * REGION_COLUMNS)) return null;
   const steps = samples[index].regions.map((_, tile) =>
     persistentStep(window.map(sample => sample.regions[tile]), 2, 0.5));
-  const supported = steps.filter((step, tile): step is number => {
-    if (step === null) return false;
+  const supported = steps.flatMap((step, tile) => {
+    if (step === null) return [];
     const column = tile % REGION_COLUMNS;
     const oppositeRow = (tile + REGION_COLUMNS) % steps.length;
     const neighbors = [steps[oppositeRow]];
     if (column > 0) neighbors.push(steps[tile - 1]);
     if (column < REGION_COLUMNS - 1) neighbors.push(steps[tile + 1]);
-    return neighbors.some(other => other !== null && Math.sign(other) === Math.sign(step));
+    return neighbors.some(other => other !== null && Math.sign(other) === Math.sign(step))
+      ? [{step, score: Math.abs(step) / window[2].regions[tile].referenceThreshold!}] : [];
   });
   if (!supported.length) return null;
-  return {tiles: supported.length, step: supported.reduce((peak, step) =>
-    Math.abs(step) > Math.abs(peak) ? step : peak, 0)};
+  const strongest = supported.reduce((peak, tile) => tile.score > peak.score ? tile : peak);
+  return {tiles: supported.length, ...strongest};
 }
 
 export type ProfileTransitionKind = "jump" | "persistent" | "regional";
 
-export function profileTransition(samples: readonly ProfileSample[], index: number): ProfileTransitionKind | null {
+export interface ProfileTransitionEvidence {
+  kind: ProfileTransitionKind;
+  score: number;
+  confirmed: boolean;
+}
+
+export function profileTransitionEvidence(samples: readonly ProfileSample[], index: number): ProfileTransitionEvidence | null {
   const {contrastJump, referenceThreshold} = samples[index];
   if (contrastJump === null || referenceThreshold === null) return null;
-  if (Math.abs(contrastJump) >= referenceThreshold) return "jump";
-  if (persistentStep(samples, index, 1) !== null) return "persistent";
-  return profileRegionalTransition(samples, index) ? "regional" : null;
+  const sustained = persistentStep(samples, index, 1);
+  const regional = profileRegionalTransition(samples, index);
+  const score = Math.abs(contrastJump) / referenceThreshold;
+  if (score >= 1) return {kind: "jump", score,
+    confirmed: sustained !== null || (regional !== null && Math.sign(regional.step) === Math.sign(contrastJump))};
+  if (sustained !== null) return {kind: "persistent", score: Math.abs(sustained) / referenceThreshold, confirmed: true};
+  return regional && {kind: "regional", score: regional.score, confirmed: true};
 }
 
 async function profileResponse(path: string, signal: AbortSignal) {
