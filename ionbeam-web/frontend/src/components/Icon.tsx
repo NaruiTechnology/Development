@@ -15,6 +15,7 @@ type IconName =
   | "cog"
   | "commentTool"
   | "crop"
+  | "database"
   | "download"
   | "dock"
   | "edit"
@@ -167,6 +168,10 @@ const paths: Partial<Record<IconName, JSX.Element>> = {
     />
   ),
   crop: <path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14" />,
+  database: <>
+    <ellipse cx="12" cy="5" rx="8" ry="3" />
+    <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+  </>,
   download: <path d="M12 3v11m0 0l-4-4m4 4l4-4M5 19h14" />,
   edit: (
     <>

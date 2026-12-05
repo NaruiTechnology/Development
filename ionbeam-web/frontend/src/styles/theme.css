@@ -8844,7 +8844,9 @@ body {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.profile-gray figcaption { text-align: end; }
+.profile-gray figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.profile-gray figcaption span:last-child { margin-inline-start: auto; }
+.profile-gray__saved-label { color: var(--c-accent); }
 .profile-gray__empty { margin: 0; }
 .profile-gray__plot { overflow-x: auto; }
 .profile-gray__plot > svg { display: block; width: 100%; height: auto; }
@@ -8853,6 +8855,9 @@ body {
 .profile-gray__frame-ticks line { stroke: var(--c-text-muted); }
 .profile-gray__frame-ticks text { fill: var(--c-text); }
 .profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.profile-gray__level-line { fill: none; stroke: var(--c-success); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.profile-gray__level-ticks { fill: var(--c-success); }
+.profile-gray__level-legend { color: var(--c-success); }
 .profile-gray__limit { fill: none; stroke: var(--c-text-muted); stroke-dasharray: 4 3; }
 .profile-gray__marker { color: var(--c-warn); }
 .profile-gray__marker path { stroke: currentColor; stroke-dasharray: 3 3; }
@@ -8874,14 +8879,15 @@ body {
 .profile-gray__help summary { cursor: pointer; }
 .profile-gray__help summary .icon { vertical-align: middle; }
 .profile-gray__help ul { padding-inline-start: 18px; }
-.profile-gray__table-wrap { max-height: 18rem; overflow: auto; margin-top: 8px; }
-.profile-gray__table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.profile-gray__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.profile-gray__actions .btn:not(.btn--primary) { font-size: 11px; }
+.profile-gray__actions .btn[aria-pressed] { margin-inline-start: auto; }
+.profile-gray__actions .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--c-accent); }
+.profile-gray__table-wrap { max-height: 18rem; overflow: auto; }
+.profile-gray__table { width: 100%; border-collapse: collapse; }
 .profile-gray__table thead { position: sticky; top: 0; background: var(--c-bg-elev); }
 .profile-gray__table :is(th, td) { padding: 4px; border-bottom: 1px solid var(--c-border); text-align: right; }
-.profile-gray__table th:first-child { text-align: left; overflow-wrap: anywhere; }
-.profile-gray__transition-row { color: var(--c-text-dim); }
-.profile-gray__transition-row th { font-weight: 400; }
-.profile-gray__transition-row td { white-space: nowrap; }
+.profile-gray__table th { text-align: left; }
 .profile-gray__transition { margin: 8px 0 0; font-size: 12px; color: var(--c-warn); }
 .profile-gray__transition span { display: block; color: var(--c-text-muted); }
 .profile-gray__depth-note { display: block; margin-top: 6px; color: var(--c-text-muted); font-size: 11px; }

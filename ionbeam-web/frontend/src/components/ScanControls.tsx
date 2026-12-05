@@ -1623,7 +1623,7 @@ export function ScanControls({
         if (selected?.id) {
           setRegion(selected.site);
           setEquipmentId(String(selected.id));
-          setSelectedEquipmentId(selected.id);
+          setSelectedEquipmentId(selected.id, selected.site);
         }
       })
       .catch(() => {
@@ -1635,12 +1635,27 @@ export function ScanControls({
     };
   }, []);
 
+  useEffect(() => {
+    const synchronize = () => {
+      const selected = equipment.find(row => row.id === selectedEquipmentId());
+      if (!selected?.id) return;
+      setEquipmentId(String(selected.id));
+      setRegion(selected.site);
+    };
+    window.addEventListener("ionbeam:equipment-changed", synchronize);
+    window.addEventListener("storage", synchronize);
+    return () => {
+      window.removeEventListener("ionbeam:equipment-changed", synchronize);
+      window.removeEventListener("storage", synchronize);
+    };
+  }, [equipment]);
+
   function onRegionChange(value: string) {
     setRegion(value);
     const selected = equipment.find((row) => row.site === value);
     if (selected?.id) {
       setEquipmentId(String(selected.id));
-      setSelectedEquipmentId(selected.id);
+      setSelectedEquipmentId(selected.id, selected.site);
     } else {
       setEquipmentId("");
     }
@@ -1649,7 +1664,7 @@ export function ScanControls({
   function onEquipmentChange(value: string) {
     setEquipmentId(value);
     const id = Number(value);
-    if (Number.isInteger(id) && id > 0) setSelectedEquipmentId(id);
+    if (Number.isInteger(id) && id > 0) setSelectedEquipmentId(id, region);
   }
 
   async function refreshScanPrivilege(): Promise<boolean> {

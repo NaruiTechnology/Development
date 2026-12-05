@@ -197,10 +197,13 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
 
     async def _loadSchema(self, dbName, schemaFile, seedFile, timeout):
         try:
+            profileFile = self._resolveSqlFile("Development/IobeamAdmin/Sql/013_pattern_gray_profiles.sql")
             with open(schemaFile, "r", encoding="utf-8") as f:
                 schemaSql = f.read()
             with open(seedFile, "r", encoding="utf-8") as f:
                 seedSql = f.read()
+            with open(profileFile, "r", encoding="utf-8") as f:
+                profileSql = f.read()
         except OSError as e:
             self.error("[{}][load-schema] cannot read SQL file: {}".format(
                 type(self).__name__, e))
@@ -211,12 +214,12 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
             "-d", dbName,
             "-v", "ON_ERROR_STOP=1",
         ]
-        self.info("[{}][load-schema] >> {} < {} + {}".format(
-            type(self).__name__, " ".join(loadSchema), schemaFile, seedFile))
+        self.info("[{}][load-schema] >> {} < {} + {} + {}".format(
+            type(self).__name__, " ".join(loadSchema), schemaFile, seedFile, profileFile))
         ok, _, stderr = await self._runExec(
             loadSchema,
             timeout,
-            "{}\n{}".format(schemaSql, seedSql),
+            "\n".join((schemaSql, seedSql, profileSql)),
         )
         if not ok:
             self.error("[{}][load-schema] FAILED.\n{}".format(

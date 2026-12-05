@@ -6,11 +6,13 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
-test("Advanced Milling marks contrast jumps and shows depth for completed live passes", async () => {
-  const previous = Object.fromEntries(["window", "document", "fetch", "createImageBitmap", "WebSocket"]
+test("Profile replays in simulation while other patterns expose and analyze LiveView", async () => {
+  const previous = Object.fromEntries(["window", "document", "fetch", "Image", "createImageBitmap", "WebSocket"]
     .map(key => [key, globalThis[key]]));
   const requests = [];
   const rawCaptureWindows = [];
+  const replayRequests = [];
+  const database = new Map();
   const materials = [
     {name: "Si", caption: "Silicon", brightness: 1, removalRateUM3PerNC: 0.27, grayValueRange: [70, 100]},
     {name: "Al", caption: "Aluminium", brightness: 1.47, removalRateUM3PerNC: 1, grayValueRange: [110, 140]},
@@ -22,18 +24,36 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       ({name, label: name, type: "float", default: value}))};
   let production = false;
   let store, spotPositions, renderer;
+  const browserEvents = new EventTarget();
+  const storage = new Map([
+    ["ionbeam:selectedEquipmentId", "7"],
+    ["ionbeam:selectedEquipmentRegion", JSON.stringify({id: 7, region: "Beijing(北京)"})],
+  ]);
   globalThis.window = {
     location: {hostname: "example.test", protocol: "http:", host: "example.test"},
-    localStorage: {getItem: () => null, setItem() {}},
+    localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
     setInterval, clearInterval, setTimeout, clearTimeout,
-    addEventListener() {}, removeEventListener() {},
+    addEventListener: browserEvents.addEventListener.bind(browserEvents),
+    removeEventListener: browserEvents.removeEventListener.bind(browserEvents),
+    dispatchEvent: browserEvents.dispatchEvent.bind(browserEvents),
   };
   const defaults = () => ({
     is_production: production, exposure_session_stream: true, exposure_cell_ranges: false,
     milling_drift_registration: true, milling_registration_resolutions: [16], raster: {}, vector: {},
   });
   globalThis.fetch = async (input, options) => {
-    const {pathname} = new URL(String(input), "http://example.test");
+    const {pathname, search, searchParams} = new URL(String(input), "http://example.test");
+    if (pathname === "/api/processing/profile-history") {
+      if (searchParams.get("available") === "1") {
+        searchParams.delete("available");
+        return Response.json({available: (database.get(`?${searchParams}`)?.samples.length ?? 0) > 0});
+      }
+      if (options.method === "PUT") {
+        database.set(search, JSON.parse(options.body));
+        return new Response(null, {status: 204});
+      }
+      return Response.json({document: database.get(search) ?? null});
+    }
     if (pathname.endsWith("/current-account"))
       return Response.json({ok: true, registered: true, user: {is_active: true, role: 5}});
     if (pathname === "/api/defaults") return Response.json(defaults());
@@ -41,28 +61,29 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       const {pass_index} = JSON.parse(options.body);
       return Response.json({offset: pass_index === 2 ? [120, -80] : [0, 0]});
     }
-    if (pathname.endsWith("/profile-images")) return Response.json({
-      images: ["2.png", "10.png", "11.png", "12.png"], depthsNM: {"10.png": 87.5}, technologyNodeNM: 48,
-    });
-    if (pathname.includes("/profile-images/")) {
-      requests.push(decodeURIComponent(pathname.split("/").at(-1)));
+    if (pathname === "/api/processing/profile-images") {
+      replayRequests.push(pathname);
+      return Response.json({images: ["1.png", "2.png"], depthsNM: {"2.png": 4}});
+    }
+    if (pathname.startsWith("/api/processing/profile-images/")) {
+      replayRequests.push(pathname);
       return new Response(new Uint8Array([1]), {headers: {"Content-Type": "image/png"}});
+    }
+    if (pathname === "/api/scan/assets/prepare") {
+      return Response.json({asset_id: JSON.parse(options.body).asset_id, cached: true});
     }
     return Response.json({patterns: pathname === "/api/processing/patterns" ? [box] : [], materials});
   };
-  const wave = index => 100 + 60 * Math.cos(2 * Math.PI * index / 8);
-  globalThis.createImageBitmap = async () => ({width: 64, height: 32, close() {}});
+  globalThis.Image = class {
+    naturalWidth = 64;
+    naturalHeight = 64;
+    set src(value) { queueMicrotask(() => this.onload()); }
+  };
+  globalThis.createImageBitmap = async () => ({width: 64, height: 64, close() {}});
   const imageDocument = {createElement: () => ({
     getContext: () => ({
       drawImage() {},
-      getImageData: () => ({
-        data: Uint8ClampedArray.from({length: 64 * 32 * 4}, (_, index) => {
-          const column = Math.floor(index / 4) % 64;
-          const interior = column >= 9 && column < 55;
-          const gray = (interior ? 115 : wave(column)) + 5 * requests.length;
-          return index % 4 === 3 ? 255 : gray - (requests.length > 2 && interior ? 30 : 0);
-        }),
-      }),
+      getImageData: (x, y, width, height) => ({data: new Uint8ClampedArray(width * height * 4).fill(190)}),
     }),
   })};
   globalThis.WebSocket = class {
@@ -73,12 +94,21 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     send(message) {
       const {kind, request} = JSON.parse(message);
       requests.push(kind === "vector" ? kind : `raster:${request.resolution}`);
-      if (kind === "raster" && request.resolution === 64) rawCaptureWindows.push(request.roi);
+      const profileFrame = kind === "raster" && request.resolution === 64;
+      if (profileFrame) {
+        rawCaptureWindows.push(request.roi);
+        assert.equal(request.output_mode, "SixteenBit");
+        assert.equal(Boolean(request.simulation_bitmap_id), !production);
+      }
+      const changedFrame = profileFrame && !production && rawCaptureWindows.length === 3;
       const count = kind === "vector" ? [...spotPositions(request.lattice)].length : request.resolution ** 2;
       queueMicrotask(() => {
         const data = new DataView(new ArrayBuffer(count * 2));
-        for (let index = 0; index < count; index++)
-          data.setUint16(index * 2, kind === "vector" ? 100 : Math.round(120 * 65532 / 255));
+        for (let index = 0; index < count; index++) {
+          const column = index % 64;
+          const gray = changedFrame && column >= 11 && column < 53 ? 90 : 120;
+          data.setUint16(index * 2, kind === "vector" ? 100 : Math.round(gray * 65532 / 255));
+        }
         this.onmessage?.({data: data.buffer});
         this.onmessage?.({data: JSON.stringify({event: "done"})});
       });
@@ -131,15 +161,20 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const {profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const {profileSeriesKey} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+    const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
     const {updateROI, updateRaster} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
     const {ProcessingPatternsPanel, ProcessingPatternCards} = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
     globalThis.document = imageDocument;
-    const samples = () => store.getState().exposure.profileSamples;
+    let patternKey = "profile";
+    const key = () => profileSeriesKey(patternKey);
+    const series = () => store.getState().exposure.profileSeries[key()];
+    const samples = () => series().samples;
     const phase = () => store.getState().exposure.phase;
     const loadDefaults = () => store.dispatch({type: "status/defaults/fulfilled", payload: defaults()});
     const startButton = () => renderer.root.findAllByType("button")
       .find(button => Array.isArray(button.props.children) && button.props.children.includes("Start"));
-    const grayscaleCard = () => renderer.root.findByProps({"data-pattern": "profile"});
+    const grayscaleCard = () => renderer.root.findByProps({"data-pattern": patternKey});
     const grayscaleToggle = () => grayscaleCard().findByProps({className: "card__collapse-btn"});
     const grayscaleBody = () => grayscaleCard().findByProps({className: "pattern-card__body"});
     const run = async () => {
@@ -165,70 +200,90 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     await act(async () => renderer.root.findByProps({id: "pattern-table-tab-custom"}).props.onClick());
     assert.equal(grayscaleToggle().props["aria-expanded"], false);
     assert.equal(grayscaleBody().props.hidden, true);
-    assert.ok(grayscaleBody().findByProps({className: "profile-analysis"}));
+    assert.equal(startButton().props.disabled, true, "Start requires a selected target");
+    await act(async () => grayscaleToggle().props.onClick());
     await run();
-    assert.deepEqual(requests, ["2.png", "10.png", "11.png", "12.png"]);
-    assert.equal(samples()[0].contrastJump, null);
-    assert.equal(Math.round(samples()[0].grayLevel), 120);
-    assert.equal(samples()[2].image, "11.png");
-    assert.ok(Math.abs(samples()[2].contrastJump + 30) < 1, "the reference cancels whole-frame brightness drift");
-    assert.ok(Math.abs(samples()[3].contrastJump) < 1, "the fourth frame only changed common-mode brightness");
-    const comparison = () => grayscaleBody().findByProps({className: "profile-gray"});
-    const axisTicks = () => comparison().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
-      .findAllByType("text").map(tick => tick.props.children);
-    assert.deepEqual(axisTicks(), ["1", "2", "3", "4"]);
-    assert.equal(comparison().findAllByProps({className: "profile-gray__limit"}).length, 2);
-    assert.match(comparison().findByType("title").props.children, /11\.png · Layer boundary candidate · Confirmed/);
-    assert.equal(comparison().findByProps({className: "profile-gray__help"}).findAllByType("li").length, 3);
-    assert.ok(comparison().findAllByType("th").some(node => node.props.children === "Depth (nm)"));
-    const tableRows = () => comparison().findByType("tbody").findAllByType("tr");
-    const sampleRows = () => tableRows().filter(row => row.props.className !== "profile-gray__transition-row");
-    const transitionRows = () => tableRows().filter(row => row.props.className === "profile-gray__transition-row");
-    const depthCells = () => sampleRows().map(row => row.findAllByType("td").at(-1).props.children);
-    assert.ok(comparison().findAllByType("th").some(node => node.props.children === "ID"));
-    assert.deepEqual(comparison().findByProps({className: "profile-gray__marker-values"}).props.children,
-      ["125", " → ", "100"]);
-    assert.deepEqual(sampleRows().map(row => row.findByType("th").props.children), ["1", "2", "3", "4"]);
-    assert.deepEqual(tableRows().slice(3, 5), transitionRows(), "both transition details follow their frame");
-    assert.deepEqual(transitionRows().map(row => row.findByType("th").props.children), ["Before", "After"]);
-    const transitionJumps = () => transitionRows().map(row => row.findAllByType("td")[1].props.children);
-    assert.deepEqual(transitionJumps(), ["0", "-30"]);
-    const depthInputs = () => comparison().findByProps({className: "profile-gray__replay-depth"}).findAllByType("input");
-    assert.equal(depthInputs()[0].props.value, "3");
-    assert.ok(depthInputs().every(input => input.props.className.includes("number-stepper__input")));
-    assert.deepEqual(depthCells(), ["3", "87.5", "—", "—"]);
-    assert.ok(comparison().findAllByType("span").some(span => span.props.children === "Four-frame step -30"));
-
+    assert.deepEqual(requests, [], "Profile replay starts without raster or exposure requests");
+    assert.deepEqual(replayRequests, [
+      "/api/processing/profile-images", "/api/processing/profile-images/1.png", "/api/processing/profile-images/2.png",
+    ]);
+    assert.deepEqual(samples().map(sample => sample.image), ["1.png", "2.png"]);
+    assert.equal(samples()[1].recordedDepthNM, 4);
+    assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
     const {LensLookup: lensLookup} = JSON.parse(readFileSync(new URL(
       "../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
-    const recipeButtons = () => comparison().findAllByProps({className: "btn profile-gray__recipe-depth"});
+    const roi = {x_start: 0.3, x_end: 0.6, y_start: 0.3, y_end: 0.6};
     await act(async () => {
       store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [box], materials, lensLookup},
-        store.getState().processing.recipeRequestId ?? "replay-depth"));
+        store.getState().processing.recipeRequestId ?? "live-profile"));
+      store.dispatch(updateROI({x_origin: 0, x_end: 1, y_origin: 0, y_end: 1, imageDataUrl: "data:image/png;base64,test"}));
+      store.dispatch(updateRaster({resolution: 64}));
+      store.dispatch(setMillingDriftLimitUm(0.02));
+      store.dispatch(createPatternRoi({key: "solidBox", roi}));
+      renderer.update(renderPanel(true));
     });
-    assert.equal(recipeButtons().length, 0, "the starting depth enables the recipe estimate automatically");
-    assert.deepEqual(depthInputs().map(input => input.props.value), ["3", "0.132"]);
-    assert.deepEqual(depthCells().slice(0, 2), ["3", "87.5"], "recorded depth takes precedence over the recipe");
-    assert.equal(depthCells()[2], "3.264");
-    assert.deepEqual(transitionRows().map(row => row.findAllByType("td").at(-1).props.children), ["87.5", "3.264"]);
-    assert.ok(Number(depthCells()[3]) > Number(depthCells()[2]));
+    patternKey = "solidBox";
+    await run();
+    const expectedRequests = ["raster:16", "raster:64", "vector", "raster:64", "raster:16", "vector", "raster:64"];
+    assert.deepEqual(requests, expectedRequests, "simulation runs the same exposure and capture sequence");
+    assert.equal(replayRequests.length, 3, "other patterns use raw LiveView in simulation");
+    assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
+    assert.deepEqual(samples().map(sample => sample.grayLevel), [120, 120, 90], "measurements come from the returned ADC samples");
+    assert.equal(samples()[0].contrastJump, null);
+    assert.equal(samples()[1].contrastJump, 0);
+    assert.ok(samples()[2].contrastJump < -7000);
+    const comparison = () => grayscaleBody().findByProps({className: "profile-gray"});
+    const parameterBody = grayscaleBody().findByProps({className: "pattern-parameters-card__body"});
+    assert.ok(parameterBody.findByProps({className: "pattern-card__readout"}));
+    const axisTicks = () => comparison().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
+      .findAllByType("text").map(tick => tick.props.children);
+    assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    assert.equal(comparison().findAllByProps({className: "profile-gray__limit"}).length, 2);
+    assert.match(comparison().findByType("title").props.children, /Pass 2 · Layer boundary candidate/);
+    assert.deepEqual(comparison().findByProps({className: "profile-gray__marker-values"}).props.children,
+      ["120", " → ", "90"]);
+    const list = comparison().findAllByType("details").find(item => item.findByType("summary").props.children === "Layer transition list");
+    assert.equal(list.props.open, undefined, "the list is collapsed by default");
+    assert.deepEqual(list.findByType("tbody").findAllByType("tr").map(row => row.findAllByType("td")[0].props.children),
+      ["120", "90"]);
+    const button = label => grayscaleBody().findAllByType("button").find(({props}) =>
+      [props.children].flat().includes(label));
+    const click = label => act(async () => button(label).props.onClick());
+    assert.equal(button("Load saved plot").props.disabled, true);
+    await click("Save");
+    assert.equal(database.size, 1);
+    const [savedQuery] = database.keys();
+    assert.equal(new URLSearchParams(savedQuery).get("equipmentId"), "7");
+    assert.equal(new URLSearchParams(savedQuery).get("region"), "Beijing(北京)");
+    assert.equal(new URLSearchParams(savedQuery).get("patternKey"), "solidBox");
+    assert.deepEqual(database.get(savedQuery), {samples: samples()});
+    const emptyQuery = new URLSearchParams(savedQuery);
+    emptyQuery.set("equipmentId", "8");
+    emptyQuery.set("region", "Shanghai(上海)");
+    database.set(`?${emptyQuery}`, {samples: []});
+    await act(async () => setSelectedEquipmentId(8, "Shanghai(上海)"));
+    assert.equal(button("Load saved plot").props.disabled, true, "an empty saved record cannot be loaded");
+    assert.equal(grayscaleBody().findAllByProps({className: "profile-gray"}).length, 0,
+      "another SCAN region does not display or reload this run");
+    await act(async () => setSelectedEquipmentId(7, "Beijing(北京)"));
     await act(async () => {
-      const [first, step] = depthInputs();
-      first.props.onChange({target: {value: "100"}});
-      step.props.onChange({target: {value: "-10"}});
+      store.dispatch(profileSampleRecorded({key: key(), sample: {...samples().at(-1), pass: 3, contrastJump: 0}}));
     });
-    assert.deepEqual(depthCells(), ["100", "87.5", "80", "70"]);
-    assert.ok(comparison().findAllByType("span").some(span => span.props.children === "Depth interval 80–87.5 nm"));
-    await act(async () => {
-      const previous = samples().at(-1);
-      for (const [index, image] of ["13.png", "14.png", "15.png", "16.png", "17.png", "18.png", "19.png"].entries())
-        store.dispatch(profileSampleRecorded({...previous, image, replayIndex: 4 + index, contrastJump: 0}));
-    });
-    const rows = sampleRows();
-    assert.equal(rows.length, 11);
-    assert.equal(rows[4].findByType("th").props.children, "5", "the fifth replay frame stays in the table");
+    assert.equal(samples().length, 4);
+    await click("Load saved plot");
+    assert.equal(samples().length, 4, "loading a snapshot preserves the live plot in memory");
+    assert.equal(button("Unload saved plot").props["aria-pressed"], true);
+    assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
+    assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    await click("Unload saved plot");
+    assert.equal(button("Load saved plot").props["aria-pressed"], false);
+    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"]);
+    database.delete(savedQuery);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    assert.equal(button("Load saved plot").props.disabled, true, "returning to the app rechecks saved data");
 
     requests.length = 0;
+    rawCaptureWindows.length = 0;
     production = true;
     await act(async () => {
       loadDefaults();
@@ -242,11 +297,10 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
       store.dispatch(createPatternRoi({key: "box", roi: {x_start: 0.3, x_end: 0.6, y_start: 0.3, y_end: 0.6}}));
       renderer.update(renderPanel(true));
     });
-    act(() => grayscaleToggle().props.onClick());
-    assert.equal(grayscaleBody().props.hidden, true);
+    patternKey = "box";
     await run();
     assert.equal(store.getState().processing.activeKey, "box", "opening Profile does not change the milling target");
-    assert.deepEqual(requests, ["raster:16", "raster:64", "vector", "raster:64", "raster:16", "vector", "raster:64"]);
+    assert.deepEqual(requests, expectedRequests);
     assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
     assert.deepEqual(axisTicks(), ["0", "1", "2"]);
     const [nominalRoi, firstPassRoi, secondPassRoi] = rawCaptureWindows;
@@ -262,38 +316,36 @@ test("Advanced Milling marks contrast jumps and shows depth for completed live p
     const {plan} = store.getState().exposure.progress[0].exposure;
     const depthPerPassNM = plan.dosePerPass * 0.27 * 1000;
     assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, depthPerPassNM, 2 * depthPerPassNM]);
-    assert.deepEqual(depthCells(), ["No layer boundary candidates yet."]);
+    assert.equal(comparison().findAllByType("title").length, 0);
     assert.equal(comparison().findAllByProps({className: "profile-gray__replay-depth"}).length, 0);
 
     const recordLivePass = (pass, contrastJump, referenceRelativeGray) => {
-      store.dispatch(profileSampleRecorded({
+      store.dispatch(profileSampleRecorded({key: key(), sample: {
         ...samples().at(-1), pass, estimatedDepthNM: pass * depthPerPassNM,
         grayLevel: 120 + referenceRelativeGray, contrastJump, referenceRelativeGray, referenceThreshold: 9,
-      }));
+      }}));
     };
-    const candidatePasses = () => sampleRows().flatMap(row => row.findAllByType("th").map(cell => cell.props.children));
+    const candidatePasses = () => series().candidates.map(candidate => candidate.pass);
     await act(async () => recordLivePass(3, 12, 12));
-    assert.deepEqual(candidatePasses(), ["3"], "a strong jump appears immediately");
-    assert.deepEqual(store.getState().exposure.profileCandidates[0].transition,
+    assert.deepEqual(candidatePasses(), [3], "a strong jump appears immediately");
+    assert.deepEqual(series().candidates[0].transition,
       {kind: "jump", score: 12 / 9, confirmed: false});
     await act(async () => {
       recordLivePass(4, 0, 12);
       recordLivePass(5, 7, 19);
     });
-    assert.equal(store.getState().exposure.profileCandidates[0].transition.confirmed, true);
-    assert.deepEqual(candidatePasses(), ["3"], "a smaller jump waits for confirmation");
+    assert.equal(series().candidates[0].transition.confirmed, true);
+    assert.deepEqual(candidatePasses(), [3], "a smaller jump waits for confirmation");
     await act(async () => {
       recordLivePass(6, 0, 19);
       for (let pass = 7; pass <= 130; pass++) recordLivePass(pass, 0, 19);
     });
-    assert.equal(samples().length, 120);
-    assert.ok(samples()[0].pass > 5, "early passes have left the plot window");
-    assert.deepEqual(candidatePasses(), ["3", "5"]);
-    assert.ok(depthCells().every(value => value !== "—"));
-    assert.deepEqual(transitionRows().map(row => row.findAllByType("td")[0].props.children),
-      ["120", "132", "132", "139"]);
-    assert.deepEqual(transitionJumps(), ["0", "12", "0", "7"]);
-    const [firstCandidate] = store.getState().exposure.profileCandidates;
+    assert.equal(samples().length, 131);
+    assert.deepEqual(candidatePasses(), [3, 5]);
+    assert.equal(comparison().findAllByType("title").length, 0, "early passes have left the plot window");
+    await click("Earlier frames");
+    assert.equal(comparison().findAllByType("title").length, 2);
+    const [firstCandidate] = series().candidates;
     assert.equal(firstCandidate.previousDepthNM, 2 * depthPerPassNM);
 
     const gapComparison = new ProfileComparison();

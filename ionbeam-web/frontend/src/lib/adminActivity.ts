@@ -8,6 +8,7 @@ interface StoredAdminUser {
 export type ActivityScanKind = "raster" | "vector";
 
 const SELECTED_EQUIPMENT_KEY = "ionbeam:selectedEquipmentId";
+const SELECTED_EQUIPMENT_REGION_KEY = "ionbeam:selectedEquipmentRegion";
 
 export function recordScanActivity(kind: ActivityScanKind): void {
   const userId = currentAdminUserId();
@@ -45,9 +46,19 @@ export function selectedEquipmentId(): number | null {
   return currentEquipmentId();
 }
 
-export function setSelectedEquipmentId(id: number): void {
+export function selectedEquipmentRegion(): string {
+  try {
+    const selection = JSON.parse(window.localStorage.getItem(SELECTED_EQUIPMENT_REGION_KEY) ?? "null");
+    return selection?.id === currentEquipmentId() && typeof selection?.region === "string" ? selection.region : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setSelectedEquipmentId(id: number, region = ""): void {
   try {
     window.localStorage.setItem(SELECTED_EQUIPMENT_KEY, String(id));
+    window.localStorage.setItem(SELECTED_EQUIPMENT_REGION_KEY, JSON.stringify({id, region}));
     window.dispatchEvent(new Event("ionbeam:equipment-changed"));
   } catch {
     /* ignore storage failures */

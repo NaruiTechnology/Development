@@ -43,6 +43,15 @@ The archive includes the Profile simulation replay frames and any depth metadata
 from `Development/unitest/Profile`. Web setup checks that extraction provided the
 replay PNGs before installing dependencies or building the web app.
 
+The admin database uses `013_pattern_gray_profiles.sql` for saved grayscale
+plots. Local database provisioning and the backend's admin schema setup both
+apply it. Each pattern keeps one saved plot for the Equipment and Region chosen
+in SCAN. Saving again replaces the stored plot for that combination.
+In simulation, Advanced Milling Start replays the packaged PNGs when Profile
+is selected. Other simulated patterns and all production patterns execute the
+selected exposure and analyze raw LiveView captures before the first pass and
+after each completed pass.
+
 To carry the target's prepared credentials in the handoff package, pass a
 mode-600 secrets file explicitly:
 

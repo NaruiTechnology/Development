@@ -1,6 +1,7 @@
 import { registerPatternRecipeRoutes } from "./patternRecipeRoutes";
 import { registerCustomPatternRoutes } from "./customPatternRoutes";
 import { registerProfileImageRoutes } from "./profileImageRoutes";
+import { registerProfileHistoryRoutes } from "./profileHistoryRoutes";
 import { getPatternRecipes, getOptionalPatternRecipes } from "./patternRecipeRepository";
 /**
  * Entry point for the Node proxy / static server.
@@ -1372,6 +1373,7 @@ app.use("/api/scan/assets", requireScanPrivilege);
 app.use("/api/scan/queues", requireScanPrivilege);
 registerProfileImageRoutes(app, requireScanPrivilege, async () =>
   config.mock || readRecordValue((await readWithBackup()).data).IsProduction === false);
+registerProfileHistoryRoutes(app, requireScanPrivilege, sendConfigError);
 recoverInterruptedScanQueues();
 
 app.post("/api/scan/queues", async (req, res) => {

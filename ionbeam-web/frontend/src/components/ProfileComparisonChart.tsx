@@ -1,24 +1,81 @@
-import { Fragment, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { apiUrl } from "../lib/backendUrl";
+import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
+import { scanAuthHeaders } from "../lib/authIdentity";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { profileRegionalTransition, profileStepResponse, profileTransitionEvidence,
   type ProfileSample, type ProfileTransitionEvidence, type ProfileTransitionKind } from "../lib/profileGray";
+import { profileSeriesKey, subscribeProfileEquipment } from "../lib/profileScope";
 import { useAppSelector } from "../store";
+import { buildProfileSeries, exposureBusy, type ProfileDocument } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { NumberStepperInput } from "./NumberStepperField";
 
 const DEFAULT_REPLAY_START_DEPTH_NM = "3";
+const PLOT_WINDOW = 120;
+const NO_SAMPLES: ProfileSample[] = [];
 
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
+  const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
+  const region = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentRegion);
+  const scopeKey = profileSeriesKey(patternKey, region, equipmentId);
+  return <ProfileChart key={scopeKey} {...{patternKey, equipmentId, region, scopeKey}} />;
+}
+
+function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
+  patternKey: string; equipmentId: number | null; region: string; scopeKey: string;
+}) {
   const {t, fmt} = useTranslation();
-  const samples = useAppSelector(s => s.exposure.profileSamples);
-  const candidates = useAppSelector(s => s.exposure.profileCandidates);
-  const candidatesByPass = useMemo(() => new Map(candidates.map(candidate => [candidate.pass, candidate])), [candidates]);
+  const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
+  const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
+  const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
+  const [savedAvailable, setSavedAvailable] = useState(false);
+  const series = savedSeries ?? liveSeries;
+  const allSamples = series?.samples ?? NO_SAMPLES;
+  const candidates = series?.candidates;
+  const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
   const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
-  const [enteredFirstDepth, setFirstDepth] = useState<string | null>(null);
-  const [enteredDepthStep, setDepthStep] = useState<string | null>(null);
-  if (!samples.length) return <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p>;
-  const replay = "image" in samples[0];
+  const [enteredFirstDepth, setFirstDepth] = useState<string | null>(series?.replayDepth?.first ?? null);
+  const [enteredDepthStep, setDepthStep] = useState<string | null>(series?.replayDepth?.step ?? null);
+  const [windowEnd, setWindowEnd] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
+  const hasScope = equipmentId !== null && region !== "";
+  const query = new URLSearchParams({equipmentId: String(equipmentId), region, patternKey});
+  const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
+  useEffect(() => {
+    if (!hasScope || savedSeries || pending) return;
+    let activeRequest: AbortController | undefined;
+    const checkAvailability = async () => {
+      activeRequest?.abort();
+      const controller = new AbortController();
+      activeRequest = controller;
+      setSavedAvailable(false);
+      try {
+        const response = await fetch(`${endpoint}&available=1`, {
+          cache: "no-store", headers: scanAuthHeaders(), signal: controller.signal,
+        });
+        const available = response.ok && (await response.json()).available === true;
+        if (!controller.signal.aborted) setSavedAvailable(available);
+      } catch {
+        // Leave Load disabled when availability cannot be verified.
+      }
+    };
+    void checkAvailability();
+    window.addEventListener("focus", checkAvailability);
+    return () => {
+      window.removeEventListener("focus", checkAvailability);
+      activeRequest?.abort();
+    };
+  }, [endpoint, hasScope, pending, savedSeries]);
+  useEffect(() => {
+    if (allSamples.length === 0) setWindowEnd(null);
+  }, [allSamples.length]);
+  const end = Math.min(windowEnd ?? allSamples.length, allSamples.length);
+  const start = Math.max(0, end - PLOT_WINDOW);
+  const samples = allSamples.slice(start, end);
+  const replay = allSamples.length > 0 && "image" in allSamples[0];
   const firstDepth = enteredFirstDepth ?? DEFAULT_REPLAY_START_DEPTH_NM;
   const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
     ? Number(firstDepth) : null;
@@ -41,24 +98,26 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
     t("processing.customPatterns.profilePass", {pass: sample.pass});
   const sampleId = (sample: {replayIndex: number} | {pass: number}) =>
     fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
-  const plottedRows = samples.map((sample, index) => {
+  const plottedRows = samples.map((sample, plotIndex) => {
+    const index = start + plotIndex;
     const candidate = "pass" in sample ? candidatesByPass.get(sample.pass) : undefined;
-    const previous = samples[index - 1];
+    const previous = allSamples[index - 1];
     return {
       ...sample,
-      transition: "image" in sample ? profileTransitionEvidence(samples, index) : candidate?.transition ?? null,
+      transition: "image" in sample ? profileTransitionEvidence(allSamples, index) : candidate?.transition ?? null,
       previousGrayLevel: candidate?.previousGrayLevel ?? previous?.grayLevel ?? null,
       previousContrastJump: candidate?.previousContrastJump ?? previous?.contrastJump ?? null,
       previousDepthNM: candidate?.previousDepthNM ?? depthNM(previous),
       depth: depthNM(sample),
     };
   });
-  const rows = replay ? plottedRows : candidates.map(candidate => ({...candidate, depth: candidate.estimatedDepthNM}));
   const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
+  const transitionRows = replay ? plottedRows.filter(row => row.transition) :
+    candidates?.map(row => ({...row, depth: row.estimatedDepthNM})) ?? [];
   const markerGap = Math.min(Infinity, ...markerIndices.slice(1).map((index, i) => index - markerIndices[i]));
   // Give adjacent labels enough space at production pass counts.
-  const plotWidth = Math.max(320, 68 + 54 * (samples.length - 1) / markerGap);
-  const plotEnd = plotWidth - 26;
+  const plotWidth = Math.max(320, 84 + 46 * (samples.length - 1) / markerGap);
+  const plotEnd = plotWidth - 42;
   const range = Math.max(1, ...samples.map(sample =>
     Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
   const x = (index: number) => samples.length === 1 ? 177 : 42 + (plotEnd - 42) * index / (samples.length - 1);
@@ -66,13 +125,13 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const tickCount = Math.min(samples.length, 11);
   const frameTicks = Array.from({length: tickCount}, (_, index) =>
     Math.round(index * (samples.length - 1) / Math.max(1, tickCount - 1)));
-  const trace = (read: (sample: ProfileSample) => number | null) => {
+  const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
     let continuous = false;
     return samples.map((sample, index) => {
       const value = read(sample);
       const command = continuous ? "L" : "M";
       continuous = value !== null;
-      return value === null ? "" : `${command}${x(index)} ${y(value)}`;
+      return value === null ? "" : `${command}${x(index)} ${position(value)}`;
     }).join(" ");
   };
   const number = (value: number | null) => value === null ? "—" :
@@ -81,12 +140,13 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const depthInterval = (first: number, second: number) => ({
     start: formatDepth(Math.min(first, second)), end: formatDepth(Math.max(first, second)),
   });
-  const lastTransition = markerIndices.at(-1) ?? -1;
-  const latest = plottedRows[lastTransition];
+  const lastTransition = markerIndices.at(-1);
+  const latest = lastTransition === undefined ? undefined : plottedRows[lastTransition];
   const beforeDepth = latest?.previousDepthNM ?? null;
   const afterDepth = latest?.depth ?? null;
-  const regional = latest?.transition?.kind === "regional" ? profileRegionalTransition(samples, lastTransition) : null;
-  const step = regional ? null : profileStepResponse(samples, lastTransition);
+  const regional = lastTransition !== undefined && latest?.transition?.kind === "regional"
+    ? profileRegionalTransition(allSamples, start + lastTransition) : null;
+  const step = regional || lastTransition === undefined ? null : profileStepResponse(allSamples, start + lastTransition);
   const markerLabel = (transition: ProfileTransitionKind) => {
     switch (transition) {
       case "regional": return t("processing.customPatterns.profileRegionalBoundary");
@@ -99,9 +159,74 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const evidenceLabel = ({confirmed, score}: ProfileTransitionEvidence) => t(confirmed
     ? "processing.customPatterns.profileConfirmedScore" : "processing.customPatterns.profileProvisionalScore",
     {score: number(score)});
-  return <figure className="profile-gray">
+  async function databaseProfile(save: boolean) {
+    if (!hasScope || pending) return;
+    if (save ? busy || savedSeries || !allSamples.length : !savedSeries && !savedAvailable) return;
+    if (!save && savedSeries) {
+      setSavedSeries(null);
+      setFirstDepth(liveSeries?.replayDepth?.first ?? null);
+      setDepthStep(liveSeries?.replayDepth?.step ?? null);
+      setWindowEnd(null);
+      setMessage(null);
+      return;
+    }
+    setPending(true);
+    setMessage(null);
+    try {
+      const document: ProfileDocument = {samples: allSamples, ...(replay ? {
+        replayDepth: {first: startDepth === null ? "" : String(startDepth),
+          step: depthStep.trim() && Number.isFinite(Number(depthStep)) ? String(Number(depthStep)) : ""},
+      } : {})};
+      const response = await fetch(endpoint, {
+        method: save ? "PUT" : "GET", cache: "no-store",
+        headers: save ? {"Content-Type": "application/json", ...scanAuthHeaders()} : scanAuthHeaders(),
+        body: save ? JSON.stringify(document) : undefined,
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || response.statusText);
+      }
+      if (save) {
+        setSavedAvailable(true);
+        setMessage({text: t("processing.customPatterns.profileSaved")});
+        return;
+      }
+      const {document: saved} = await response.json() as {document: ProfileDocument | null};
+      if (!Array.isArray(saved?.samples) || saved.samples.length === 0) {
+        setSavedAvailable(false);
+        setMessage({text: t("processing.customPatterns.profileNoSaved")});
+        return;
+      }
+      setSavedSeries(buildProfileSeries(saved));
+      setFirstDepth(saved.replayDepth?.first ?? null);
+      setDepthStep(saved.replayDepth?.step ?? null);
+      setWindowEnd(null);
+      setMessage({text: t("processing.customPatterns.profileLoaded")});
+    } catch (error) {
+      setMessage({text: t("processing.customPatterns.profileDbError", {
+        error: error instanceof Error ? error.message : String(error),
+      }), error: true});
+    } finally {
+      setPending(false);
+    }
+  }
+  return <>
+    <div className="profile-gray__actions">
+      <button type="button" className="btn btn--primary" disabled={!hasScope || busy || pending || !!savedSeries || !allSamples.length}
+        onClick={() => void databaseProfile(true)}><Icon name="database" />{t("processing.customPatterns.profileSave")}</button>
+      <button type="button" className="btn btn--primary" disabled={!hasScope || pending || (!savedSeries && !savedAvailable)}
+        aria-pressed={!!savedSeries} onClick={() => void databaseProfile(false)}>
+        <Icon name={savedSeries ? "x" : "download"} />
+        {t(savedSeries ? "processing.customPatterns.profileUnload" : "processing.customPatterns.profileLoad")}
+      </button>
+    </div>
+    {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
+    {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
+    {!samples.length ? <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p> :
+    <figure className="profile-gray">
     <figcaption>
-      {label(samples[samples.length - 1])}
+      {savedSeries && <span className="profile-gray__saved-label">{t("processing.customPatterns.profileSavedPlot")}</span>}
+      <span>{label(samples[samples.length - 1])}</span>
     </figcaption>
     <div className="profile-gray__plot">
     <svg viewBox={`0 0 ${plotWidth} 138`} style={{minWidth: plotWidth > 320 ? plotWidth : undefined}}
@@ -111,6 +236,10 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
         <text x="38" y="15" textAnchor="end">{number(range)}</text>
         <text x="38" y="61" textAnchor="end">0</text>
         <text x="38" y="107" textAnchor="end">{number(-range)}</text>
+        <g className="profile-gray__level-ticks">
+          <text x={plotEnd + 4} y="15">255</text>
+          <text x={plotEnd + 4} y="107">0</text>
+        </g>
         <text x={(42 + plotEnd) / 2} y="133" textAnchor="middle">{t(replay
           ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
       </g>
@@ -129,13 +258,19 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
       <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
       <path className="profile-gray__limit" d={trace(sample =>
         sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
+      <path className="profile-gray__level-line" d={trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
       <path className="profile-gray__line" d={trace(sample => sample.contrastJump)} />
       {plottedRows.map((row, index) => {
         const {transition, contrastJump} = row;
         if (!transition || contrastJump === null) return null;
         const pointY = y(contrastJump);
         return <g key={label(row)} className={markerClass(transition.kind)} data-confirmed={transition.confirmed}>
-          <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
+          <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
+            "processing.customPatterns.profileMarkerMeasurements",
+            {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
+              jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
+              depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
+          )}`}</title>
           <path d={`M${x(index)} 12V104`} />
           <circle cx={x(index)} cy={pointY} r={3} />
           <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
@@ -144,7 +279,16 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
       })}
     </svg>
     </div>
+    {allSamples.length > PLOT_WINDOW && <div className="profile-gray__actions">
+      <button type="button" className="btn" disabled={start === 0}
+        onClick={() => setWindowEnd(start)}>{t("processing.customPatterns.profileEarlier")}</button>
+      <button type="button" className="btn" disabled={end >= allSamples.length}
+        onClick={() => setWindowEnd(end + PLOT_WINDOW >= allSamples.length ? null : end + PLOT_WINDOW)}>
+        {t("processing.customPatterns.profileLater")}
+      </button>
+    </div>}
     <div className="profile-gray__legend">
+      <span className="profile-gray__level-legend">━ {t("processing.customPatterns.profileGrayLevel")}</span>
       <span>━ {t("processing.customPatterns.profileContrastJump")}</span>
       <span>┄ {t("processing.customPatterns.profileAdaptiveLimit")}</span>
       <span className="profile-gray__marker">┆ {t("processing.customPatterns.profileTransition")}</span>
@@ -152,8 +296,8 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
         title={t("processing.customPatterns.profileRegionalBoundaryHelp")}>
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
     </div>
-    {lastTransition >= 0 && <p className="profile-gray__transition">
-      <strong>{label(samples[lastTransition])}</strong>
+    {latest && <p className="profile-gray__transition">
+      <strong>{label(latest)}</strong>
       {beforeDepth !== null && afterDepth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
         depthInterval(beforeDepth, afterDepth))}</span>}
       {latest.transition?.kind === "persistent" && <span>{markerLabel("persistent")}</span>}
@@ -164,52 +308,35 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}
-    <div className="profile-gray__table-wrap">
-      <table className="profile-gray__table">
-        <thead><tr>
-          <th scope="col">{t("processing.customPatterns.profileId")}</th>
-          <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
-          <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
-          <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
-        </tr></thead>
-        <tbody>
-          {rows.map(row => {
-            const interval = row.transition && row.previousDepthNM != null && row.depth != null
-              ? depthInterval(row.previousDepthNM, row.depth) : null;
-            return <Fragment key={label(row)}><tr>
-              <th scope="row">{sampleId(row)}</th>
-              <td>{number(row.grayLevel)}</td>
-              <td className={row.transition ? markerClass(row.transition.kind) : undefined}
-                title={row.referenceThreshold === null ? undefined :
-                  t("processing.customPatterns.profileLimitValue", {value: number(row.referenceThreshold)})}>
-                {number(row.contrastJump)}
-                {row.transition && <span title={markerLabel(row.transition.kind)} aria-label={markerLabel(row.transition.kind)}>
-                  {row.transition.kind === "regional" ? " ○" : " ◆"}</span>}
-              </td>
-              <td title={interval ? t("processing.customPatterns.profileDepthInterval", interval) : undefined}>
-                {interval && !replay ? t("processing.customPatterns.profileDepthRange", interval) : formatDepth(row.depth)}
-              </td>
+    <details className="profile-gray__help">
+      <summary>{t("processing.customPatterns.profileTable")}</summary>
+      {transitionRows.length ? <div className="profile-gray__table-wrap">
+        <table className="profile-gray__table">
+          <thead><tr>
+            <th scope="col">{t("processing.customPatterns.profileId")}</th>
+            <th scope="col">{t("processing.customPatterns.profileMeasurement")}</th>
+            <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
+            <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
+            <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
+          </tr></thead>
+          {transitionRows.map(row => <tbody key={label(row)}>
+            <tr>
+              <th scope="rowgroup" rowSpan={2}>{sampleId(row)}</th>
+              <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
+              <td>{number(row.previousGrayLevel)}</td>
+              <td>{number(row.previousContrastJump)}</td>
+              <td>{formatDepth(row.previousDepthNM)}</td>
             </tr>
-            {row.transition && <>
-              <tr className="profile-gray__transition-row">
-                <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
-                <td>{number(row.previousGrayLevel)}</td>
-                <td>{number(row.previousContrastJump)}</td>
-                <td>{formatDepth(row.previousDepthNM)}</td>
-              </tr>
-              <tr className="profile-gray__transition-row">
-                <th scope="row">{t("processing.customPatterns.profileAfter")}</th>
-                <td>{number(row.grayLevel)}</td>
-                <td>{number(row.contrastJump)}</td>
-                <td>{formatDepth(row.depth)}</td>
-              </tr>
-            </>}
-            </Fragment>;
-          })}
-          {!rows.length && <tr><td colSpan={4}>{t("processing.customPatterns.profileNoCandidates")}</td></tr>}
-        </tbody>
-      </table>
-    </div>
+            <tr>
+              <th scope="row">{t("processing.customPatterns.profileAfter")}</th>
+              <td>{number(row.grayLevel)}</td>
+              <td>{number(row.contrastJump)}</td>
+              <td>{formatDepth(row.depth)}</td>
+            </tr>
+          </tbody>)}
+        </table>
+      </div> : <p>{t("processing.customPatterns.profileNoCandidates")}</p>}
+    </details>
     <details className="profile-gray__help">
       <summary><Icon name="help" tone="accent" /> {t("processing.customPatterns.profileDetails")}</summary>
       <ul>
@@ -247,5 +374,6 @@ export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
     </details>}
     <small className="profile-gray__depth-note">{t(replay
       ? "processing.customPatterns.profileReplayDepthNote" : "processing.customPatterns.profileLiveDepthNote")}</small>
-  </figure>;
+  </figure>}
+  </>;
 }

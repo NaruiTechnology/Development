@@ -43,6 +43,7 @@ import { ExposureControls, MillingRegistrationPanel } from "./ExposureControls";
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
+import { profileReplayPatternKey } from "../lib/profileScope";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -85,8 +86,10 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const exposureActive = ["preparing", "running", "stopping"].includes(exposurePhase);
   const tableTab = usePatternTableTab();
   const exposureMode = useAppSelector(s => s.exposure.mode);
+  const profileExpandedKey = useAppSelector(s => s.exposure.profileExpandedKey);
   const preferredResolution = useAppSelector(s => s.exposure.millingRegistrationResolution);
   const advancedMilling = tableTab === "custom" && exposureMode === "milling";
+  const replayingProfile = advancedMilling && simulation && profileReplayPatternKey(processing, profileExpandedKey) !== null;
   const registrationResolutions = millingRegistrationOptions(defaults);
   const registrationResolution = millingRegistrationSelection(registrationResolutions, preferredResolution);
   const [invalidDriftLimit, setInvalidDriftLimit] = useState(false);
@@ -118,7 +121,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
         <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
           registrationUnavailable={advancedMilling && registrationResolution === undefined}
           driftLimitInvalid={driftLimitInvalid}
-          disabled={exposureDisabled || (!(advancedMilling && simulation) && (patternsLoading || countValidationFailed))} />
+          disabled={exposureDisabled || (!replayingProfile && (patternsLoading || countValidationFailed))} />
         {patternsLoading && <LoadingSpinner label={t("processing.loading")} />}
         <PatternTableTabs />
         {tableTab === "custom" && <PatternTableCustom imageAvailable={imageAvailable}
@@ -285,7 +288,8 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const typeCaption = tr(`processing.pattern.${instance?.typeKey ?? spec.key}`, spec.caption);
   const caption = indexed ? `${typeCaption} - ${instance?.index}` : typeCaption;
   const profile = instance?.typeKey === PROFILE_PATTERN_KEY;
-  const expanded = active || (profile && exposureState.profileExpanded);
+  const analysisExpanded = exposureState.profileExpandedKey === spec.key;
+  const expanded = active || analysisExpanded;
   const label = expanded ? t("processing.collapse") : t("processing.expand");
   const activeMaterialName = instance?.material || materials[0]?.name;
   const selectedMaterial = activeMaterialName ? materials.find(material => material.name === activeMaterialName) : undefined;
@@ -338,11 +342,13 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           aria-label={`${caption}: ${label}`}
           data-tooltip={`${caption}: ${label}`}
           data-styled-tooltip="true"
-          disabled={disabled && (!profile || active)}
+          disabled={disabled && active}
           onClick={() => {
-            if (profile) {
-              dispatch(setProfileExpanded(!expanded && disabled));
-              if (disabled || (expanded && !active)) return;
+            if (analysisExpanded) dispatch(setProfileExpanded(null));
+            if (expanded && !active) return;
+            if (disabled) {
+              dispatch(setProfileExpanded(spec.key));
+              return;
             }
             dispatch(selectPattern(active ? null : spec.key));
           }}
@@ -462,14 +468,14 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           </>
         )}
         </div>
+            <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
+              stairSteps={instance.stairSteps}
+              defaultMaterial={spec.model === "StairCutModel" ? materials[0]?.name : activeMaterialName} simulation={simulation} />
+            <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\nAvgGray: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
           </div>
         </section>
         {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} />}
-        <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
-          stairSteps={instance.stairSteps}
-          defaultMaterial={spec.model === "StairCutModel" ? materials[0]?.name : activeMaterialName} simulation={simulation} />
-        <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\nAvgGray: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
-        {profile && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
+        {expanded && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
           <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
           <ProfileComparisonChart patternKey={spec.key} />
         </section>}

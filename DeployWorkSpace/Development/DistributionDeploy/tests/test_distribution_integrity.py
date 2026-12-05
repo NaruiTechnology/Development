@@ -81,6 +81,7 @@ def make_workspace(base):
         "lib/millingRegistration.ts",
         "lib/patternExposure.ts",
         "lib/profileGray.ts",
+        "lib/profileScope.ts",
         "lib/materialGrayLookup.ts",
         "lib/stairRecipe.ts",
         "store/exposureSlice.ts",
@@ -91,7 +92,7 @@ def make_workspace(base):
     ):
         source = frontend / rel
         real[str(source)] = DEVELOPMENT / source
-    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts"):
+    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
     for source in (DEVELOPMENT / "unitest/Profile").iterdir():
@@ -108,6 +109,7 @@ def make_workspace(base):
         "IobeamAdmin/Sql/009_pattern_recipe_history.sql",
         "IobeamAdmin/Sql/010_restore_technology_nodes.sql",
         "IobeamAdmin/Sql/012_custom_patterns.sql",
+        "IobeamAdmin/Sql/013_pattern_gray_profiles.sql",
         "Scripts/manage-local-system.sh",
     ):
         real[rel] = DEVELOPMENT / rel

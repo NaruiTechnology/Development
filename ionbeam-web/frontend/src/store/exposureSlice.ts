@@ -44,6 +44,44 @@ interface ProfileCandidate {
   transition: ProfileTransitionEvidence;
 }
 
+export interface ProfileDocument {
+  samples: ProfileSample[];
+  replayDepth?: {first: string; step: string};
+}
+
+interface ProfileSeries extends ProfileDocument {
+  candidates: ProfileCandidate[];
+}
+
+export function buildProfileSeries({samples, replayDepth}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {samples: [], candidates: [], replayDepth};
+  for (const sample of samples) recordProfileSample(series, sample);
+  return series;
+}
+
+function recordProfileSample(series: ProfileSeries, sample: ProfileSample) {
+  series.samples.push(sample);
+  if (!("pass" in sample)) return;
+  // The new frame can confirm the preceding candidate and mark a new jump.
+  const recent = series.samples.slice(-5);
+  for (let index = Math.max(0, recent.length - 2); index < recent.length; index++) {
+    const frame = recent[index];
+    const last = series.candidates.at(-1);
+    if (!("pass" in frame) || (last && frame.pass < last.pass)) continue;
+    const transition = profileTransitionEvidence(recent, index);
+    if (!transition) continue;
+    if (last?.pass === frame.pass) {
+      last.transition = transition;
+      continue;
+    }
+    const previous = recent[index - 1];
+    const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = frame;
+    series.candidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, transition,
+      previousGrayLevel: previous?.grayLevel ?? null, previousContrastJump: previous?.contrastJump ?? null,
+      previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null});
+  }
+}
+
 export interface ExposureState {
   mode: "auto" | "milling";
   parallel: boolean;
@@ -62,9 +100,8 @@ export interface ExposureState {
   activeStepIds: string[];
   error: string | null;
   millingProgress: MillingProgress | null;
-  profileSamples: ProfileSample[];
-  profileExpanded: boolean;
-  profileCandidates: ProfileCandidate[];
+  profileSeries: Record<string, ProfileSeries | undefined>;
+  profileExpandedKey: string | null;
   /** Id of the step after which the run is waiting for Resume. */
   pausedAfterId: string | null;
   viewPhase: ExposureViewPhase;
@@ -79,7 +116,7 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSamples: [], profileCandidates: [], profileExpanded: false,
+  profileSeries: {}, profileExpandedKey: null,
 };
 
 type ExposurePreviewState = {exposure: ExposureState; processing: Pick<ProcessingState, "instances">};
@@ -125,36 +162,16 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   exposurePreparing(s) {
     s.phase = "preparing"; s.error = null; s.activeStepIds = []; s.pausedAfterId = null;
     s.millingProgress = null;
-    s.profileSamples = [];
-    s.profileCandidates = [];
     s.viewPhase = "idle"; s.viewError = null;
   },
-  setProfileExpanded(s, a: PayloadAction<boolean>) { s.profileExpanded = a.payload; },
-  profileSampleRecorded(s, a: PayloadAction<ProfileSample>) {
-    s.profileSamples.push(a.payload);
-    if ("pass" in a.payload) {
-      const samples = s.profileSamples;
-      // The new frame can mark a jump and confirm a candidate on the preceding pass.
-      for (let index = Math.max(0, samples.length - 2); index < samples.length; index++) {
-        const sample = samples[index];
-        const last = s.profileCandidates[s.profileCandidates.length - 1];
-        if (!("pass" in sample) || (last && sample.pass < last.pass)) continue;
-        const transition = profileTransitionEvidence(samples, index);
-        if (!transition) continue;
-        if (last?.pass === sample.pass) {
-          last.transition = transition;
-          continue;
-        }
-        const previous = samples[index - 1];
-        const previousGrayLevel = previous?.grayLevel ?? null;
-        const previousContrastJump = previous?.contrastJump ?? null;
-        const previousDepthNM = previous && "pass" in previous ? previous.estimatedDepthNM : null;
-        const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = sample;
-        s.profileCandidates.push({pass, grayLevel, previousGrayLevel, contrastJump, previousContrastJump, referenceThreshold,
-          estimatedDepthNM, previousDepthNM, transition});
-      }
-    }
-    if (s.profileSamples.length > 120) s.profileSamples.shift();
+  setProfileExpanded(s, a: PayloadAction<string | null>) { s.profileExpandedKey = a.payload; },
+  profileRunStarted(s, a: PayloadAction<{key: string; patternKey: string}>) {
+    s.profileSeries[a.payload.key] = {samples: [], candidates: []};
+    s.profileExpandedKey = a.payload.patternKey;
+  },
+  profileSampleRecorded(s, a: PayloadAction<{key: string; sample: ProfileSample}>) {
+    const series = s.profileSeries[a.payload.key];
+    if (series) recordProfileSample(series, a.payload.sample);
   },
   millingProgressStarted(s) {
     s.millingProgress = {stage: "preparing", pass: 0, totalPasses: 0, frames: 0, captured: 0,
@@ -282,5 +299,5 @@ export const { setMillingChangeThresholdPercent, setMillingRegistrationResolutio
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  setProfileExpanded, profileSampleRecorded } = slice.actions;
+  setProfileExpanded, profileRunStarted, profileSampleRecorded } = slice.actions;
 export default slice.reducer;

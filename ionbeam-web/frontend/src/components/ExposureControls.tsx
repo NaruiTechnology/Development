@@ -5,12 +5,13 @@ import { useExposureRun } from "../hooks/useExposureRun";
 import { useOtherWorkspaceBusy } from "../hooks/useScanWorkspace";
 import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm,
   setMillingReferenceSelectionActive, setMillingReferenceSelection,
-  setAdvancedMillingContext, setProfileExpanded,
+  setAdvancedMillingContext,
   setExposureMode, setExposureParallel, setExposureViewZoom, setExposureViewPauseSeconds, setExposurePauseAfterView } from "../store/exposureSlice";
 import { applyMillingPassDefaults } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
 import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
+import { profileReplayPatternKey } from "../lib/profileScope";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
 import { usePatternTableTab } from "./PatternTable";
@@ -132,7 +133,8 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
       instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
   });
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
-  const replayingProfile = advancedMilling && tab === "milling" && defaults?.is_production === false;
+  const replayingProfile = advancedMilling && defaults?.is_production === false &&
+    profileReplayPatternKey(patterns, state.profileExpandedKey) !== null;
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
     !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
@@ -179,10 +181,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
                   imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
                   ? t("processing.advanced.serviceError") : driftLimitInvalid
                     ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
-                onClick={() => {
-                  if (advancedMilling) dispatch(setProfileExpanded(true));
-                  void start({registerMilling: advancedMilling});
-                }}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
+                onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
         </div>
         {tab === "milling" && <div className="patterns-exposure__view-row patterns-exposure__change-row">
           <div className="patterns-exposure__pause">
@@ -249,7 +248,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
         </div>}
         {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
         {serialRequired && <p className="scan-inline-error">{t("processing.exposure.serialRequired")}</p>}
-        {replayingProfile && state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
+        {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
       </div>
   </div>;
 }
