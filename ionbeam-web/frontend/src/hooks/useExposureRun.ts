@@ -10,6 +10,7 @@ import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileReplayPatternKey, profileSeriesKey } from "../lib/profileScope";
+import { patternBounds } from "../lib/processingPatterns";
 import { depthFromDose } from "../lib/exposurePlan";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
@@ -361,11 +362,11 @@ export function useExposureRun() {
     const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
-    // The test switch gates PNG replay only. Live profile capture is part of
-    // advanced milling for every selected pattern, including production runs.
+    // The simulation test switch gates PNG replay only. Milling captures a
+    // profile from the selected pattern in both simulation and production.
     const replayPattern = advancedMilling && profileTestEnabled && snapshot.status.defaults?.is_production === false
       ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
-    const profilePattern = advancedMilling ? replayPattern ?? selected : null;
+    const profilePattern = milling ? replayPattern ?? selected : null;
     const profileKey = profilePattern ? profileSeriesKey(profilePattern) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
@@ -382,8 +383,9 @@ export function useExposureRun() {
     let failure: string | null = null;
     try {
       let capabilities: ServerDefaults | undefined;
+      const signal = await checkAccount();
+      if (cancelled.current) return;
       if (advancedMilling) {
-        const signal = await checkAccount();
         capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
           headers: scanAuthHeaders(), signal}) as ServerDefaults;
         if (cancelled.current) return;
@@ -406,13 +408,14 @@ export function useExposureRun() {
         ? millingRegistrationBounds(selectedRoi, field, limitUm) : null;
       if (advancedMilling && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
       let captureProfile: ((pass: number, estimatedDepthNM: number | null, correction?: [number, number]) => Promise<void>) | undefined;
-      if (registrationBounds && selected && profileKey) {
-        const margin = (registrationBounds.x_end - registrationBounds.x_start) / 4;
-        const bounds = {...registrationBounds,
-          x_start: Math.max(Math.min(field.x_origin, field.x_end), registrationBounds.x_start - margin),
-          x_end: Math.min(Math.max(field.x_origin, field.x_end), registrationBounds.x_end + margin)};
+      if (milling && selectedRoi && selected && profileKey) {
+        const patternBoundsForCapture = registrationBounds ?? patternBounds(selectedRoi);
+        const margin = (patternBoundsForCapture.x_end - patternBoundsForCapture.x_start) / 4;
+        const bounds = {...patternBoundsForCapture,
+          x_start: Math.max(Math.min(field.x_origin, field.x_end), patternBoundsForCapture.x_start - margin),
+          x_end: Math.min(Math.max(field.x_origin, field.x_end), patternBoundsForCapture.x_end + margin)};
         const roi = worldSelectionToDacROI(bounds, field);
-        const pattern = worldSelectionToDacROI(registrationBounds, field);
+        const pattern = worldSelectionToDacROI(patternBoundsForCapture, field);
         const span = Math.max(1, roi.x_end - roi.x_start);
         const strip = {left: (pattern.x_start - roi.x_start) / span, right: (pattern.x_end - roi.x_start) / span};
         const settings = snapshot.scan.raster;
@@ -450,8 +453,10 @@ export function useExposureRun() {
           }
           const frame = {pixels: new Uint16Array(resolution ** 2), cursor: 0};
           dispatch(millingProgressUpdated({profileCaptureStartedAt: Date.now()}));
-          dispatch(exposureViewChanged({phase: "scanning"}));
-          dispatch(exposureViewExpectedSamples(frame.pixels.length));
+          if (advancedMilling) {
+            dispatch(exposureViewChanged({phase: "scanning"}));
+            dispatch(exposureViewExpectedSamples(frame.pixels.length));
+          }
           const captureStarted = performance.now();
           await runRequest({...raster, roi: shiftedRoi}, [frame]);
           const captureMs = performance.now() - captureStarted;
@@ -460,11 +465,14 @@ export function useExposureRun() {
           dispatch(millingProgressUpdated({profileCaptureStartedAt: undefined,
             profileCaptureMs: profileCaptureTotalMs / profileCaptureCount}));
           if (cancelled.current) return;
-          dispatch(exposureViewSamplesReceived(frame.pixels.length));
-          const [wx, wy] = millingDriftUM(correction, field);
-          dispatch(appendExposureViewFrame({key: selected, pass, resolution, pixels: frame.pixels,
-            bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
-              y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
+          if (advancedMilling) {
+            dispatch(exposureViewSamplesReceived(frame.pixels.length));
+            const [wx, wy] = millingDriftUM(correction, field);
+            dispatch(appendExposureViewFrame({key: selected, pass, resolution, pixels: frame.pixels,
+              bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
+                y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
+            dispatch(exposureViewChanged({phase: "completed"}));
+          }
           const record = profileAnalyzer
             ? profileAnalyzer.measure(frame.pixels, resolution, resolution, strip)
             : Promise.resolve(comparison.measure(frame.pixels, resolution, resolution, strip));
@@ -472,10 +480,8 @@ export function useExposureRun() {
             dispatch(profileSampleRecorded({key: profileKey,
               sample: {pass, estimatedDepthNM, ...await record}}));
           });
-          dispatch(exposureViewChanged({phase: "completed"}));
         };
       }
-      if (!advancedMilling) await checkAccount();
       if (cancelled.current) return;
       await hydrateHistory();
       if (!snapshot.status.defaults) throw new Error("Service defaults are unavailable.");

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
@@ -15,6 +15,17 @@ import { NumberStepperInput } from "./NumberStepperField";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
+type ReplayDepthInput = {first: string | null; step: string | null};
+
+function resolveReplayDepth(input: ReplayDepthInput, defaultFirst: number, recipeStep: number | null) {
+  const firstDepth = input.first ?? String(defaultFirst);
+  const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
+    ? Number(firstDepth) : null;
+  const usingRecipe = startDepth !== null && input.step === null && recipeStep !== null;
+  const depthStep = input.step ?? (usingRecipe ? String(recipeStep) : "");
+  return {firstDepth, startDepth, depthStep, usingRecipe};
+}
+
 
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
@@ -28,12 +39,10 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
 }) {
   const {t, fmt} = useTranslation();
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
-  const latestLiveFrame = useAppSelector(s => s.image.exposureViewFrames.find(frame => frame.key === patternKey));
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState(false);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
-  const liveImageCanvas = useRef<HTMLCanvasElement | null>(null);
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
   const hasLiveSamples = liveSamples.length > 0;
   const series = savedSeries ?? liveSeries;
@@ -41,29 +50,19 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
   const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
-  const [enteredFirstDepth, setFirstDepth] = useState<string | null>(series?.replayDepth?.first ?? null);
-  const [enteredDepthStep, setDepthStep] = useState<string | null>(series?.replayDepth?.step ?? null);
+  const [liveReplayDepth, setLiveReplayDepth] = useState<ReplayDepthInput>({
+    first: liveSeries?.replayDepth?.first ?? null, step: liveSeries?.replayDepth?.step ?? null,
+  });
+  const [savedReplayDepth, setSavedReplayDepth] = useState<ReplayDepthInput>({first: null, step: null});
+  const replayDepthInput = savedSeries ? savedReplayDepth : liveReplayDepth;
+  const setReplayDepth = savedSeries ? setSavedReplayDepth : setLiveReplayDepth;
+  const enteredDepthStep = replayDepthInput.step;
+  const setFirstDepth = (first: string | null) => setReplayDepth(previous => ({...previous, first}));
+  const setDepthStep = (step: string | null) => setReplayDepth(previous => ({...previous, step}));
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
   const hasScope = equipmentId !== null && region !== "";
-  useEffect(() => {
-    const canvas = liveImageCanvas.current;
-    const frame = latestLiveFrame;
-    if (!canvas || !frame) return;
-    canvas.width = frame.resolution;
-    canvas.height = frame.resolution;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const image = context.createImageData(frame.resolution, frame.resolution);
-    for (let index = 0; index < frame.pixels.length; index++) {
-      const gray = frame.pixels[index] >>> 8;
-      const offset = index * 4;
-      image.data[offset] = image.data[offset + 1] = image.data[offset + 2] = gray;
-      image.data[offset + 3] = 255;
-    }
-    context.putImageData(image, 0, 0);
-  }, [latestLiveFrame]);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, patternKey});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   useEffect(() => {
@@ -87,8 +86,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         setSavedAvailable(available);
         if (available && saved) {
           setSavedSeries(buildProfileSeries(saved));
-          setFirstDepth(saved.replayDepth?.first ?? null);
-          setDepthStep(saved.replayDepth?.step ?? null);
+          setSavedReplayDepth({first: saved.replayDepth?.first ?? null, step: saved.replayDepth?.step ?? null});
         }
       } catch (error) {
         if (!controller.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
@@ -131,14 +129,13 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const replay = allSamples.length > 0 && "image" in allSamples[0];
   const profile = instances[patternKey];
   const technicalNode = profile?.typeKey === "stairCut" ? profile.stairRecipeNode : profile?.technicalNode;
-  const firstDepth = enteredFirstDepth ?? String(firstOxideLayerDefaultNM(technicalNode));
-  const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
-    ? Number(firstDepth) : null;
+  const defaultFirstDepth = firstOxideLayerDefaultNM(technicalNode);
+  const liveReplay = hasLiveSamples && "image" in liveSamples[0];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
-  const recipeStep = replay && profile && lensLookup ?
+  const recipeStep = (replay || liveReplay) && profile && lensLookup ?
     nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate)) : null;
-  const usingRecipe = startDepth !== null && enteredDepthStep === null && recipeStep !== null;
-  const depthStep = enteredDepthStep ?? (usingRecipe ? String(recipeStep) : "");
+  const {firstDepth, startDepth, depthStep, usingRecipe} =
+    resolveReplayDepth(replayDepthInput, defaultFirstDepth, recipeStep);
   const depthNM = (sample?: ProfileSample) => {
     if (!sample) return null;
     if ("pass" in sample) return sample.estimatedDepthNM ?? null;
@@ -277,11 +274,9 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   });
   async function databaseProfile(save: boolean) {
     if (!hasScope || pending) return;
-    if (save ? busy || savedSeries || !allSamples.length : !savedSeries && !savedAvailable) return;
+    if (save ? busy || !hasLiveSamples : !savedSeries && !savedAvailable) return;
     if (!save && savedSeries) {
       setSavedSeries(null);
-      setFirstDepth(liveSeries?.replayDepth?.first ?? null);
-      setDepthStep(liveSeries?.replayDepth?.step ?? null);
       setWindowEnd(null);
       setMessage(null);
       return;
@@ -289,10 +284,14 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     setPending(true);
     setMessage(null);
     try {
-      const document: ProfileDocument = {samples: allSamples, ...(replay ? {
-        replayDepth: {first: startDepth === null ? "" : String(startDepth),
-          step: depthStep.trim() && Number.isFinite(Number(depthStep)) ? String(Number(depthStep)) : ""},
-      } : {})};
+      const document: ProfileDocument = {samples: liveSamples};
+      if (save && liveReplay) {
+        const depth = resolveReplayDepth(liveReplayDepth, defaultFirstDepth, recipeStep);
+        document.replayDepth = {
+          first: depth.startDepth === null ? "" : String(depth.startDepth),
+          step: depth.depthStep.trim() && Number.isFinite(Number(depth.depthStep)) ? String(Number(depth.depthStep)) : "",
+        };
+      }
       const response = await fetch(endpoint, {
         method: save ? "PUT" : "GET", cache: "no-store",
         headers: save ? {"Content-Type": "application/json", ...scanAuthHeaders()} : scanAuthHeaders(),
@@ -304,6 +303,11 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       }
       if (save) {
         setSavedAvailable(true);
+        if (savedSeries) {
+          setSavedSeries(buildProfileSeries(document));
+          setSavedReplayDepth({first: document.replayDepth?.first ?? null, step: document.replayDepth?.step ?? null});
+          setWindowEnd(null);
+        }
         setMessage({text: t("processing.customPatterns.profileSaved")});
         return;
       }
@@ -314,8 +318,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         return;
       }
       setSavedSeries(buildProfileSeries(saved));
-      setFirstDepth(saved.replayDepth?.first ?? null);
-      setDepthStep(saved.replayDepth?.step ?? null);
+      setSavedReplayDepth({first: saved.replayDepth?.first ?? null, step: saved.replayDepth?.step ?? null});
       setWindowEnd(null);
       setMessage({text: t("processing.customPatterns.profileLoaded")});
     } catch (error) {
@@ -328,7 +331,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   }
   return <>
     <div className="profile-gray__actions">
-      <button type="button" className="btn btn--primary" disabled={!hasScope || busy || pending || !!savedSeries || !allSamples.length}
+      <button type="button" className="btn btn--primary" disabled={!hasScope || busy || pending || !hasLiveSamples}
         onClick={() => void databaseProfile(true)}><Icon name="database" />{t("processing.customPatterns.profileSave")}</button>
       <button type="button" className="btn btn--primary" disabled={!hasScope || pending || (!savedSeries && !savedAvailable)}
         aria-pressed={!!savedSeries} onClick={() => void databaseProfile(false)}>
@@ -376,11 +379,13 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
       <path className="profile-gray__limit" d={trace(sample =>
         sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
-      {savedSeries && <g className="profile-gray__watermark-layer" style={{zIndex: 0}}>
-        <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+      {savedSeries && <>
         <path className="profile-gray__saved-line" d={savedTrace(sample => sample.contrastJump)} />
-        {transitionMarkers}
-      </g>}
+        <g className="profile-gray__watermark-layer" style={{zIndex: 0}}>
+          <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+          {transitionMarkers}
+        </g>
+      </>}
       {!savedSeries && transitionMarkers}
       {hasLiveSamples && <g className="profile-gray__live-layer" style={{zIndex: 2}}>
         <path className="profile-gray__level-line" d={savedSeries
@@ -411,13 +416,36 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         title={t("processing.customPatterns.profileRegionalBoundaryHelp")}>
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
     </div>
-    {latestLiveFrame && <div className="profile-gray__image-preview">
-      <div className="profile-gray__image-caption">
-        <span>{t("processing.customPatterns.profileLatestLiveImage")}</span>
-        {latestLiveFrame.pass !== undefined && <span>{t("processing.customPatterns.profilePass", {pass: latestLiveFrame.pass})}</span>}
-      </div>
-      <canvas ref={liveImageCanvas} aria-label={t("processing.customPatterns.profileLatestLiveImage")} />
-    </div>}
+    <div className="profile-gray__table-wrap">
+      <table className="profile-gray__table">
+        <caption>{t("processing.customPatterns.profileTable")}</caption>
+        <thead><tr>
+          <th scope="col">{t("processing.customPatterns.profileId")}</th>
+          <th scope="col">{t("processing.customPatterns.profileMeasurement")}</th>
+          <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
+          <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
+          <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
+        </tr></thead>
+        {transitionRows.length === 0 && <tbody><tr>
+          <td colSpan={5}>{t("processing.customPatterns.profileNoCandidates")}</td>
+        </tr></tbody>}
+        {transitionRows.map(row => <tbody key={label(row)}>
+          <tr>
+            <th scope="rowgroup" rowSpan={2}>{sampleId(row)}</th>
+            <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
+            <td>{number(row.previousGrayLevel)}</td>
+            <td>{number(row.previousContrastJump)}</td>
+            <td>{formatDepth(row.previousDepthNM)}</td>
+          </tr>
+          <tr>
+            <th scope="row">{t("processing.customPatterns.profileAfter")}</th>
+            <td>{number(row.grayLevel)}</td>
+            <td>{number(row.contrastJump)}</td>
+            <td>{formatDepth(row.depth)}</td>
+          </tr>
+        </tbody>)}
+      </table>
+    </div>
     {latest && <p className="profile-gray__transition">
       <strong>{label(latest)}</strong>
       {beforeDepth !== null && afterDepth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
@@ -430,35 +458,6 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}
-    <details className="profile-gray__help">
-      <summary>{t("processing.customPatterns.profileTable")}</summary>
-      {transitionRows.length ? <div className="profile-gray__table-wrap">
-        <table className="profile-gray__table">
-          <thead><tr>
-            <th scope="col">{t("processing.customPatterns.profileId")}</th>
-            <th scope="col">{t("processing.customPatterns.profileMeasurement")}</th>
-            <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
-            <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
-            <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
-          </tr></thead>
-          {transitionRows.map(row => <tbody key={label(row)}>
-            <tr>
-              <th scope="rowgroup" rowSpan={2}>{sampleId(row)}</th>
-              <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
-              <td>{number(row.previousGrayLevel)}</td>
-              <td>{number(row.previousContrastJump)}</td>
-              <td>{formatDepth(row.previousDepthNM)}</td>
-            </tr>
-            <tr>
-              <th scope="row">{t("processing.customPatterns.profileAfter")}</th>
-              <td>{number(row.grayLevel)}</td>
-              <td>{number(row.contrastJump)}</td>
-              <td>{formatDepth(row.depth)}</td>
-            </tr>
-          </tbody>)}
-        </table>
-      </div> : <p>{t("processing.customPatterns.profileNoCandidates")}</p>}
-    </details>
     <details className="profile-gray__help">
       <summary><Icon name="help" tone="accent" /> {t("processing.customPatterns.profileDetails")}</summary>
       <ul>

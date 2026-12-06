@@ -18,7 +18,15 @@ test("exposure samples use frozen lattice geometry and reject incomplete feedbac
     static OPEN=1;static CLOSING=2;static CLOSED=3;
     readyState=0;requests=[];
     constructor(){sockets.push(this);queueMicrotask(()=>{this.readyState=1;this.onopen?.();});}
-    send(raw){this.requests.push(JSON.parse(raw));}
+    send(raw) {
+      const message = JSON.parse(raw);
+      this.requests.push(message);
+      if (message.kind === "raster") queueMicrotask(() => {
+        const size = message.request.resolution;
+        this.onmessage({data: new ArrayBuffer(size * size * 2)});
+        this.onmessage({data: JSON.stringify({event: "done"})});
+      });
+    }
     close(){this.readyState=3;}
   }
   globalThis.WebSocket=Socket;
@@ -45,10 +53,13 @@ test("exposure samples use frozen lattice geometry and reject incomplete feedbac
     for(const incomplete of [false,true]) {
       const before=sockets.length;
       await act(async()=>{completion=controls.start();});
-      for(let i=0;i<100&&sockets.length===before&&!store.getState().exposure.error;i++)
-        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
-      assert.equal(sockets.length,before+1,store.getState().exposure.error??"opens exposure stream");
-      const socket=sockets.at(-1),request=socket.requests[0].request;
+      const vectorRequest = () => sockets.at(-1)?.requests.find(message => message.kind === "vector");
+      for (let i = 0; i < 100 && (!vectorRequest() || sockets.length === before) && !store.getState().exposure.error; i++)
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+      assert.equal(sockets.length, before + 1, store.getState().exposure.error ?? "opens exposure stream");
+      const socket = sockets.at(-1);
+      assert.ok(vectorRequest(), store.getState().exposure.error ?? "streams exposure after the baseline raster");
+      const {request} = vectorRequest();
       const positions=[...millingSpotPositions(request.lattice)];
       const frame=store.getState().image.millingFrame;
       assert.equal(frame.resolution,millingPreviewResolution(request.lattice));

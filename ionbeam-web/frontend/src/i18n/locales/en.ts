@@ -1728,7 +1728,6 @@ export const en = {
   "processing.customPatterns.profileUnload": "Unload saved plot",
   "processing.customPatterns.profileSavedPlot": "Saved plot",
   "processing.customPatterns.profileLivePlot": "Live now",
-  "processing.customPatterns.profileLatestLiveImage": "Latest live profile capture",
   "processing.customPatterns.profileSelectScope": "Select Equipment and a Region in SCAN before starting a run to save its plot.",
   "processing.customPatterns.profileSaved": "Plot saved for this equipment, region, and pattern.",
   "processing.customPatterns.profileLoaded": "Saved plot loaded.",

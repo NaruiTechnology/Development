@@ -159,8 +159,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(profileRegionalTransition(localized, 2), {tiles: 2, step: 8, score: 8});
     assert.equal(profileTransition(regionalTrial(false), 2), null);
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
-    const {fetchProcessingPatterns, createPatternRoi} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const {fetchProcessingPatterns, createPatternRoi, selectPattern} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
+    const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {profileSeriesKey} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
     const {updateROI, updateRaster} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
@@ -210,7 +210,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(samples().map(sample => sample.image), ["1.png", "2.png"]);
     assert.equal(samples()[1].recordedDepthNM, 4);
     assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
-    const {LensLookup: lensLookup} = JSON.parse(readFileSync(new URL(
+    const {LensLookup: lensLookup, Patterns: configuredPatterns} = JSON.parse(readFileSync(new URL(
       "../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
     const roi = {x_start: 0.3, x_end: 0.6, y_start: 0.3, y_end: 0.6};
     await act(async () => {
@@ -238,12 +238,17 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const axisTicks = () => comparison().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
       .findAllByType("text").map(tick => tick.props.children);
     assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    assert.equal(comparison().findAllByType("canvas").length, 0,
+      "Advanced Milling shows the transitions in the chart instead of a capture thumbnail");
+    assert.equal(store.getState().image.exposureViewFrames.at(-1).pass, 2,
+      "Advanced Milling still publishes frames for the main View canvas");
     assert.equal(comparison().findAllByProps({className: "profile-gray__limit"}).length, 2);
     assert.match(comparison().findByType("title").props.children, /Pass 2 · Layer boundary candidate/);
     assert.deepEqual(comparison().findByProps({className: "profile-gray__marker-values"}).props.children,
       ["120", " → ", "90"]);
-    const list = comparison().findAllByType("details").find(item => item.findByType("summary").props.children === "Layer transition list");
-    assert.equal(list.props.open, undefined, "the list is collapsed by default");
+    const list = comparison().findByType("table");
+    assert.equal(list.findByType("caption").props.children, "Layer transition list");
+    assert.equal(list.parent.parent.type, "figure", "the table is visible in the figure without opening a disclosure");
     assert.deepEqual(list.findByType("tbody").findAllByType("tr").map(row => row.findAllByType("td")[0].props.children),
       ["120", "90"]);
     const button = label => grayscaleBody().findAllByType("button").find(({props}) =>
@@ -285,8 +290,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(button("Unload saved plot").props["aria-pressed"], true);
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
     assert.deepEqual(axisTicks(), ["0", "1", "2"], "the saved frame sequence drives the loaded plot");
-    const savedList = comparison().findAllByType("details").find(item =>
-      item.findByType("summary").props.children === "Layer transition list");
+    const savedList = comparison().findByType("table");
     assert.deepEqual(savedList.findByType("tbody").findAllByType("tr").map(row =>
       row.findAllByType("td")[0].props.children), ["120", "90"],
     "the transition list is regenerated from the saved frame samples");
@@ -295,6 +299,12 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
       "the toggle hides the saved series");
     assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "unloading restores the in-memory live plot and list");
+    await click("Load saved plot");
+    assert.equal(button("Save").props.disabled, false, "the live run can be saved while history is visible");
+    await click("Save");
+    assert.deepEqual(database.get(savedQuery), {samples: samples()}, "Save writes the live run, not the loaded snapshot");
+    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "the visible saved plot updates after Save");
+    await click("Unload saved plot");
     database.delete(savedQuery);
     await act(async () => window.dispatchEvent(new Event("focus")));
     assert.equal(button("Load saved plot").props.disabled, true, "returning to the app rechecks saved data");
@@ -334,6 +344,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const depthPerPassNM = plan.dosePerPass * 0.27 * 1000;
     assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, depthPerPassNM, 2 * depthPerPassNM]);
     assert.equal(comparison().findAllByType("title").length, 0);
+    assert.ok(comparison().findByType("table").findByProps({colSpan: 5}),
+      "a plot with no detected transitions displays the empty table row");
     assert.equal(comparison().findAllByProps({className: "profile-gray__replay-depth"}).length, 0);
 
     const recordLivePass = (pass, contrastJump, referenceRelativeGray) => {
@@ -364,6 +376,80 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(comparison().findAllByType("title").length, 2);
     const [firstCandidate] = series().candidates;
     assert.equal(firstCandidate.previousDepthNM, 2 * depthPerPassNM);
+
+    await act(async () => renderer.root.findByProps({id: "pattern-table-tab-default"}).props.onClick());
+    for (const productionMode of [false, true]) {
+      production = productionMode;
+      requests.length = 0;
+      rawCaptureWindows.length = 0;
+      const pattern = {...box, key: production ? "defaultProduction" : "defaultSimulation"};
+      patternKey = pattern.key;
+      await act(async () => {
+        loadDefaults();
+        store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [box, pattern], materials, lensLookup},
+          store.getState().processing.recipeRequestId ?? "default-profile"));
+        store.dispatch(createPatternRoi({key: patternKey, roi}));
+        store.dispatch(selectPattern(patternKey));
+      });
+      await run();
+      assert.deepEqual(requests, ["raster:64", "vector", "raster:64", "vector", "raster:64"],
+        "Default Milling captures a baseline and each pass without drift registration");
+      assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
+      assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+      assert.equal(store.getState().exposure.viewPhase, "idle", "Profile analysis leaves the milling canvas active");
+      assert.deepEqual(store.getState().image.exposureViewFrames, []);
+      assert.equal(comparison().findAllByType("canvas").length, 0);
+      assert.ok(comparison().findByType("table"));
+      await click("Save");
+      await click("Load saved plot");
+      assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
+      await click("Unload saved plot");
+      assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    }
+
+    const catalog = configuredPatterns.flatMap(entry =>
+      Object.entries(entry).filter(([, spec]) => !spec.skip)
+        .map(([key, {caption, model, icon, roi}]) => ({key, caption, model, icon, roi, parameters: box.parameters})));
+    const shapes = {
+      rect: roi,
+      circle: {cx: 0.45, cy: 0.45, radius: 0.15},
+      ring: {cx: 0.45, cy: 0.45, r_inner: 0.07, r_outer: 0.15},
+      polygon: {points: [[0.3, 0.3], [0.6, 0.3], [0.6, 0.6], [0.3, 0.6]]},
+    };
+    for (const productionMode of [false, true]) {
+      production = productionMode;
+      await act(async () => {
+        loadDefaults();
+        store.dispatch(fetchProcessingPatterns.fulfilled({patterns: catalog, materials, lensLookup},
+          store.getState().processing.recipeRequestId ?? "profile-catalog"));
+      });
+      for (const spec of catalog) {
+        const label = `${production ? "production" : "simulation"} ${spec.key}`;
+        await act(async () => {
+          const instance = store.getState().processing.instances[spec.key];
+          if (instance.roi) store.dispatch(selectPattern(spec.key));
+          else store.dispatch(createPatternRoi({key: spec.key, roi: shapes[spec.roi]}));
+          patternKey = store.getState().processing.activeKey;
+          const scope = key();
+          store.dispatch(profileRunStarted({key: scope, patternKey}));
+          for (let pass = 0; pass < 3; pass++) {
+            store.dispatch(profileSampleRecorded({key: scope, sample: {
+              pass, estimatedDepthNM: null, grayLevel: 80 + pass, referenceRelativeGray: pass * 10,
+              contrastJump: pass === 0 ? null : 10, referenceThreshold: 4, regions: [],
+            }}));
+          }
+        });
+        assert.deepEqual(axisTicks(), ["0", "1", "2"], label);
+        await click("Save");
+        if (button("Load saved plot")) await click("Load saved plot");
+        assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), label);
+        assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), label);
+        const params = new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", patternKey});
+        assert.deepEqual(database.get(`?${params}`)?.samples, samples(), label);
+        await click("Unload saved plot");
+        assert.deepEqual(axisTicks(), ["0", "1", "2"], label);
+      }
+    }
 
     const gapComparison = new ProfileComparison();
     gapComparison.measure(new Uint16Array(64 * 64).fill(100), 64, 64);

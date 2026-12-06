@@ -246,7 +246,6 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileUnload": "卸载已保存的图表",
   "processing.customPatterns.profileSavedPlot": "已保存的图表",
   "processing.customPatterns.profileLivePlot": "实时数据",
-  "processing.customPatterns.profileLatestLiveImage": "最新实时剖面采集图像",
   "processing.customPatterns.profileSelectScope": "开始运行前，请在扫描页选择设备和区域，以便保存图表。",
   "processing.customPatterns.profileSaved": "已为此设备、区域和图案保存图表。",
   "processing.customPatterns.profileLoaded": "已加载保存的图表。",

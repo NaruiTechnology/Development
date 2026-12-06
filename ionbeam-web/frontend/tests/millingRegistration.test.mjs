@@ -81,6 +81,10 @@ test("Advanced Milling starts without a reference circle and registers outside t
     return success(offset ? {offset, correlation: 0.91, threshold_percent: 91, retries: 7}
       : {offset: null, reason: "low_correlation"});
   };
+  const profileResolution = 256;
+  const isProfileCapture = ({kind, request}) => kind === "raster" && request.resolution === profileResolution;
+  const registrationCaptures = () => events.filter(event => event.kind === "raster" && !isProfileCapture(event));
+  const profileCaptures = () => events.filter(isProfileCapture);
   let captures = 0;
   class Socket {
     static OPEN = 1;
@@ -97,9 +101,17 @@ test("Advanced Milling starts without a reference circle and registers outside t
       events.push(event);
       queueMicrotask(() => {
         const {kind, request} = event;
-        const pixels = kind === "raster"
-          ? new Uint16Array(request.resolution ** 2).fill(++captures * 257)
-          : new Uint16Array([...millingSpotPositions(request.lattice)].length);
+        let pixels;
+        if (kind === "raster") {
+          assert.ok(request.resolution <= 1024, "mock registration raster is bounded");
+          pixels = new Uint16Array(request.resolution ** 2).fill(isProfileCapture(event) ? 120 * 257 : ++captures * 257);
+        } else {
+          let count = 0;
+          for (const _ of millingSpotPositions(request.lattice)) {
+            assert.ok(++count <= 512, "mock exposure feedback is bounded per segment");
+          }
+          pixels = new Uint16Array(count);
+        }
         this.onmessage({data: pixels.buffer});
         this.onmessage({data: JSON.stringify({event: "done"})});
       });
@@ -150,20 +162,20 @@ test("Advanced Milling starts without a reference circle and registers outside t
     assert.equal(customBody.props.hidden, true);
     await act(async () => collapse.props.onClick());
     assert.equal(customBody.props.hidden, false);
-    const panel = customBody.findByProps(registrationPanelClass);
-    const referenceControl = panel.findByProps({ className: "milling-registration-panel__row milling-reference-control" });
-    const selectReference = referenceControl.findByType("button");
+    const panel = () => customBody.findByProps(registrationPanelClass);
+    const referenceControl = () => panel().findByProps({className: "milling-registration-panel__row milling-reference-control"});
+    const selectReference = referenceControl().findByType("button");
     assert.ok(selectReference.children.includes("Select"));
     assert.match(selectReference.findByType("svg").props.className, /\bicon--edit\b/);
-    assert.equal(panel.findAllByType("button").at(-1), selectReference);
+    assert.ok(panel().findAllByType("button").at(-1) === selectReference, "reference selection is the final registration control");
     const savedPatterns = renderer.root.findByProps({className: "custom-pattern-tiles-section"});
     const settings = savedPatterns.findByProps({className: "custom-pattern-tiles-settings"});
-    assert.equal(panel.parent, settings);
+    assert.ok(settings.findByProps(registrationPanelClass) === panel(), "registration controls are inside the saved-pattern settings");
     assert.ok(settings.findByProps({className: "custom-pattern-range-slider"}));
     assert.equal(settings.parent, savedPatterns);
-    const selector = panel.findByType("select");
-    assert.equal(selector.props.value, 512);
-    assert.deepEqual(selector.findAllByType("option").map(option => option.props.value), [512]);
+    const selector = () => panel().findByType("select");
+    assert.equal(selector().props.value, 512);
+    assert.deepEqual(selector().findAllByType("option").map(option => option.props.value), [512]);
     const start = renderer.root.findAllByType("button").find(button => button.children.includes("Start"));
     assert.equal(selectReference.props.className, start.props.className);
     await act(async () => renderer.update(panelElement(true)));
@@ -174,12 +186,16 @@ test("Advanced Milling starts without a reference circle and registers outside t
     await act(async () => renderer.update(panelElement(true)));
     assert.equal(store.getState().exposure.millingReferenceSelection, null);
     assert.equal(start.props.disabled, false, "the image and ROI are sufficient without a circle");
-    const driftLimit = renderer.root.findAllByType("input")
-      .find(input => input.props["aria-label"] === "Drift buffer limit (µm)");
-    assert.equal(driftLimit.props.value, "2");
-    await act(async () => driftLimit.props.onChange({target: {value: ""}}));
+    const savedPatternsToggle = savedPatterns.findByProps({className: "custom-pattern-tiles-toggle"});
+    assert.equal(savedPatternsToggle.props["aria-expanded"], false, "drawing an ROI collapses saved pattern settings");
+    await act(async () => savedPatternsToggle.props.onClick());
+    const driftLimit = () => panel().findByProps({
+      className: "milling-registration-panel__row milling-registration-panel__buffer",
+    }).findByType("input");
+    assert.equal(driftLimit().props.value, "2");
+    await act(async () => driftLimit().props.onChange({target: {value: ""}}));
     assert.equal(start.props.disabled, true);
-    await act(async () => driftLimit.props.onChange({target: {value: "2"}}));
+    await act(async () => driftLimit().props.onChange({target: {value: "2"}}));
     assert.equal(start.props.disabled, false);
     const run = async () => {
       let unsubscribe;
@@ -194,9 +210,10 @@ test("Advanced Milling starts without a reference circle and registers outside t
     };
     await run();
 
-    const raster = events.filter(event => event.kind === "raster");
+    const raster = registrationCaptures();
     const registration = events.filter(event => event.kind === "match").map(event => event.request);
     assert.equal(raster.length, 4, store.getState().exposure.error);
+    assert.equal(profileCaptures().length, 4, "captures a baseline and the three completed passes");
     assert.equal(raster[0].request.resolution, 512);
     assert.equal(raster[0].request.dwell, 3);
     assert.deepEqual(raster[0].request.roi, {x_start: 0, x_end: 16383, y_start: 0, y_end: 16383});
@@ -246,17 +263,18 @@ test("Advanced Milling starts without a reference circle and registers outside t
     matches.set(4, [2000, 64]);
     capabilities = {...capabilities, milling_registration_resolutions: [512, 1024]};
     await act(async () => { await store.dispatch(fetchDefaultsMetadata()).unwrap(); });
-    assert.deepEqual(selector.findAllByType("option").map(option => option.props.value), [512, 1024]);
-    await act(async () => { selector.props.onChange({target: {value: "1024"}}); });
-    await act(async () => driftLimit.props.onChange({target: {value: "3.5"}}));
+    assert.deepEqual(selector().findAllByType("option").map(option => option.props.value), [512, 1024]);
+    await act(async () => { selector().props.onChange({target: {value: "1024"}}); });
+    await act(async () => driftLimit().props.onChange({target: {value: "3.5"}}));
     await run();
     assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
     const [finishedStep] = store.getState().exposure.progress;
     assert.equal(finishedStep.exposure.completedPasses, 4);
     assert.ok(finishedStep.exposure.completedPassExposureMs > 0);
     assert.equal(finishedStep.exposure.currentPassExposureMs, 0);
-    assert.equal(events.filter(event => event.kind === "raster").length, 4, "no raster after the last pass");
-    assert.ok(events.filter(event => event.kind === "raster").every(event => event.request.resolution === 1024));
+    assert.equal(registrationCaptures().length, 4, "no drift registration after the last pass");
+    assert.ok(registrationCaptures().every(event => event.request.resolution === 1024));
+    assert.equal(profileCaptures().length, 5, "captures a baseline and all four completed passes");
     for (const {request} of events.filter(event => event.kind === "match")) {
       assert.equal(request.resolution, 1024);
       assert.deepEqual([request.pitch_x, request.pitch_y], [16, 16]);
@@ -271,32 +289,35 @@ test("Advanced Milling starts without a reference circle and registers outside t
     }
     assert.notEqual(events.find(event => event.kind === "match").request.reference, registration[0].reference,
       "each run captures its own reference");
-    assert.deepEqual(events.at(-1).request.lattice.dac_offset, [2000, 64]);
+    const lastVector = events.findLast(event => event.kind === "vector");
+    assert.deepEqual(lastVector.request.lattice.dac_offset, [2000, 64]);
+    assert.ok(events.at(-1) === profileCaptures().at(-1), "the final raster records the completed exposure");
 
     events.length = 0;
-    await act(async () => { selector.props.onChange({target: {value: "512"}}); });
-    await act(async () => driftLimit.props.onChange({target: {value: "0.5"}}));
+    await act(async () => { selector().props.onChange({target: {value: "512"}}); });
+    await act(async () => driftLimit().props.onChange({target: {value: "0.5"}}));
     await act(async () => store.dispatch(setMillingReferenceSelection({x: 0.2, y: 0.2, radius: 0.08})));
-    assert.ok(referenceControl.findByType("button").children.includes("Clear"));
+    assert.ok(referenceControl().findByType("button").children.includes("Clear"));
     // Keep the mocked corrections within the smaller buffer.
     matches.set(4, [32, 64]);
     await run();
     assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
-    const croppedRasters = events.filter(event => event.kind === "raster");
+    const croppedRasters = registrationCaptures();
     assert.equal(croppedRasters.length, 4);
+    assert.equal(profileCaptures().length, 5, "a cropped drift reference keeps the same Profile capture cadence");
     assert.ok(croppedRasters.every(({request}) => request.resolution < 128 && request.roi.x_start > 0));
     const timing = store.getState().exposure.millingProgress.timing;
     assert.ok(timing.cycleMs > timing.exposureMs && timing.captureMs > 0 && timing.matchMs > 0);
 
     events.length = 0;
-    await act(async () => { selector.props.onChange({target: {value: "1024"}}); });
+    await act(async () => { selector().props.onChange({target: {value: "1024"}}); });
     capabilities = {...capabilities, milling_registration_resolutions: [512]};
     await run();
     assert.equal(store.getState().exposure.phase, "error");
     assert.deepEqual(events, [], "a changed service must reject the stale choice before any raster or exposure");
     await act(async () => { await store.dispatch(fetchDefaultsMetadata()).unwrap(); });
-    assert.equal(selector.props.value, 512);
-    assert.deepEqual(selector.findAllByType("option").map(option => option.props.value), [512]);
+    assert.equal(selector().props.value, 512);
+    assert.deepEqual(selector().findAllByType("option").map(option => option.props.value), [512]);
   } finally {
     if (renderer) await act(async () => renderer.unmount());
     await vite.close();
