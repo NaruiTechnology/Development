@@ -253,6 +253,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileLoad": "載入已儲存的圖表",
   "processing.customPatterns.profileUnload": "卸載已儲存的圖表",
   "processing.customPatterns.profileSavedPlot": "已儲存的圖表",
+  "processing.customPatterns.profileLivePlot": "即時資料",
+  "processing.customPatterns.profileLatestLiveImage": "最新即時剖面擷取影像",
   "processing.customPatterns.profileSelectScope": "開始執行前，請在掃描頁選擇設備和區域，以便儲存圖表。",
   "processing.customPatterns.profileSaved": "已為此設備、區域和圖案儲存圖表。",
   "processing.customPatterns.profileLoaded": "已載入儲存的圖表。",

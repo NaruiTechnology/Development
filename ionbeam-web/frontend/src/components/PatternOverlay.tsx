@@ -196,6 +196,17 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
     }
   }
 
+  function rectangleFromDrag(start: Pt, end: Pt): RectRoi | null {
+    if (Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y)) < DRAG_THRESHOLD) return null;
+    const a = api.toWorld(start);
+    const b = api.toWorld(end);
+    if (a.x === b.x || a.y === b.y) return null;
+    return {
+      x_start: Math.min(a.x, b.x), x_end: Math.max(a.x, b.x),
+      y_start: Math.min(a.y, b.y), y_end: Math.max(a.y, b.y),
+    };
+  }
+
   function worldDistance(a: Pt, b: Pt) {
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
@@ -362,11 +373,7 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
     } else if (d.kind === "vertices") {
       d.hover = p;
     } else if (d.kind === "rect") {
-      if (Math.max(Math.abs(p.x - d.start.x), Math.abs(p.y - d.start.y)) >= DRAG_THRESHOLD) {
-        const a = api.toWorld(d.start);
-        const b = api.toWorld(p);
-        d.rect = { x_start: Math.min(a.x, b.x), x_end: Math.max(a.x, b.x), y_start: Math.min(a.y, b.y), y_end: Math.max(a.y, b.y) };
-      }
+      d.rect = rectangleFromDrag(d.start, p);
     } else if (d.kind === "circle" || d.kind === "ring") {
       const dist = d.kind === "circle"
         ? Math.hypot(p.x - d.centerCanvas.x, p.y - d.centerCanvas.y) / sx
@@ -427,7 +434,8 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
       }
       d.pressed = null;
     } else if (d.kind === "rect") {
-      if (d.rect) commit(d.rect);
+      const rectangle = rectangleFromDrag(d.start, p);
+      if (rectangle) commit(rectangle);
       draft.current = null;
     } else if (d.kind === "circle" || d.kind === "ring") {
       const moved = Math.hypot(p.x - d.centerCanvas.x, p.y - d.centerCanvas.y);

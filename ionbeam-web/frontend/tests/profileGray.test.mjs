@@ -267,22 +267,34 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(grayscaleBody().findAllByProps({className: "profile-gray"}).length, 0,
       "another SCAN region does not display or reload this run");
     await act(async () => setSelectedEquipmentId(7, "Beijing(北京)"));
+    assert.equal(button("Unload saved plot").props["aria-pressed"], true,
+      "reopening the Profile scope loads the saved document from the database");
+    assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
     await act(async () => {
       store.dispatch(profileSampleRecorded({key: key(), sample: {...samples().at(-1), pass: 3, contrastJump: 0}}));
     });
     assert.equal(samples().length, 4);
+    await click("Unload saved plot");
+    assert.equal(button("Load saved plot").props["aria-pressed"], false);
+    assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
+      "the first toggle hides the database plot");
     await click("Load saved plot");
     assert.equal(samples().length, 4, "loading a snapshot preserves the live plot in memory");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), "saved contrast is overlaid in red");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), "saved gray level is overlaid in red");
     assert.equal(button("Unload saved plot").props["aria-pressed"], true);
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
-    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "saved data overlays without replacing live measurements");
+    assert.deepEqual(axisTicks(), ["0", "1", "2"], "the saved frame sequence drives the loaded plot");
+    const savedList = comparison().findAllByType("details").find(item =>
+      item.findByType("summary").props.children === "Layer transition list");
+    assert.deepEqual(savedList.findByType("tbody").findAllByType("tr").map(row =>
+      row.findAllByType("td")[0].props.children), ["120", "90"],
+    "the transition list is regenerated from the saved frame samples");
     await click("Unload saved plot");
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
       "the toggle hides the saved series");
-    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"]);
+    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "unloading restores the in-memory live plot and list");
     database.delete(savedQuery);
     await act(async () => window.dispatchEvent(new Event("focus")));
     assert.equal(button("Load saved plot").props.disabled, true, "returning to the app rechecks saved data");

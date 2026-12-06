@@ -26,7 +26,7 @@ import {
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
 import { setProfileExpanded } from "../store/exposureSlice";
-import { fetchProcessingPatterns, setPatternMaterial, setPatternTechnicalNode, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
+import { fetchProcessingPatterns, setPatternTechnicalNode, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
@@ -471,26 +471,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             onChange={(value) => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))}
           />
         ))}
-        {profile && (
-          <>
-            <label className="field">
-              {tr("processing.material", "Material")}
-              <select className="select" aria-label={`${caption}: ${tr("processing.material", "Material")}`}
-                value={instance.material} disabled={disabled || materials.length === 0}
-                onChange={e => dispatch(setPatternMaterial({ key: spec.key, material: e.target.value }))}>
-                {materials.length ? materials.map(material =>
-                  <option key={material.name} value={material.name}>{material.caption ?? material.name}</option>)
-                  : <option value="">{tr("processing.material.empty", "No materials configured")}</option>}
-              </select>
-            </label>
-            <div className="field pattern-material-sr" title={selectedMaterial?.removalRateSource ?? "No Sr configured"}>
-              <span>Sr (µm³/nC)</span>
-              <output className="pattern-target-gray-value" aria-label={`${caption}: Sr`}>
-                {selectedMaterial?.removalRateUM3PerNC?.toLocaleString(undefined, { maximumSignificantDigits: 4 }) ?? "—"}
-              </output>
-            </div>
-          </>
-        )}
         </div>
             <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
               stairSteps={instance.stairSteps}

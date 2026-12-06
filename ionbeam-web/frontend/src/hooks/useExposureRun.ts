@@ -361,9 +361,11 @@ export function useExposureRun() {
     const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
-    const replayPattern = advancedMilling && profileTestEnabled
+    // The test switch gates PNG replay only. Live profile capture is part of
+    // advanced milling for every selected pattern, including production runs.
+    const replayPattern = advancedMilling && profileTestEnabled && snapshot.status.defaults?.is_production === false
       ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
-    const profilePattern = advancedMilling && profileTestEnabled ? replayPattern ?? selected : null;
+    const profilePattern = advancedMilling ? replayPattern ?? selected : null;
     const profileKey = profilePattern ? profileSeriesKey(profilePattern) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
@@ -460,7 +462,7 @@ export function useExposureRun() {
           if (cancelled.current) return;
           dispatch(exposureViewSamplesReceived(frame.pixels.length));
           const [wx, wy] = millingDriftUM(correction, field);
-          dispatch(appendExposureViewFrame({key: selected, resolution, pixels: frame.pixels,
+          dispatch(appendExposureViewFrame({key: selected, pass, resolution, pixels: frame.pixels,
             bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
               y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
           const record = profileAnalyzer

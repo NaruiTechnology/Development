@@ -8853,21 +8853,26 @@ body {
 }
 .profile-gray figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .profile-gray figcaption span:last-child { margin-inline-start: auto; }
-.profile-gray__saved-label { color: #ff4545; }
-.profile-gray__saved-legend { color: #ff4545; }
+.profile-gray__saved-label,
+.profile-gray__saved-legend { color: #ff6969; opacity: .62; }
+.profile-gray__live-label { color: var(--c-accent); font-weight: 700; }
 .profile-gray__empty { margin: 0; }
 .profile-gray__plot { overflow-x: auto; }
 .profile-gray__plot > svg { display: block; width: 100%; height: auto; }
+.profile-gray__image-preview { display: grid; gap: 4px; max-width: 240px; margin-top: 8px; }
+.profile-gray__image-caption { display: flex; justify-content: space-between; gap: 8px; color: var(--c-text-muted); font-size: 10px; }
+.profile-gray__image-preview canvas { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--c-border); border-radius: 3px; }
 .profile-gray__grid { fill: none; stroke: var(--c-border); }
 .profile-gray__ticks { fill: var(--c-text-muted); font-size: 10px; }
 .profile-gray__frame-ticks line { stroke: var(--c-text-muted); }
 .profile-gray__frame-ticks text { fill: var(--c-text); }
-.profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.profile-gray__saved-line,
-.profile-gray__saved-level-line { fill: none; stroke: #ff4545; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.profile-gray__saved-level-line { stroke-dasharray: 4 2; }
-.profile-gray__saved-marker { color: #ff4545; }
-.profile-gray__level-line { fill: none; stroke: var(--c-success); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 3.25; filter: drop-shadow(0 0 1.5px var(--c-bg-elev)); vector-effect: non-scaling-stroke; }
+.profile-gray__watermark-layer { opacity: .65; }
+.profile-gray__saved-level-line,
+.profile-gray__saved-line { fill: none; stroke: #ff6969; stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.profile-gray__saved-marker { color: #ff6969; opacity: .65; }
+.profile-gray__saved-marker .profile-gray__marker-values { opacity: .7; }
+.profile-gray__level-line { fill: none; stroke: var(--c-success); stroke-width: 3; filter: drop-shadow(0 0 1.5px var(--c-bg-elev)); vector-effect: non-scaling-stroke; }
 .profile-gray__level-ticks { fill: var(--c-success); }
 .profile-gray__level-legend { color: var(--c-success); }
 .profile-gray__limit { fill: none; stroke: var(--c-text-muted); stroke-dasharray: 4 3; }

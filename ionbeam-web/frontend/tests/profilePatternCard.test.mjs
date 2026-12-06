@@ -8,12 +8,22 @@ import { createServer } from "vite";
 
 test("Advanced appends a separate Solid Box Profile with its own depth and controls", async () => {
   const previous = { window: globalThis.window, fetch: globalThis.fetch };
+  const storage = new Map([
+    ["ionbeam:selectedEquipmentId", "7"],
+    ["ionbeam:selectedEquipmentRegion", JSON.stringify({ id: 7, region: "Test region" })],
+  ]);
+  const samples = [
+    { pass: 0, grayLevel: 100, referenceRelativeGray: 0, contrastJump: null },
+    { pass: 1, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 8 },
+  ].map(sample => ({ ...sample, regions: [], referenceThreshold: 4, estimatedDepthNM: null }));
   globalThis.window = {
     location: { hostname: "example.test", protocol: "http:", host: "example.test" },
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem() {} },
     addEventListener() {}, removeEventListener() {},
   };
-  globalThis.fetch = async () => Response.json({ patterns: [] });
+  globalThis.fetch = async input => String(input).includes("/api/processing/profile-history?")
+    ? Response.json({ document: { samples } })
+    : Response.json({ patterns: [] });
   const vite = await createServer({
     server: { middlewareMode: true, watch: null, ws: false },
     optimizeDeps: { noDiscovery: true, include: [] },
@@ -22,8 +32,11 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
   let renderer;
   try {
     const { store } = await vite.ssrLoadModule("/src/store/index.ts");
-    const { fetchProcessingPatterns, createPatternRoi, selectPattern } = await vite.ssrLoadModule("/src/store/processingSlice.ts");
+    const { fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternMaterial } = await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const { ProcessingPatternCards, ProcessingPatternsPanel } = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
+    const { profileSeriesKey } = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+    const { profileRunStarted, profileSampleRecorded } = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const { PatternOverlay } = await vite.ssrLoadModule("/src/components/PatternOverlay.tsx");
     const { prepareExposureSequence } = await vite.ssrLoadModule("/src/lib/exposureSequence.ts");
     const { LensLookup: lensLookup } = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
     const parameters = [
@@ -55,10 +68,16 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(store.getState().processing.instances.profile.enabled, false);
     store.dispatch(selectPattern(null));
 
+    const api = {
+      sampleGrayAtClient: () => null,
+      pointFromClient: (x, y) => ({ x, y }),
+      toWorld: point => point,
+    };
     await act(async () => {
       renderer = create(React.createElement(Provider, { store },
         React.createElement(ProcessingPatternsPanel, { disabled: false, imageAvailable: true }),
-        React.createElement(ProcessingPatternCards, { disabled: false })));
+        React.createElement(ProcessingPatternCards, { disabled: false }),
+        React.createElement(PatternOverlay, { disabled: false, api })));
     });
     const tab = name => renderer.root.findByProps({ id: `pattern-table-tab-${name}` });
     const palette = () => renderer.root.findByProps({ role: "toolbar" }).findAllByType("button");
@@ -78,7 +97,17 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(store.getState().processing.activeKey, "profile");
 
     const roi = { x_start: 90, x_end: 105, y_start: 95, y_end: 105 };
-    await act(async () => store.dispatch(createPatternRoi({ key: "profile", roi })));
+    const overlay = () => renderer.root.findByProps({ "data-testid": "pattern-overlay" });
+    const pointer = (x, y) => ({
+      clientX: x, clientY: y, button: 0, pointerId: 1,
+      preventDefault() {}, stopPropagation() {},
+      currentTarget: { setPointerCapture() {} },
+      target: { closest: () => null },
+    });
+    await act(async () => overlay().props.onPointerDown(pointer(105, 105)));
+    await act(async () => overlay().props.onPointerUp(pointer(90, 95)));
+    assert.deepEqual(store.getState().processing.instances.profile.roi, roi,
+      "the Profile rectangle uses the release point even without an intermediate pointermove");
     const { processing, scan } = store.getState();
     assert.equal(processing.instances.profile.material, "Si");
     assert.equal(processing.instances.profile.parameters.width, 15);
@@ -89,22 +118,25 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(profilePlan.request.lattice.shape.kind, "rect");
     assert.equal(profilePlan.node.exposure.material, "Si");
     assert.equal(profilePlan.node.exposure.removalRate, 0.27);
+    const chart = renderer.root.findByProps({ className: "profile-gray__plot" });
+    assert.equal(chart.findAllByProps({ className: "profile-gray__marker profile-gray__saved-marker" }).length, 1,
+      "drawing a Profile ROI renders transition markers from saved history");
+
+    const key = profileSeriesKey("profile");
+    await act(async () => {
+      store.dispatch(profileRunStarted({ key, patternKey: "profile" }));
+      for (const sample of samples) store.dispatch(profileSampleRecorded({ key, sample }));
+    });
+    assert.equal(chart.findAllByProps({ className: "profile-gray__marker" }).length, 1,
+      "live transition markers render alongside the saved markers");
     await act(async () => card("profile").findByProps({ className: "pattern-parameters-card__toggle" }).props.onClick());
     assert.equal(card("profile").findByProps({ id: "pattern-parameters-profile" }).props.hidden, false);
     assert.equal(depth("profile").props.value, "1.00");
     assert.ok(card("profile").findByProps({ className: "field profile-depth-field" }).findByType("input"));
-    const material = () => card("profile").findByProps({ "aria-label": "Profile: Material" });
-    const removalRate = () => card("profile").findByProps({ "aria-label": "Profile: Sr" });
-    assert.equal(material().props.value, "Si");
-    assert.equal(removalRate().props.children, "0.27");
-    await act(async () => material().props.onChange({ target: { value: "Au" } }));
+    await act(async () => store.dispatch(setPatternMaterial({ key: "profile", material: "Au" })));
     await act(async () => store.dispatch(fetchProcessingPatterns.fulfilled(catalogue, "profile-card")));
-    assert.equal(material().props.value, "Au");
-    assert.equal(removalRate().props.children, "1.5");
+    assert.equal(store.getState().processing.instances.profile.material, "Au");
     assert.equal(depth("circle").props.value, "1.00");
-    assert.equal(card("circle").findAllByProps({ "aria-label": "Circle: Material" }).length, 0);
-    assert.equal(card("circle").findAllByProps({ "aria-label": "Circle: Sr" }).length, 0);
-    assert.equal(card("solidBox").findAllByProps({ "aria-label": "Solid box: Material" }).length, 0);
 
     await act(async () => tab("default").props.onClick());
     assert.deepEqual(palette().map(button => button.props["aria-label"]), ["Solid box", "Circle"]);

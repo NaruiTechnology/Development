@@ -37,7 +37,7 @@ interface ImageState {
   millingHistoryPersisted:boolean;
   millingFrame: MillingFrame | null;
   /** Temporary raster frames from the in-flight Exposure View scan, keyed to pattern ROI world bounds. */
-  exposureViewFrames: Array<{ key: string; bounds: ROIRequest; resolution: number; pixels: Uint16Array }>;
+  exposureViewFrames: Array<{ key: string; pass?: number; bounds: ROIRequest; resolution: number; pixels: Uint16Array }>;
   // ---------- raster -----------------------------------------------------
   resolution: number;
   /** Index of the next raster pixel to be written (the beam position). */
@@ -246,7 +246,7 @@ const slice = createSlice({
       frame.revision++;
     },
     clearExposureViewFrames(state) { state.exposureViewFrames = []; },
-    appendExposureViewFrame(state, a: PayloadAction<{ key: string; bounds: ROIRequest; resolution: number; pixels: Uint16Array }>) {
+    appendExposureViewFrame(state, a: PayloadAction<{ key: string; pass?: number; bounds: ROIRequest; resolution: number; pixels: Uint16Array }>) {
       const index = state.exposureViewFrames.findIndex(frame => frame.key === a.payload.key);
       if (index < 0) state.exposureViewFrames.push(a.payload);
       else state.exposureViewFrames[index] = a.payload;

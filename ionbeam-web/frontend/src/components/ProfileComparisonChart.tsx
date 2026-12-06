@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
@@ -28,13 +28,15 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
 }) {
   const {t, fmt} = useTranslation();
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
+  const latestLiveFrame = useAppSelector(s => s.image.exposureViewFrames.find(frame => frame.key === patternKey));
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState(false);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
+  const liveImageCanvas = useRef<HTMLCanvasElement | null>(null);
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
   const hasLiveSamples = liveSamples.length > 0;
-  const series = hasLiveSamples ? liveSeries : savedSeries ?? liveSeries;
+  const series = savedSeries ?? liveSeries;
   const allSamples = series?.samples ?? NO_SAMPLES;
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
@@ -45,32 +47,73 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
   const hasScope = equipmentId !== null && region !== "";
+  useEffect(() => {
+    const canvas = liveImageCanvas.current;
+    const frame = latestLiveFrame;
+    if (!canvas || !frame) return;
+    canvas.width = frame.resolution;
+    canvas.height = frame.resolution;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const image = context.createImageData(frame.resolution, frame.resolution);
+    for (let index = 0; index < frame.pixels.length; index++) {
+      const gray = frame.pixels[index] >>> 8;
+      const offset = index * 4;
+      image.data[offset] = image.data[offset + 1] = image.data[offset + 2] = gray;
+      image.data[offset + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+  }, [latestLiveFrame]);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, patternKey});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   useEffect(() => {
-    if (!hasScope || savedSeries || pending) return;
+    if (!hasScope) return;
     let activeRequest: AbortController | undefined;
-    const checkAvailability = async () => {
+    const loadSavedProfile = async () => {
       activeRequest?.abort();
       const controller = new AbortController();
       activeRequest = controller;
       try {
-        const response = await fetch(`${endpoint}&available=1`, {
+        const response = await fetch(endpoint, {
           cache: "no-store", headers: scanAuthHeaders(), signal: controller.signal,
         });
-        const available = response.ok && (await response.json()).available === true;
-        if (!controller.signal.aborted) setSavedAvailable(available);
-      } catch {
-        // Leave Load disabled when availability cannot be verified.
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(body?.error || response.statusText || `HTTP ${response.status}`);
+        }
+        const {document: saved} = await response.json() as {document: ProfileDocument | null};
+        if (controller.signal.aborted) return;
+        const available = Array.isArray(saved?.samples) && saved.samples.length > 0;
+        setSavedAvailable(available);
+        if (available && saved) {
+          setSavedSeries(buildProfileSeries(saved));
+          setFirstDepth(saved.replayDepth?.first ?? null);
+          setDepthStep(saved.replayDepth?.step ?? null);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
+          error: error instanceof Error ? error.message : String(error),
+        }), error: true});
       }
     };
-    void checkAvailability();
-    window.addEventListener("focus", checkAvailability);
+    const checkSavedAvailability = async () => {
+      try {
+        const response = await fetch(`${endpoint}&available=1`, {
+          cache: "no-store", headers: scanAuthHeaders(),
+        });
+        const available = response.ok && (await response.json()).available === true;
+        setSavedAvailable(available);
+      } catch {
+        setSavedAvailable(false);
+      }
+    };
+    void loadSavedProfile();
+    window.addEventListener("focus", checkSavedAvailability);
     return () => {
-      window.removeEventListener("focus", checkAvailability);
+      window.removeEventListener("focus", checkSavedAvailability);
       activeRequest?.abort();
     };
-  }, [busy, endpoint, hasScope, pending, savedSeries]);
+  }, [endpoint, hasScope, t]);
   useEffect(() => {
     if (allSamples.length === 0) setWindowEnd(null);
   }, [allSamples.length]);
@@ -80,6 +123,11 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const savedWindowEnd = windowEnd === null || !allSamples.length ? savedSamples.length :
     Math.min(savedSamples.length, Math.round(end / allSamples.length * savedSamples.length));
   const savedPlotSamples = savedSamples.slice(Math.max(0, savedWindowEnd - PLOT_WINDOW), savedWindowEnd);
+  const livePlotStart = savedSeries ? Math.max(0, liveSamples.length - PLOT_WINDOW) : start;
+  const livePlotEnd = savedSeries ? liveSamples.length : end;
+  const livePlotSamples = liveSamples.slice(livePlotStart, livePlotEnd);
+  const liveCandidatesByPass = useMemo(() => new Map(liveSeries?.candidates?.map(candidate =>
+    [candidate.pass, candidate])), [liveSeries?.candidates]);
   const replay = allSamples.length > 0 && "image" in allSamples[0];
   const profile = instances[patternKey];
   const technicalNode = profile?.typeKey === "stairCut" ? profile.stairRecipeNode : profile?.technicalNode;
@@ -126,7 +174,8 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const plotEnd = plotWidth - 42;
   const range = Math.max(1, ...samples.map(sample =>
     Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
-  ...savedPlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
+  ...savedPlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
+  ...livePlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
   const x = (index: number) => samples.length === 1 ? 177 : 42 + (plotEnd - 42) * index / (samples.length - 1);
   const y = (counts: number) => 58 - 46 * counts / range;
   const tickCount = Math.min(samples.length, 11);
@@ -150,6 +199,20 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       const sampleX = savedPlotSamples.length === 1 ? 177 :
         42 + (plotEnd - 42) * index / (savedPlotSamples.length - 1);
       return value === null ? "" : `${command}${sampleX} ${position(value)}`;
+    }).join(" ");
+  };
+  const liveTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
+    let continuous = false;
+    return livePlotSamples.map((sample, index) => {
+      const value = read(sample);
+      const command = continuous ? "L" : "M";
+      continuous = value !== null;
+      // The current run can be shorter than the saved reference. Overlay each
+      // series' latest window across the same chart width so live data remains
+      // visible while the saved plot is loaded.
+      const plotIndex = livePlotSamples.length <= 1 || samples.length <= 1 ? 0 :
+        index * (samples.length - 1) / (livePlotSamples.length - 1);
+      return value === null ? "" : `${command}${x(plotIndex)} ${position(value)}`;
     }).join(" ");
   };
   const number = (value: number | null) => value === null ? "—" :
@@ -177,6 +240,41 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const evidenceLabel = ({confirmed, score}: ProfileTransitionEvidence) => t(confirmed
     ? "processing.customPatterns.profileConfirmedScore" : "processing.customPatterns.profileProvisionalScore",
     {score: number(score)});
+  const transitionMarkers = plottedRows.map((row, index) => {
+    const {transition, contrastJump} = row;
+    if (!transition || contrastJump === null) return null;
+    const pointY = y(contrastJump);
+    return <g key={label(row)} className={`${markerClass(transition.kind)}${savedSeries ? " profile-gray__saved-marker" : ""}`}
+      data-confirmed={transition.confirmed}>
+      <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
+        "processing.customPatterns.profileMarkerMeasurements",
+        {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
+          jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
+          depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
+      )}`}</title>
+      <path d={`M${x(index)} 12V104`} />
+      <circle cx={x(index)} cy={pointY} r={3} />
+      <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
+        textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>
+    </g>;
+  });
+  const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
+    const absoluteIndex = livePlotStart + index;
+    const candidate = "pass" in sample ? liveCandidatesByPass.get(sample.pass) : undefined;
+    const transition = "image" in sample
+      ? profileTransitionEvidence(liveSamples, absoluteIndex) : candidate?.transition ?? null;
+    if (!transition || sample.contrastJump === null) return [];
+    const plotIndex = livePlotSamples.length <= 1 || samples.length <= 1 ? 0 :
+      index * (samples.length - 1) / (livePlotSamples.length - 1);
+    const pointX = x(plotIndex);
+    const pointY = y(sample.contrastJump);
+    return [<g key={`live-${label(sample)}`} className={markerClass(transition.kind)}
+      data-confirmed={transition.confirmed}>
+      <title>{`${label(sample)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
+      <path d={`M${pointX} 12V104`} />
+      <circle cx={pointX} cy={pointY} r={3.5} />
+    </g>];
+  });
   async function databaseProfile(save: boolean) {
     if (!hasScope || pending) return;
     if (save ? busy || savedSeries || !allSamples.length : !savedSeries && !savedAvailable) return;
@@ -244,6 +342,8 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     <figure className="profile-gray">
     <figcaption>
       {savedSeries && <span className="profile-gray__saved-label">{t("processing.customPatterns.profileSavedPlot")}</span>}
+      {savedSeries && livePlotSamples.length > 0 &&
+        <span className="profile-gray__live-label">{t("processing.customPatterns.profileLivePlot")}</span>}
       <span>{label(samples[samples.length - 1])}</span>
     </figcaption>
     <div className="profile-gray__plot">
@@ -276,32 +376,20 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
       <path className="profile-gray__limit" d={trace(sample =>
         sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
-      {hasLiveSamples && <>
-        <path className="profile-gray__level-line" d={trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
-        <path className="profile-gray__line" d={trace(sample => sample.contrastJump)} />
-      </>}
-      {savedSeries && <>
+      {savedSeries && <g className="profile-gray__watermark-layer" style={{zIndex: 0}}>
         <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
         <path className="profile-gray__saved-line" d={savedTrace(sample => sample.contrastJump)} />
-      </>}
-      {plottedRows.map((row, index) => {
-        const {transition, contrastJump} = row;
-        if (!transition || contrastJump === null) return null;
-        const pointY = y(contrastJump);
-        return <g key={label(row)} className={`${markerClass(transition.kind)}${!hasLiveSamples && savedSeries ? " profile-gray__saved-marker" : ""}`}
-          data-confirmed={transition.confirmed}>
-          <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
-            "processing.customPatterns.profileMarkerMeasurements",
-            {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
-              jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
-              depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
-          )}`}</title>
-          <path d={`M${x(index)} 12V104`} />
-          <circle cx={x(index)} cy={pointY} r={3} />
-          <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
-            textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>
-        </g>;
-      })}
+        {transitionMarkers}
+      </g>}
+      {!savedSeries && transitionMarkers}
+      {hasLiveSamples && <g className="profile-gray__live-layer" style={{zIndex: 2}}>
+        <path className="profile-gray__level-line" d={savedSeries
+          ? liveTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)
+          : trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+        <path className="profile-gray__line" d={savedSeries
+          ? liveTrace(sample => sample.contrastJump) : trace(sample => sample.contrastJump)} />
+        {savedSeries && liveTransitionMarkers}
+      </g>}
     </svg>
     </div>
     {allSamples.length > PLOT_WINDOW && <div className="profile-gray__actions">
@@ -314,14 +402,22 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     </div>}
     <div className="profile-gray__legend">
       {savedSeries && <span className="profile-gray__saved-legend">━ {t("processing.customPatterns.profileSavedPlot")}</span>}
-      <span className="profile-gray__level-legend">━ {t("processing.customPatterns.profileGrayLevel")}</span>
-      <span>━ {t("processing.customPatterns.profileContrastJump")}</span>
+      <span className="profile-gray__level-legend">━ {savedSeries && livePlotSamples.length
+        ? t("processing.customPatterns.profileLivePlot") : t("processing.customPatterns.profileGrayLevel")}</span>
+      <span>{savedSeries && livePlotSamples.length ? "━ " : ""}{t("processing.customPatterns.profileContrastJump")}</span>
       <span>┄ {t("processing.customPatterns.profileAdaptiveLimit")}</span>
       <span className="profile-gray__marker">┆ {t("processing.customPatterns.profileTransition")}</span>
       <span className="profile-gray__marker profile-gray__marker--regional"
         title={t("processing.customPatterns.profileRegionalBoundaryHelp")}>
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
     </div>
+    {latestLiveFrame && <div className="profile-gray__image-preview">
+      <div className="profile-gray__image-caption">
+        <span>{t("processing.customPatterns.profileLatestLiveImage")}</span>
+        {latestLiveFrame.pass !== undefined && <span>{t("processing.customPatterns.profilePass", {pass: latestLiveFrame.pass})}</span>}
+      </div>
+      <canvas ref={liveImageCanvas} aria-label={t("processing.customPatterns.profileLatestLiveImage")} />
+    </div>}
     {latest && <p className="profile-gray__transition">
       <strong>{label(latest)}</strong>
       {beforeDepth !== null && afterDepth !== null && <span>{t("processing.customPatterns.profileDepthInterval",

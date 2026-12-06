@@ -69,7 +69,11 @@ function profileScope(req: Request) {
 }
 
 const path = "/api/processing/profile-history";
-const filter = `equipment_id = (p->>'equipment')::integer AND region = p->>'region' AND pattern_key = p->>'patternKey'
+// Some deployed profile tables were created with region as JSONB, while the
+// repository schema declares varchar(50). Normalize either representation to
+// a plain region name for matching (including the older {region: ...} shape).
+const normalizedRegion = `COALESCE(to_jsonb(region)->>'region', to_jsonb(region)#>>'{}', to_jsonb(region)::text)`;
+const filter = `equipment_id = (p->>'equipment')::integer AND ${normalizedRegion} = p->>'region' AND pattern_key = p->>'patternKey'
   AND CASE WHEN jsonb_typeof(document->'samples') = 'array'
     THEN jsonb_array_length(document->'samples') > 0 ELSE false END`;
 export const LOAD_PROFILE_SQL = `SELECT document FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
@@ -80,8 +84,15 @@ const PROFILE_AVAILABLE_SQL = `SELECT EXISTS (
 );`;
 export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved AS (
   INSERT INTO ionbeam_asset.pattern_gray_profile (equipment_id, region, pattern_key, document)
-  SELECT (p->>'equipment')::integer, p->>'region', p->>'patternKey', p->'document' FROM input
-  WHERE EXISTS (SELECT 1 FROM ionbeam_asset.equipment WHERE id = (p->>'equipment')::integer AND site = p->>'region')
+  SELECT (row_value).equipment_id, (row_value).region, (row_value).pattern_key, (row_value).document
+  FROM (SELECT jsonb_populate_record(NULL::ionbeam_asset.pattern_gray_profile,
+    jsonb_build_object('equipment_id', (p->>'equipment')::integer, 'region', p->>'region',
+      'pattern_key', p->>'patternKey', 'document', p->'document')) AS row_value
+    FROM input) typed
+  WHERE EXISTS (SELECT 1 FROM ionbeam_asset.equipment
+    WHERE id = (row_value).equipment_id AND site = COALESCE(
+      to_jsonb((row_value).region)->>'region', to_jsonb((row_value).region)#>>'{}',
+      to_jsonb((row_value).region)::text))
   ON CONFLICT (equipment_id, region, pattern_key) DO UPDATE
     SET document = EXCLUDED.document, updated_at = now()
   RETURNING 1
