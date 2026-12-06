@@ -7,7 +7,7 @@ import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { profileRegionalTransition, profileStepResponse, profileTransitionEvidence,
   type ProfileSample, type ProfileTransitionEvidence, type ProfileTransitionKind } from "../lib/profileGray";
-import { profileSeriesKey, subscribeProfileEquipment } from "../lib/profileScope";
+import { profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment } from "../lib/profileScope";
 import { useAppSelector } from "../store";
 import { buildProfileSeries, exposureBusy, type ProfileDocument } from "../store/exposureSlice";
 import { Icon } from "./Icon";
@@ -15,27 +15,17 @@ import { NumberStepperInput } from "./NumberStepperField";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
-type ReplayDepthInput = {first: string | null; step: string | null};
-
-function resolveReplayDepth(input: ReplayDepthInput, defaultFirst: number, recipeStep: number | null) {
-  const firstDepth = input.first ?? String(defaultFirst);
-  const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
-    ? Number(firstDepth) : null;
-  const usingRecipe = startDepth !== null && input.step === null && recipeStep !== null;
-  const depthStep = input.step ?? (usingRecipe ? String(recipeStep) : "");
-  return {firstDepth, startDepth, depthStep, usingRecipe};
-}
-
-
+const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
   const region = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentRegion);
-  const scopeKey = profileSeriesKey(patternKey, region, equipmentId);
-  return <ProfileChart key={scopeKey} {...{patternKey, equipmentId, region, scopeKey}} />;
+  const technologyNode = useAppSelector(s => profileTechnologyNode(s.processing.instances[patternKey]));
+  const scopeKey = profileSeriesKey(patternKey, technologyNode, region, equipmentId);
+  return <ProfileChart key={scopeKey} {...{patternKey, equipmentId, region, technologyNode, scopeKey}} />;
 }
 
-function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
-  patternKey: string; equipmentId: number | null; region: string; scopeKey: string;
+function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey}: {
+  patternKey: string; equipmentId: number | null; region: string; technologyNode: string | null; scopeKey: string;
 }) {
   const {t, fmt} = useTranslation();
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
@@ -50,20 +40,15 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
   const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
-  const [liveReplayDepth, setLiveReplayDepth] = useState<ReplayDepthInput>({
-    first: liveSeries?.replayDepth?.first ?? null, step: liveSeries?.replayDepth?.step ?? null,
-  });
-  const [savedReplayDepth, setSavedReplayDepth] = useState<ReplayDepthInput>({first: null, step: null});
-  const replayDepthInput = savedSeries ? savedReplayDepth : liveReplayDepth;
-  const setReplayDepth = savedSeries ? setSavedReplayDepth : setLiveReplayDepth;
-  const enteredDepthStep = replayDepthInput.step;
-  const setFirstDepth = (first: string | null) => setReplayDepth(previous => ({...previous, first}));
-  const setDepthStep = (step: string | null) => setReplayDepth(previous => ({...previous, step}));
+  const [liveDepthStep, setLiveDepthStep] = useState<string | null>(liveSeries?.replayDepth?.step ?? null);
+  const [savedDepthStep, setSavedDepthStep] = useState<string | null>(null);
+  const enteredDepthStep = savedSeries ? savedDepthStep : liveDepthStep;
+  const setDepthStep = savedSeries ? setSavedDepthStep : setLiveDepthStep;
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
-  const hasScope = equipmentId !== null && region !== "";
-  const query = new URLSearchParams({equipmentId: String(equipmentId), region, patternKey});
+  const hasScope = equipmentId !== null && region !== "" && technologyNode !== null;
+  const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   useEffect(() => {
     if (!hasScope) return;
@@ -86,7 +71,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         setSavedAvailable(available);
         if (available && saved) {
           setSavedSeries(buildProfileSeries(saved));
-          setSavedReplayDepth({first: saved.replayDepth?.first ?? null, step: saved.replayDepth?.step ?? null});
+          setSavedDepthStep(saved.replayDepth?.step ?? null);
         }
       } catch (error) {
         if (!controller.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
@@ -105,10 +90,15 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         setSavedAvailable(false);
       }
     };
+    const markSaved = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === endpoint) setSavedAvailable(true);
+    };
     void loadSavedProfile();
     window.addEventListener("focus", checkSavedAvailability);
+    window.addEventListener(PROFILE_SAVED_EVENT, markSaved);
     return () => {
       window.removeEventListener("focus", checkSavedAvailability);
+      window.removeEventListener(PROFILE_SAVED_EVENT, markSaved);
       activeRequest?.abort();
     };
   }, [endpoint, hasScope, t]);
@@ -128,19 +118,22 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     [candidate.pass, candidate])), [liveSeries?.candidates]);
   const replay = allSamples.length > 0 && "image" in allSamples[0];
   const profile = instances[patternKey];
-  const technicalNode = profile?.typeKey === "stairCut" ? profile.stairRecipeNode : profile?.technicalNode;
-  const defaultFirstDepth = firstOxideLayerDefaultNM(technicalNode);
+  const defaultFirstDepth = firstOxideLayerDefaultNM(technologyNode ?? undefined);
   const liveReplay = hasLiveSamples && "image" in liveSamples[0];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
   const recipeStep = (replay || liveReplay) && profile && lensLookup ?
     nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate)) : null;
-  const {firstDepth, startDepth, depthStep, usingRecipe} =
-    resolveReplayDepth(replayDepthInput, defaultFirstDepth, recipeStep);
+  const savedFirstDepth = savedSeries?.replayDepth?.first.trim();
+  const startDepth = savedFirstDepth && Number.isFinite(Number(savedFirstDepth)) && Number(savedFirstDepth) >= 0
+    ? Number(savedFirstDepth) : defaultFirstDepth;
+  const recipeDepthStep = recipeStep === null ? "" : String(recipeStep);
+  const depthStep = enteredDepthStep ?? recipeDepthStep;
+  const usingRecipe = enteredDepthStep === null && recipeStep !== null;
   const depthNM = (sample?: ProfileSample) => {
     if (!sample) return null;
     if ("pass" in sample) return sample.estimatedDepthNM ?? null;
     if (sample.recordedDepthNM != null) return sample.recordedDepthNM;
-    if (startDepth === null || sample.replayIndex === 0) return startDepth;
+    if (sample.replayIndex === 0) return startDepth;
     if (!depthStep.trim()) return null;
     const estimated = startDepth + sample.replayIndex * Number(depthStep);
     return Number.isFinite(estimated) && estimated >= 0 ? estimated : null;
@@ -286,10 +279,10 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     try {
       const document: ProfileDocument = {samples: liveSamples};
       if (save && liveReplay) {
-        const depth = resolveReplayDepth(liveReplayDepth, defaultFirstDepth, recipeStep);
+        const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
-          first: depth.startDepth === null ? "" : String(depth.startDepth),
-          step: depth.depthStep.trim() && Number.isFinite(Number(depth.depthStep)) ? String(Number(depth.depthStep)) : "",
+          first: String(defaultFirstDepth),
+          step: liveStep.trim() && Number.isFinite(Number(liveStep)) ? String(Number(liveStep)) : "",
         };
       }
       const response = await fetch(endpoint, {
@@ -303,9 +296,10 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
       }
       if (save) {
         setSavedAvailable(true);
+        window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
         if (savedSeries) {
           setSavedSeries(buildProfileSeries(document));
-          setSavedReplayDepth({first: document.replayDepth?.first ?? null, step: document.replayDepth?.step ?? null});
+          setSavedDepthStep(document.replayDepth?.step ?? null);
           setWindowEnd(null);
         }
         setMessage({text: t("processing.customPatterns.profileSaved")});
@@ -318,7 +312,7 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         return;
       }
       setSavedSeries(buildProfileSeries(saved));
-      setSavedReplayDepth({first: saved.replayDepth?.first ?? null, step: saved.replayDepth?.step ?? null});
+      setSavedDepthStep(saved.replayDepth?.step ?? null);
       setWindowEnd(null);
       setMessage({text: t("processing.customPatterns.profileLoaded")});
     } catch (error) {
@@ -482,18 +476,15 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     {replay && <details className="profile-gray__replay-depth"
       open={samples.some(sample => "image" in sample && sample.recordedDepthNM == null)}>
       <summary>{t("processing.customPatterns.profileSetReplayDepth")}</summary>
-      {(startDepth === null || enteredDepthStep !== null) && <button type="button" className="btn profile-gray__recipe-depth" disabled={recipeStep === null}
+      {enteredDepthStep !== null && <button type="button" className="btn profile-gray__recipe-depth" disabled={recipeStep === null}
         title={recipeStep === null ? t("processing.customPatterns.profileRecipeDepthUnavailable") : undefined}
-        onClick={() => {
-          if (recipeStep === null) return;
-          if (startDepth === null) setFirstDepth(null);
-          setDepthStep(null);
-        }}>{t("processing.customPatterns.profileUseRecipeDepth")}</button>}
+        onClick={() => setDepthStep(null)}>{t("processing.customPatterns.profileUseRecipeDepth")}</button>}
       <div className="profile-gray__depth-fields">
-        <label>{t("processing.customPatterns.profileFirstFrameDepth")}
-          <NumberStepperInput min={0} step={0.001} value={firstDepth}
-            ariaLabel={t("processing.customPatterns.profileFirstFrameDepth")} onValueChange={setFirstDepth} />
-        </label>
+        <div className="profile-gray__first-depth">
+          <span>{t("processing.customPatterns.profileFirstFrameDepth")}{" "}
+            <output aria-label={t("processing.customPatterns.profileFirstFrameDepth")}>{formatDepth(depthNM(allSamples[0]))}</output>
+          </span>
+        </div>
         <label onBlur={() => {if (enteredDepthStep?.trim() === "") setDepthStep(null);}}>
           {t("processing.customPatterns.profileFrameDepthStep")}
           <NumberStepperInput step={0.001} fractionDigits={3} value={depthStep}

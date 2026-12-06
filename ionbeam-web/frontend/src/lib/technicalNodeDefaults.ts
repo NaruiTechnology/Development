@@ -2,7 +2,7 @@
  * Representative starting estimate for a native silicon oxide surface layer.
  * A process node does not specify the sample's surface oxide thickness. Literature
  * commonly reports about 1–2 nm for native/chemical SiO₂, so 1.5 nm is the
- * midpoint default for every node; users should replace it with measured stack data.
+ * midpoint default for every node. Recorded replay depths take precedence.
  * Reference: Plummer et al., Silicon VLSI Technology, chapter 6:
  * https://www.ee.iitb.ac.in/student/~manikandan/share/J%20Plummer%20VLSI/CH6.pdf
  */

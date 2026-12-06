@@ -112,6 +112,7 @@ def make_workspace(base):
         "IobeamAdmin/Sql/013_pattern_gray_profiles.sql",
         "IobeamAdmin/Sql/014_technology_node_45nm.sql",
         "IobeamAdmin/Sql/015_profile_region_text.sql",
+        "IobeamAdmin/Sql/016_profile_technology_node.sql",
         "Scripts/manage-local-system.sh",
     ):
         real[rel] = DEVELOPMENT / rel

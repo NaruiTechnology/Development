@@ -43,10 +43,17 @@ The archive includes the Profile simulation replay frames and any depth metadata
 from `Development/unitest/Profile`. Web setup checks that extraction provided the
 replay PNGs before installing dependencies or building the web app.
 
-The admin database uses `013_pattern_gray_profiles.sql` for saved grayscale
-plots. Local database provisioning and the backend's admin schema setup both
-apply it. Each pattern keeps one saved plot for the Equipment and Region chosen
-in SCAN. Saving again replaces the stored plot for that combination.
+Local database provisioning and backend admin schema setup both apply
+`016_profile_technology_node.sql`. Grayscale profiles use the Region and
+Equipment chosen in SCAN and the Technology node selected on the pattern card.
+Stair Cut uses the node selected in Recipes. Cards with the same combination
+share one saved plot, and saving again replaces it.
+
+The migration preserves the original pattern-keyed plots in
+`ionbeam_asset.pattern_gray_profile_legacy`. For legacy replay plots with
+consistent node metadata and a matching equipment site, it makes the latest
+plot available under its recorded node. Other legacy plots remain in the
+archive for manual recovery.
 In simulation, Advanced Milling replays the packaged PNGs when the Profile
 test pattern is selected and the test is enabled. Default and Advanced Milling
 otherwise analyze raw LiveView captures before the first pass and after each

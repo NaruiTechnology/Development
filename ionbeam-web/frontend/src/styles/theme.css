@@ -8293,8 +8293,9 @@ body {
   font-size: 9px;
   letter-spacing: 0.03em;
 }
-.pattern-card__parameters > .pattern-technical-node { margin-bottom: 0; }
-.pattern-card__parameters > .pattern-technical-node > span {
+.pattern-card__parameters > .pattern-technical-node > .select { min-width: 0; min-height: 30px; }
+.pattern-card__body > .pattern-technical-node { width: fit-content; margin-bottom: 8px; }
+.pattern-card__body > .pattern-technical-node > label {
   color: lawngreen;
   font-size: 9px;
   letter-spacing: 0.03em;
@@ -8918,6 +8919,9 @@ body {
 .profile-gray__depth-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 6px; }
 .profile-gray__depth-fields label { display: grid; gap: 4px; }
 .profile-gray__depth-fields .number-stepper { width: 100%; min-width: 0; }
+.profile-gray__first-depth { display: grid; gap: 4px; min-width: 0; }
+.profile-gray__first-depth output { color: var(--c-text); font-variant-numeric: tabular-nums; }
+
 .profile-gray__replay-depth small { color: var(--c-text-muted); }
 .milling-registration-panel {
   display: grid;

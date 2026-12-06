@@ -9,7 +9,7 @@ import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
-import { profileReplayPatternKey, profileSeriesKey } from "../lib/profileScope";
+import { profileReplayPatternKey, profileSeriesKey, profileTechnologyNode } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { depthFromDose } from "../lib/exposurePlan";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
@@ -367,7 +367,8 @@ export function useExposureRun() {
     const replayPattern = advancedMilling && profileTestEnabled && snapshot.status.defaults?.is_production === false
       ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
     const profilePattern = milling ? replayPattern ?? selected : null;
-    const profileKey = profilePattern ? profileSeriesKey(profilePattern) : null;
+    const profileKey = profilePattern
+      ? profileSeriesKey(profilePattern, profileTechnologyNode(snapshot.processing.instances[profilePattern])) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
     if (!release) return;

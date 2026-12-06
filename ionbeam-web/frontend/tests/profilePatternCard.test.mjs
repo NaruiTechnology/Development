@@ -34,7 +34,7 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     const { store } = await vite.ssrLoadModule("/src/store/index.ts");
     const { fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternMaterial } = await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const { ProcessingPatternCards, ProcessingPatternsPanel } = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
-    const { profileSeriesKey } = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+    const { profileSeriesKey, profileTechnologyNode } = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const { profileRunStarted, profileSampleRecorded } = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const { PatternOverlay } = await vite.ssrLoadModule("/src/components/PatternOverlay.tsx");
     const { prepareExposureSequence } = await vite.ssrLoadModule("/src/lib/exposureSequence.ts");
@@ -122,7 +122,7 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(chart.findAllByProps({ className: "profile-gray__marker profile-gray__saved-marker" }).length, 1,
       "drawing a Profile ROI renders transition markers from saved history");
 
-    const key = profileSeriesKey("profile");
+    const key = profileSeriesKey("profile", profileTechnologyNode(processing.instances.profile));
     await act(async () => {
       store.dispatch(profileRunStarted({ key, patternKey: "profile" }));
       for (const sample of samples) store.dispatch(profileSampleRecorded({ key, sample }));

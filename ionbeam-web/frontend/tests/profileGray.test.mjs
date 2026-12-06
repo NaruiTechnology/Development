@@ -159,15 +159,17 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(profileRegionalTransition(localized, 2), {tiles: 2, step: 8, score: 8});
     assert.equal(profileTransition(regionalTrial(false), 2), null);
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
-    const {fetchProcessingPatterns, createPatternRoi, selectPattern} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
+    const {fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternTechnicalNode, setStairRecipeNode} =
+      await vite.ssrLoadModule("/src/store/processingSlice.ts");
     const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
-    const {profileSeriesKey} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+    const {profileSeriesKey, profileTechnologyNode} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
     const {updateROI, updateRaster} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
     const {ProcessingPatternsPanel, ProcessingPatternCards} = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
     globalThis.document = imageDocument;
     let patternKey = "profile";
-    const key = () => profileSeriesKey(patternKey);
+    const node = () => profileTechnologyNode(store.getState().processing.instances[patternKey]);
+    const key = () => profileSeriesKey(patternKey, node());
     const series = () => store.getState().exposure.profileSeries[key()];
     const samples = () => series().samples;
     const phase = () => store.getState().exposure.phase;
@@ -210,11 +212,39 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(samples().map(sample => sample.image), ["1.png", "2.png"]);
     assert.equal(samples()[1].recordedDepthNM, 4);
     assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
+    const parametersCard = () => grayscaleBody().findByProps({className: "pattern-parameters-card"});
+    const profileNode = () => parametersCard().findByProps({"aria-label": "Profile: Technology node"});
+    assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, true);
+    await act(async () => parametersCard().findByProps({className: "pattern-parameters-card__toggle"}).props.onClick());
+    assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, false);
+    assert.equal(profileNode().props.value, "45nm");
+    assert.equal(profileNode().props.disabled, false, "replay can select a node before an ROI is drawn");
+    assert.deepEqual(profileNode().findAllByType("option").map(option => option.props.value),
+      ["45nm", "28nm", "14nm", "7nm", "5nm", "2nm", "1nm"]);
+    await act(async () => profileNode().props.onChange({target: {value: "7nm"}}));
+    await run();
+    assert.equal(profileNode().props.value, "7nm");
+    const replayDepthFields = grayscaleBody().findByProps({className: "profile-gray__depth-fields"});
+    assert.equal(replayDepthFields.findAllByType("select").length, 0, "the replay panel only shows the mapped thickness");
+    assert.equal(grayscaleBody().findAllByProps({"aria-label": "Profile: Technology node"}).length, 1);
+    const firstFrame = replayDepthFields.findByType("output");
+    const {firstOxideLayerDefaultNM} = await vite.ssrLoadModule("/src/lib/technicalNodeDefaults.ts");
+    assert.equal(firstFrame.props["aria-label"], "First replay frame (nm)");
+    assert.equal(Number(firstFrame.props.children), firstOxideLayerDefaultNM("7nm"));
+    assert.equal(replayDepthFields.findAllByType("input").length, 1, "only the per-frame depth step is editable");
+    assert.equal(samples()[1].recordedDepthNM, 4, "the selected default leaves recorded depths intact");
+    const replaySave = grayscaleBody().findAllByType("button")
+      .find(button => [button.props.children].flat().includes("Save"));
+    await act(async () => replaySave.props.onClick());
+    const replayQuery = `?${new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", technologyNode: "7nm"})}`;
+    assert.equal(Number(database.get(replayQuery).replayDepth.first), firstOxideLayerDefaultNM("7nm"));
+    assert.equal(database.get(replayQuery).samples[1].recordedDepthNM, 4);
+    database.delete(replayQuery);
     const {LensLookup: lensLookup, Patterns: configuredPatterns} = JSON.parse(readFileSync(new URL(
       "../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
     const roi = {x_start: 0.3, x_end: 0.6, y_start: 0.3, y_end: 0.6};
     await act(async () => {
-      store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [box], materials, lensLookup},
+      store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [box, {...box, key: "box"}], materials, lensLookup},
         store.getState().processing.recipeRequestId ?? "live-profile"));
       store.dispatch(updateROI({x_origin: 0, x_end: 1, y_origin: 0, y_end: 1, imageDataUrl: "data:image/png;base64,test"}));
       store.dispatch(updateRaster({resolution: 64}));
@@ -226,7 +256,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await run();
     const expectedRequests = ["raster:16", "raster:64", "vector", "raster:64", "raster:16", "vector", "raster:64"];
     assert.deepEqual(requests, expectedRequests, "simulation runs the same exposure and capture sequence");
-    assert.equal(replayRequests.length, 3, "other patterns use raw LiveView in simulation");
+    assert.equal(replayRequests.length, 6, "other patterns use raw LiveView in simulation");
     assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
     assert.deepEqual(samples().map(sample => sample.grayLevel), [120, 120, 90], "measurements come from the returned ADC samples");
     assert.equal(samples()[0].contrastJump, null);
@@ -260,9 +290,23 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const [savedQuery] = database.keys();
     assert.equal(new URLSearchParams(savedQuery).get("equipmentId"), "7");
     assert.equal(new URLSearchParams(savedQuery).get("region"), "Beijing(北京)");
-    assert.equal(new URLSearchParams(savedQuery).get("patternKey"), "solidBox");
+    assert.equal(new URLSearchParams(savedQuery).get("technologyNode"), "45nm");
+    assert.equal(new URLSearchParams(savedQuery).has("patternKey"), false);
     assert.deepEqual(database.get(savedQuery), {samples: samples()});
     assert.equal(button("Load saved plot").props.disabled, false, "saved data enables the load toggle");
+    await act(async () => store.dispatch(setPatternTechnicalNode({key: patternKey, nodeName: "7nm"})));
+    assert.equal(button("Save").props.disabled, true, "switching the node cannot relabel a captured run");
+    assert.equal(button("Load saved plot").props.disabled, true, "another node does not reload the 45nm plot");
+    assert.equal(series(), undefined);
+    await act(async () => store.dispatch(setPatternTechnicalNode({key: patternKey, nodeName: "45nm"})));
+    assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
+    assert.equal(button("Unload saved plot").props["aria-pressed"], true);
+    patternKey = "box";
+    await act(async () => grayscaleToggle().props.onClick());
+    assert.equal(button("Unload saved plot").props["aria-pressed"], true, "another pattern can load the shared 45nm plot");
+    assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
+    await act(async () => grayscaleToggle().props.onClick());
+    patternKey = "solidBox";
     const emptyQuery = new URLSearchParams(savedQuery);
     emptyQuery.set("equipmentId", "8");
     emptyQuery.set("region", "Shanghai(上海)");
@@ -401,7 +445,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       assert.equal(comparison().findAllByType("canvas").length, 0);
       assert.ok(comparison().findByType("table"));
       await click("Save");
-      await click("Load saved plot");
+      assert.deepEqual(database.get(savedQuery)?.samples, samples(), "Save replaces the shared node's plot");
+      if (button("Load saved plot")) await click("Load saved plot");
       assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
       await click("Unload saved plot");
       assert.deepEqual(axisTicks(), ["0", "1", "2"]);
@@ -416,11 +461,16 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       ring: {cx: 0.45, cy: 0.45, r_inner: 0.07, r_outer: 0.15},
       polygon: {points: [[0.3, 0.3], [0.6, 0.3], [0.6, 0.6], [0.3, 0.6]]},
     };
+    const stepDefaults = {dwellUS: 1, overlapPercent: 50, passes: 1, after: "none"};
+    const stairReceipes = {SMProcess: {caption: "Technology nodes", model: "StairRecipeDefaults", stepDefaults,
+      nodes: ["45nm", "Custom node"].map(name => ({name, steps: [1, 2].map(depthUM => ({
+        ...stepDefaults, depthUM, enabled: true, material: "Si", removalRateUM3PerNC: 0.27,
+      }))}))}};
     for (const productionMode of [false, true]) {
       production = productionMode;
       await act(async () => {
         loadDefaults();
-        store.dispatch(fetchProcessingPatterns.fulfilled({patterns: catalog, materials, lensLookup},
+        store.dispatch(fetchProcessingPatterns.fulfilled({patterns: catalog, materials, lensLookup, stairReceipes},
           store.getState().processing.recipeRequestId ?? "profile-catalog"));
       });
       for (const spec of catalog) {
@@ -430,6 +480,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
           if (instance.roi) store.dispatch(selectPattern(spec.key));
           else store.dispatch(createPatternRoi({key: spec.key, roi: shapes[spec.roi]}));
           patternKey = store.getState().processing.activeKey;
+          if (spec.key === "stairCut") store.dispatch(setStairRecipeNode({key: patternKey, nodeName: "Custom node"}));
           const scope = key();
           store.dispatch(profileRunStarted({key: scope, patternKey}));
           for (let pass = 0; pass < 3; pass++) {
@@ -444,7 +495,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         if (button("Load saved plot")) await click("Load saved plot");
         assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), label);
         assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), label);
-        const params = new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", patternKey});
+        const params = new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", technologyNode: node()});
         assert.deepEqual(database.get(`?${params}`)?.samples, samples(), label);
         await click("Unload saved plot");
         assert.deepEqual(axisTicks(), ["0", "1", "2"], label);

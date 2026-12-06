@@ -32,8 +32,8 @@ function Cell({ label, value, placeholder, disabled, onCommit }: {
 }
 
 /** Collapsible recipe card with configured process nodes in its header selector. */
-export function StairRecipeCard({ patternKey, caption, instance, disabled }: {
-  patternKey: string; caption: string; instance: PatternInstance; disabled: boolean;
+export function StairRecipeCard({ patternKey, caption, instance, disabled, nodeDisabled = disabled }: {
+  patternKey: string; caption: string; instance: PatternInstance; disabled: boolean; nodeDisabled?: boolean;
 }) {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
@@ -46,7 +46,7 @@ export function StairRecipeCard({ patternKey, caption, instance, disabled }: {
         <span className="stair-recipe-card__title">{t("processing.stair.steps" as TranslationKey)}</span>
         <span className="stair-recipe-card__source">{t("processing.stair.technologyNode" as TranslationKey)}</span>
         <select className="select stair-recipe-card__select" aria-label={`${caption}: ${t("processing.stair.technologyNode" as TranslationKey)}`}
-          value={selectedNodeName} disabled={disabled || loading || !collection?.nodes.length}
+          value={selectedNodeName} disabled={nodeDisabled || loading || !collection?.nodes.length}
           onClick={event => event.stopPropagation()}
           onChange={event => dispatch(setStairRecipeNode({ key: patternKey, nodeName: event.target.value }))}>
           {!collection?.nodes.length && <option value="">{t(loading ? "processing.loading" : "recipes.noNodes")}</option>}

@@ -58,22 +58,21 @@ export function parseProfileDocument(value: unknown) {
 }
 
 function profileScope(req: Request) {
-  const {equipmentId, patternKey, region} = req.query;
+  const {equipmentId, technologyNode, region} = req.query;
   const equipment = typeof equipmentId === "string" && /^\d+$/.test(equipmentId) ? Number(equipmentId) : NaN;
+  const node = typeof technologyNode === "string" ? technologyNode : "";
   if (typeof region !== "string" || region.length > 50 || !region.trim())
     throw new ConfigError("Select a valid SCAN region.", 400);
-  if (!Number.isSafeInteger(equipment) || equipment < 1 || equipment > 2147483647 ||
-    typeof patternKey !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,99}(?:~[1-9]\d*)?$/.test(patternKey))
-    throw new ConfigError("Invalid equipment or pattern key.", 400);
-  return {equipment, patternKey, region};
+  if (!Number.isSafeInteger(equipment) || equipment < 1 || equipment > 2147483647)
+    throw new ConfigError("Select valid equipment.", 400);
+  if (!node.trim() || Buffer.byteLength(node, "utf8") > 2000 || node.includes("\0"))
+    throw new ConfigError("Select a valid technology node.", 400);
+  return {region, equipment, technologyNode: node};
 }
 
 const path = "/api/processing/profile-history";
-// Some deployed profile tables were created with region as JSONB, while the
-// repository schema declares varchar(50). Normalize either representation to
-// a plain region name for matching (including the older {region: ...} shape).
-const normalizedRegion = `COALESCE(to_jsonb(region)->>'region', to_jsonb(region)#>>'{}', to_jsonb(region)::text)`;
-const filter = `equipment_id = (p->>'equipment')::integer AND ${normalizedRegion} = p->>'region' AND pattern_key = p->>'patternKey'
+const filter = `region = p->>'region' AND equipment_id = (p->>'equipment')::integer
+  AND technology_node = p->>'technologyNode'
   AND CASE WHEN jsonb_typeof(document->'samples') = 'array'
     THEN jsonb_array_length(document->'samples') > 0 ELSE false END`;
 export const LOAD_PROFILE_SQL = `SELECT document FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
@@ -83,17 +82,11 @@ const PROFILE_AVAILABLE_SQL = `SELECT EXISTS (
   WHERE ${filter}
 );`;
 export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved AS (
-  INSERT INTO ionbeam_asset.pattern_gray_profile (equipment_id, region, pattern_key, document)
-  SELECT (row_value).equipment_id, (row_value).region, (row_value).pattern_key, (row_value).document
-  FROM (SELECT jsonb_populate_record(NULL::ionbeam_asset.pattern_gray_profile,
-    jsonb_build_object('equipment_id', (p->>'equipment')::integer, 'region', p->>'region',
-      'pattern_key', p->>'patternKey', 'document', p->'document')) AS row_value
-    FROM input) typed
-  WHERE EXISTS (SELECT 1 FROM ionbeam_asset.equipment
-    WHERE id = (row_value).equipment_id AND site = COALESCE(
-      to_jsonb((row_value).region)->>'region', to_jsonb((row_value).region)#>>'{}',
-      to_jsonb((row_value).region)::text))
-  ON CONFLICT (equipment_id, region, pattern_key) DO UPDATE
+  INSERT INTO ionbeam_asset.pattern_gray_profile (region, equipment_id, technology_node, document)
+  SELECT p->>'region', equipment.id, p->>'technologyNode', p->'document'
+  FROM input JOIN ionbeam_asset.equipment AS equipment
+    ON equipment.id = (p->>'equipment')::integer AND equipment.site = p->>'region'
+  ON CONFLICT (region, equipment_id, technology_node) DO UPDATE
     SET document = EXCLUDED.document, updated_at = now()
   RETURNING 1
 ) SELECT count(*) FROM saved;`;

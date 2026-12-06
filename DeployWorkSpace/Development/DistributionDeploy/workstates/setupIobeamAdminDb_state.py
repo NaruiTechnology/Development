@@ -196,17 +196,19 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
         return True
 
     async def _loadSchema(self, dbName, schemaFile, seedFile, timeout):
+        sqlFiles = [schemaFile, seedFile] + [
+            self._resolveSqlFile("Development/IobeamAdmin/Sql/" + name)
+            for name in (
+                "013_pattern_gray_profiles.sql",
+                "015_profile_region_text.sql",
+                "016_profile_technology_node.sql",
+            )
+        ]
         try:
-            profileFile = self._resolveSqlFile("Development/IobeamAdmin/Sql/013_pattern_gray_profiles.sql")
-            profileRegionFile = self._resolveSqlFile("Development/IobeamAdmin/Sql/015_profile_region_text.sql")
-            with open(schemaFile, "r", encoding="utf-8") as f:
-                schemaSql = f.read()
-            with open(seedFile, "r", encoding="utf-8") as f:
-                seedSql = f.read()
-            with open(profileFile, "r", encoding="utf-8") as f:
-                profileSql = f.read()
-            with open(profileRegionFile, "r", encoding="utf-8") as f:
-                profileRegionSql = f.read()
+            statements = []
+            for path in sqlFiles:
+                with open(path, "r", encoding="utf-8") as stream:
+                    statements.append(stream.read())
         except OSError as e:
             self.error("[{}][load-schema] cannot read SQL file: {}".format(
                 type(self).__name__, e))
@@ -217,12 +219,12 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
             "-d", dbName,
             "-v", "ON_ERROR_STOP=1",
         ]
-        self.info("[{}][load-schema] >> {} < {} + {} + {} + {}".format(
-            type(self).__name__, " ".join(loadSchema), schemaFile, seedFile, profileFile, profileRegionFile))
+        self.info("[{}][load-schema] >> {} < {}".format(
+            type(self).__name__, " ".join(loadSchema), " + ".join(sqlFiles)))
         ok, _, stderr = await self._runExec(
             loadSchema,
             timeout,
-            "\n".join((schemaSql, seedSql, profileSql, profileRegionSql)),
+            "\n".join(statements),
         )
         if not ok:
             self.error("[{}][load-schema] FAILED.\n{}".format(

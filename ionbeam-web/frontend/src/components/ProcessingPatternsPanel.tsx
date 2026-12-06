@@ -242,7 +242,7 @@ function PatternInstanceCards({typeKey, specs, instances, activeKey, countInvali
   const card = <PatternCard key={selected.key} spec={selected} instance={instances[selected.key]}
     active={activeKey === selected.key && Boolean(instances[selected.key]?.roi)}
     indexed={specs.length > 1} countInvalid={Boolean(countInvalid && instances[selected.key]?.enabled && instances[selected.key]?.roi)}
-    disabled={disabled || !instances[selected.key]?.roi} enableDisabled={enableDisabled || !instances[selected.key]?.roi}
+    disabled={disabled} enableDisabled={enableDisabled || !instances[selected.key]?.roi}
     onEnabledChange={onEnabledChange} />;
   if (specs.length === 1) return card;
   return <section className="pattern-instance-group" aria-label={caption}>
@@ -270,10 +270,11 @@ function PatternInstanceCards({typeKey, specs, instances, activeKey, countInvali
   </section>;
 }
 
-function PatternCard({ spec, instance, active, indexed = false, countInvalid = false, disabled, enableDisabled, onEnabledChange }: {
+function PatternCard({ spec, instance, active, indexed = false, countInvalid = false, disabled: locked, enableDisabled, onEnabledChange }: {
   spec: PatternSpec; instance: PatternInstance | undefined; active: boolean; indexed?: boolean; countInvalid?: boolean; disabled: boolean; enableDisabled: boolean;
   onEnabledChange: (key: string, enabled: boolean) => void;
 }) {
+  const disabled = locked || !instance?.roi;
   const dispatch = useAppDispatch();
   const { t, tr } = useTr();
   const unit = unitLabel(useAppSelector((s) => s.scan.roi.scale_unit));
@@ -321,13 +322,24 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const plannedPasses = planned.passes;
   if (!instance) return null;
   const materialBrightness = selectedMaterial?.brightness;
+  const technologyNodeId = `pattern-technology-node-${encodeURIComponent(spec.key)}`;
+  const technologyNodeControl = (
+    <div className="field pattern-technical-node">
+      <label htmlFor={technologyNodeId}>{t("processing.technicalNode.label")}</label>
+      <select className="select" id={technologyNodeId} aria-label={`${caption}: ${t("processing.technicalNode.label")}`}
+        value={instance.technicalNode} disabled={locked}
+        onChange={event => dispatch(setPatternTechnicalNode({key: spec.key, nodeName: event.target.value as typeof instance.technicalNode}))}>
+        {TECHNICAL_NODES.map(node => <option key={node} value={node}>{node}</option>)}
+      </select>
+    </div>
+  );
   const parametersId = `pattern-parameters-${encodeURIComponent(spec.key)}`;
   const targetGrayLevel = instance.AvgGray !== null && materialBrightness !== undefined
     ? materialTargetGrayLevel(instance.AvgGray, materialBrightness)
     : null;
 
   return (
-    <div id={`processing-pattern-${encodeURIComponent(spec.key)}`} tabIndex={-1} role="region" aria-label={caption} aria-disabled={disabled}
+    <div id={`processing-pattern-${encodeURIComponent(spec.key)}`} tabIndex={-1} role="region" aria-label={caption} aria-disabled={locked}
       className={`card pattern-card${active ? " pattern-card--active" : ""}${exposing ? " pattern-card--exposing" : ""}${countInvalid ? " pattern-card--count-invalid" : ""}`} data-pattern={spec.key}
       aria-invalid={countInvalid || undefined}>
       <div className="card__header">
@@ -398,7 +410,9 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
         )}
         </details>}
         <ProcessingWorkflowPanel patternKey={spec.key} />
-        {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} />}
+        {spec.model === "StairCutModel"
+          ? <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} nodeDisabled={locked} />
+          : !profile && technologyNodeControl}
         {expanded && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
           <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
           <ProfileComparisonChart patternKey={spec.key} />
@@ -447,14 +461,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           </div>
           <div className="pattern-parameters-card__body" id={parametersId} hidden={!parametersOpen}>
         <div className="pattern-card__parameters">
-        {spec.model !== "StairCutModel" && <label className="field pattern-technical-node">
-          <span>{t("processing.technicalNode.label")}</span>
-          <select className="select" aria-label={`${caption}: ${t("processing.technicalNode.label")}`}
-            value={instance.technicalNode} disabled={disabled}
-            onChange={event => dispatch(setPatternTechnicalNode({key: spec.key, nodeName: event.target.value as typeof instance.technicalNode}))}>
-            {TECHNICAL_NODES.map(node => <option key={node} value={node}>{node}</option>)}
-          </select>
-        </label>}
         {spec.parameters.filter((p) => p.name !== "axis" && p.name !== "steps" && p.name !== "loops" && p.name !== "passes" && p.name !== "direction"
           && !(spec.model !== "StairCutModel" && p.name.toLowerCase() === "dose")
           && !(spec.model === "StairCutModel" && stairRecipeAssigned && (p.name === "depth" || p.name === "overlap"))).map((p) => (
@@ -471,6 +477,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             onChange={(value) => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))}
           />
         ))}
+        {profile && technologyNodeControl}
         </div>
             <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
               stairSteps={instance.stairSteps}
