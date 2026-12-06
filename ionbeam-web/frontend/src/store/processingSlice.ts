@@ -23,6 +23,7 @@ import {
   type PatternSpec,
 } from "../lib/processingPatterns";
 import { MAX_STAIR_STEPS, STAIR_STEP_FIELDS, type StairRecipeCollection, type StairStepOverride } from "../lib/stairRecipe";
+import { DEFAULT_TECHNICAL_NODE, TECHNICAL_NODE_FIRST_OXIDE_NM, type TechnicalNode } from "../lib/technicalNodeDefaults";
 
 /** Independently editable ROI instance of a catalogue pattern type. */
 export interface PatternInstance {
@@ -34,6 +35,8 @@ export interface PatternInstance {
   workflowEnabled: boolean;
   /** Selected entry in the Materials catalogue, used for image guidance and Sr readouts. */
   material: string;
+  /** Selected technology node used to seed layer-depth estimates. */
+  technicalNode: TechnicalNode;
   AvgGray: number | null;
   enabled: boolean;
   parameters: PatternParameters;
@@ -111,6 +114,11 @@ const slice = createSlice({
     setPatternMaterial(s, a: PayloadAction<{ key: string; material: string }>) {
       const inst = s.instances[a.payload.key];
       if (inst && s.materials.some(m => m.name === a.payload.material)) inst.material = a.payload.material;
+    },
+    setPatternTechnicalNode(s, a: PayloadAction<{ key: string; nodeName: TechnicalNode }>) {
+      const inst = s.instances[a.payload.key];
+      if (inst && a.payload.nodeName in TECHNICAL_NODE_FIRST_OXIDE_NM)
+        inst.technicalNode = a.payload.nodeName;
     },
     setWorkflowProgress: {
       prepare(steps: WorkflowProgress[]) {
@@ -415,8 +423,11 @@ const slice = createSlice({
         return [p.key, previous ? {...previous,
           workflow: availableWorkflowNames.has(previous.workflow) ? previous.workflow : DEFAULT_WORKFLOW.name,
           typeKey: previous.typeKey ?? p.key, index: previous.index ?? 1,
+          technicalNode: previous.technicalNode && previous.technicalNode in TECHNICAL_NODE_FIRST_OXIDE_NM
+            ? previous.technicalNode : DEFAULT_TECHNICAL_NODE,
           parameters: {...defaultParameters(p.parameters), ...previous.parameters}}
-          : {typeKey: p.key, index: 1, workflow: "default", workflowEnabled: true, material: "", AvgGray: null,
+          : {typeKey: p.key, index: 1, workflow: "default", workflowEnabled: true, material: "",
+            technicalNode: DEFAULT_TECHNICAL_NODE, AvgGray: null,
             enabled: false, parameters: defaultParameters(p.parameters), roi: null}];
       }));
       for (const spec of runtimeSpecs) {
@@ -459,5 +470,5 @@ const slice = createSlice({
   },
 });
 
-export const { applyMillingPassDefaults, setPatternWorkflow, setPatternMaterial, setWorkflowProgress, updateWorkflowStep, undoPatternRoi, commitPatternRoiEdit, setPatternAvgGray, setPatternEnabled, selectPattern, setPatternParameter, setStairStepField, setStairSteps, setStairRecipeNode, createPatternRoi, setPatternRoi, clearPatternRoi } = slice.actions;
+export const { applyMillingPassDefaults, setPatternWorkflow, setPatternMaterial, setPatternTechnicalNode, setWorkflowProgress, updateWorkflowStep, undoPatternRoi, commitPatternRoiEdit, setPatternAvgGray, setPatternEnabled, selectPattern, setPatternParameter, setStairStepField, setStairSteps, setStairRecipeNode, createPatternRoi, setPatternRoi, clearPatternRoi } = slice.actions;
 export default slice.reducer;

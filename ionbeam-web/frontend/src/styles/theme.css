@@ -3289,7 +3289,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--c-bg-elev);
+  background: var(--c-bg-deep);
   border-radius: var(--r-md);
   border: 1px solid transparent;
   padding: 0;
@@ -4353,7 +4353,7 @@ body {
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
   overflow: hidden;
-  background: var(--c-bg-elev);
+  background: var(--c-bg-deep);
 }
 
 .roi-canvas-source {
@@ -8292,6 +8292,14 @@ body {
   white-space: nowrap;
   font-size: 9px;
   letter-spacing: 0.03em;
+}
+.pattern-card__parameters > .pattern-technical-node { margin-bottom: 0; }
+.pattern-card__parameters > .pattern-technical-node > span {
+  color: lawngreen;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 .pattern-card__axis { flex-wrap: nowrap; min-width: 0; }
 .pattern-card__axis .pattern-axis-option { flex: 0 0 auto; white-space: nowrap; }

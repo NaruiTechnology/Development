@@ -4,6 +4,7 @@ import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivi
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
+import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { profileRegionalTransition, profileStepResponse, profileTransitionEvidence,
   type ProfileSample, type ProfileTransitionEvidence, type ProfileTransitionKind } from "../lib/profileGray";
 import { profileSeriesKey, subscribeProfileEquipment } from "../lib/profileScope";
@@ -12,7 +13,6 @@ import { buildProfileSeries, exposureBusy, type ProfileDocument } from "../store
 import { Icon } from "./Icon";
 import { NumberStepperInput } from "./NumberStepperField";
 
-const DEFAULT_REPLAY_START_DEPTH_NM = "3";
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
 
@@ -81,10 +81,11 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
     Math.min(savedSamples.length, Math.round(end / allSamples.length * savedSamples.length));
   const savedPlotSamples = savedSamples.slice(Math.max(0, savedWindowEnd - PLOT_WINDOW), savedWindowEnd);
   const replay = allSamples.length > 0 && "image" in allSamples[0];
-  const firstDepth = enteredFirstDepth ?? DEFAULT_REPLAY_START_DEPTH_NM;
+  const profile = instances[patternKey];
+  const technicalNode = profile?.typeKey === "stairCut" ? profile.stairRecipeNode : profile?.technicalNode;
+  const firstDepth = enteredFirstDepth ?? String(firstOxideLayerDefaultNM(technicalNode));
   const startDepth = firstDepth.trim() && Number.isFinite(Number(firstDepth)) && Number(firstDepth) >= 0
     ? Number(firstDepth) : null;
-  const profile = instances[patternKey];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
   const recipeStep = replay && profile && lensLookup ?
     nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate)) : null;
@@ -368,6 +369,19 @@ function ProfileChart({patternKey, equipmentId, region, scopeKey}: {
         <li>{t("processing.customPatterns.profileDetailsAlignment")}</li>
         <li>{t("processing.customPatterns.profileDetailsEvidence")}</li>
         <li>{t("processing.customPatterns.profileDetailsDepth")}</li>
+        <li>{t("processing.customPatterns.profileDetailsTechnicalNode")}</li>
+      </ul>
+      <p>{t("processing.customPatterns.profileDetailsSources")}</p>
+      <ul>
+        <li><a href="https://www.ee.iitb.ac.in/student/~manikandan/share/J%20Plummer%20VLSI/CH6.pdf" target="_blank" rel="noreferrer">
+          Plummer et al., <i>Silicon VLSI Technology</i>, chapter 6 (native and chemical oxide thickness)
+        </a></li>
+        <li><a href="https://tud.qucosa.de/api/qucosa%3A22160/attachment/ATT-0/#page=39" target="_blank" rel="noreferrer">
+          Native silicon oxide study, section 4.1 (about 2 nm under ambient conditions)
+        </a></li>
+        <li><a href="https://www.eetimes.com/intel-tsmc-tout-process-technology-advances-at-iedm/" target="_blank" rel="noreferrer">
+          Intel 45 nm gate dielectric report (1.0 nm equivalent oxide thickness)
+        </a></li>
       </ul>
     </details>
     {replay && <details className="profile-gray__replay-depth"

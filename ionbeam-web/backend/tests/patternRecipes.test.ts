@@ -6,9 +6,10 @@ import { parseStairReceipes, readProcessingPatterns } from "../src/processingPat
 import { validateRecipeKey } from "../src/patternRecipeRepository";
 const file = path.resolve(__dirname, "../../../GlasgowDataIO/Json/stepReceipes.json");
 const source = () => JSON.parse(fs.readFileSync(file, "utf8"));
-test("legacy import preserves all six technology nodes and material rates", () => {
+test("legacy import preserves all seven technology nodes and material rates", () => {
   const recipes = parseStairReceipes(source());
-  assert.equal(recipes.SMProcess.nodes.length, 6);
+  assert.deepEqual(recipes.SMProcess.nodes.map(node => node.name), ["45nm", "28nm", "14nm", "7nm", "5nm", "2nm", "1nm"]);
+  assert.equal(recipes.SMProcess.nodes.length, 7);
   assert.equal(recipes.SMProcess.nodes[0].steps[2].material, "Au");
   assert.equal(recipes.SMProcess.nodes[0].steps[2].removalRateUM3PerNC, 1.5);
   assert.equal(recipes.SMProcess.nodes[0].steps[2].dwellUS, 1);

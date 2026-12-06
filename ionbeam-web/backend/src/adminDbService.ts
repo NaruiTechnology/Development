@@ -181,6 +181,7 @@ export const ADMIN_EXTRA_SCHEMA_FILES = [
   "011_processing_catalogue.sql",
   "012_custom_patterns.sql",
   "013_pattern_gray_profiles.sql",
+  "014_technology_node_45nm.sql",
 ];
 
 export async function applyAdminDatabaseSetup(options: AdminDatabaseSetupOptions): Promise<AdminDatabaseSetupResult> {

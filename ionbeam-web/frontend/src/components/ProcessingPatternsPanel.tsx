@@ -26,7 +26,7 @@ import {
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
 import { setProfileExpanded } from "../store/exposureSlice";
-import { fetchProcessingPatterns, setPatternMaterial, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
+import { fetchProcessingPatterns, setPatternMaterial, setPatternTechnicalNode, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
@@ -45,6 +45,7 @@ import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { profileReplayPatternKey } from "../lib/profileScope";
+import { TECHNICAL_NODES } from "../lib/technicalNodeDefaults";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -285,6 +286,9 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const exposureState = useAppSelector(s => s.exposure);
   const [parametersOpen, setParametersOpen] = useState(false);
+  useEffect(() => {
+    if (exposureState.phase === "preparing") setParametersOpen(false);
+  }, [exposureState.phase]);
   const viewBusy = exposureState.viewPhase === "queued" || exposureState.viewPhase === "scanning";
   const exposing = exposureState.activeStepIds.some(id => id.startsWith(`${spec.key}:`));
   const activeExposureNode = exposureState.progress.find(node => node.status === "current")
@@ -394,6 +398,11 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
         )}
         </details>}
         <ProcessingWorkflowPanel patternKey={spec.key} />
+        {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} />}
+        {expanded && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
+          <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
+          <ProfileComparisonChart patternKey={spec.key} />
+        </section>}
         <section className="pattern-parameters-card">
           <div className="pattern-parameters-card__header" onClick={event => {
             const target = event.target as HTMLElement;
@@ -438,6 +447,14 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           </div>
           <div className="pattern-parameters-card__body" id={parametersId} hidden={!parametersOpen}>
         <div className="pattern-card__parameters">
+        {spec.model !== "StairCutModel" && <label className="field pattern-technical-node">
+          <span>{t("processing.technicalNode.label")}</span>
+          <select className="select" aria-label={`${caption}: ${t("processing.technicalNode.label")}`}
+            value={instance.technicalNode} disabled={disabled}
+            onChange={event => dispatch(setPatternTechnicalNode({key: spec.key, nodeName: event.target.value as typeof instance.technicalNode}))}>
+            {TECHNICAL_NODES.map(node => <option key={node} value={node}>{node}</option>)}
+          </select>
+        </label>}
         {spec.parameters.filter((p) => p.name !== "axis" && p.name !== "steps" && p.name !== "loops" && p.name !== "passes" && p.name !== "direction"
           && !(spec.model !== "StairCutModel" && p.name.toLowerCase() === "dose")
           && !(spec.model === "StairCutModel" && stairRecipeAssigned && (p.name === "depth" || p.name === "overlap"))).map((p) => (
@@ -481,11 +498,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\nAvgGray: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
           </div>
         </section>
-        {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} />}
-        {expanded && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
-          <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
-          <ProfileComparisonChart patternKey={spec.key} />
-        </section>}
       </div>
     </div>
   );
