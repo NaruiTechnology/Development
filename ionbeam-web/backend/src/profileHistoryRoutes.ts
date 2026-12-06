@@ -28,6 +28,16 @@ function contrast(value: unknown) {
   };
 }
 
+// Distribution of the signal window, used for metal-like contrast. Plots saved earlier have none.
+function structure(value: unknown) {
+  const fields = object(value);
+  const brightFraction = measurement(fields.brightFraction, 0, 1);
+  const floor = measurement(fields.floor, 0, 255);
+  const peak = measurement(fields.peak, 0, 255);
+  if (brightFraction === null || floor === null || peak === null || peak < floor) invalidDocument();
+  return {floor, peak, brightFraction};
+}
+
 export function parseProfileDocument(value: unknown) {
   const {samples, replayDepth} = object(value);
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
@@ -41,7 +51,8 @@ export function parseProfileDocument(value: unknown) {
       !Array.isArray(regions) || (regions.length !== 0 && regions.length !== 8)) invalidDocument();
     lastIndex = index;
     const sample = {...contrast(fields), grayLevel: measurement(fields.grayLevel, 0, 255),
-      regions: regions.map(contrast), ...(alignmentUnavailable === true ? {alignmentUnavailable: true} : {})};
+      regions: regions.map(contrast), ...(fields.structure == null ? {} : {structure: structure(fields.structure)}),
+      ...(alignmentUnavailable === true ? {alignmentUnavailable: true} : {})};
     if (replay) {
       if (typeof image !== "string" || !/^[^/\\]{1,240}\.png$/i.test(image)) invalidDocument();
       return {...sample, image, replayIndex: index, recordedDepthNM: measurement(fields.recordedDepthNM, 0),

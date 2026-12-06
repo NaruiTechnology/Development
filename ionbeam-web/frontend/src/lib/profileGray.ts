@@ -9,6 +9,15 @@ const MIN_HISTORY_PAIRS = 3;
 const JUMP_NOISE_MULTIPLIER = 3;
 const PERSISTENT_NOISE_MULTIPLIER = 2;
 const REGION_COLUMNS = 4;
+// Metal-like contrast. Metal lines cover a minority of the window, so the window median stays on the dielectric
+// and may never reach a metal gray range. The bright-to-dark ratio reduces sensitivity to gain changes.
+const STRUCTURE_FLOOR_PERCENTILE = 0.1;
+const STRUCTURE_PEAK_PERCENTILE = 0.9;
+/** Weakest metal-to-dielectric brightness ratio accepted when the Materials table has no metal to derive it from (Al versus Si). */
+export const DEFAULT_METAL_RATIO = 1.47;
+const MIN_METAL_RELIEF = 12;
+const MIN_BRIGHT_FRACTION = 0.1;
+const MAX_BRIGHT_FRACTION = 0.9;
 
 interface ProfileContrast {
   referenceRelativeGray: number | null;
@@ -16,9 +25,20 @@ interface ProfileContrast {
   referenceThreshold: number | null;
 }
 
+/** Distribution of the signal window in gray levels (0-255). Absent from plots saved before metal detection. */
+export interface ProfileStructure {
+  /** 10th percentile: the dark dielectric floor. */
+  floor: number;
+  /** 90th percentile: the bright lines, when present. */
+  peak: number;
+  /** Share of window pixels at or above the midpoint of floor and peak (raw samples, before scaling). */
+  brightFraction: number;
+}
+
 export interface ProfileMeasurement extends ProfileContrast {
   grayLevel: number | null;
   regions: ProfileContrast[];
+  structure?: ProfileStructure;
   alignmentUnavailable?: true;
 }
 
@@ -30,6 +50,26 @@ function median(values: number[]): number {
   const sorted = values.slice().sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return (sorted[middle] + sorted[Math.ceil(sorted.length / 2) - 1]) / 2;
+}
+
+function signalStructure(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
+  top: number, bottom: number, toGray: (value: number) => number): ProfileStructure | undefined {
+  const stride = Math.max(1, Math.ceil(width / MAX_ANALYSIS_SIDE));
+  const rowStep = Math.max(1, Math.ceil(height / MAX_ANALYSIS_SIDE));
+  const left = Math.round(strip.left * width);
+  const right = Math.round(strip.right * width);
+  const values: number[] = [];
+  for (let y = top; y < bottom; y += rowStep) {
+    for (let x = left; x < right; x += stride) values.push(pixels[y * width + x]);
+  }
+  if (values.length < 16) return undefined;
+  values.sort((a, b) => a - b);
+  const at = (fraction: number) => values[Math.floor(fraction * (values.length - 1))];
+  const floor = at(STRUCTURE_FLOOR_PERCENTILE), peak = at(STRUCTURE_PEAK_PERCENTILE);
+  const middle = (floor + peak) / 2;
+  let bright = values.length;
+  while (bright > 0 && values[bright - 1] >= middle) bright--;
+  return {floor: toGray(floor), peak: toGray(peak), brightFraction: (values.length - bright) / values.length};
 }
 
 function horizontalStrip(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
@@ -131,11 +171,13 @@ export class ProfileComparison {
           referenceThreshold: limit};
       });
     });
+    const structure = signalStructure(pixels, width, height, strip, top, bottom, this.toLookupGray);
     return {
       grayLevel: signalGray === null ? null : this.toLookupGray(signalGray),
       ...compareSignal(whole.signal, previous?.whole.signal, signalGray, reference),
       referenceThreshold,
       regions,
+      ...(structure ? {structure} : {}),
     };
   }
 }
@@ -212,6 +254,53 @@ export function profileTransitionEvidence(samples: readonly ProfileSample[], ind
     confirmed: sustained !== null || (regional !== null && Math.sign(regional.step) === Math.sign(contrastJump))};
   if (sustained !== null) return {kind: "persistent", score: Math.abs(sustained) / referenceThreshold, confirmed: true};
   return regional && {kind: "regional", score: regional.score, confirmed: true};
+}
+
+export interface ProfileMetalContrast {
+  /** Bright lines relative to the dark floor, peak / floor. */
+  ratio: number;
+  /** Peak minus floor in gray levels. */
+  relief: number;
+  /** The ratio reaches the weakest metal and the window holds both a dark and a bright population. */
+  metalLike: boolean;
+}
+
+export function profileMetalContrast(sample: ProfileSample | undefined, minimumRatio = DEFAULT_METAL_RATIO): ProfileMetalContrast | null {
+  const structure = sample?.structure;
+  if (!structure) return null;
+  const ratio = structure.peak / Math.max(structure.floor, 1);
+  const relief = structure.peak - structure.floor;
+  return {ratio, relief, metalLike: ratio >= minimumRatio && relief >= MIN_METAL_RELIEF &&
+    structure.brightFraction >= MIN_BRIGHT_FRACTION && structure.brightFraction <= MAX_BRIGHT_FRACTION};
+}
+
+export interface ProfileMetalEvidence extends ProfileMetalContrast {
+  /** Last frame with a usable metal-contrast measurement. */
+  previousMeasuredIndex: number | null;
+  /** First metal-like frame after frames that were not. */
+  onset: boolean;
+  /** Whether the next measured frame supports the contrast. The latest measurement has no follow-up yet. */
+  confirmed: boolean;
+}
+
+/**
+ * Metal layer exposure is the frame where bright metal lines first stand out from the dark dielectric floor.
+ * Frames without a measurement (alignment gaps, plots saved earlier) are skipped when looking for the preceding frame.
+ */
+export function profileMetalEvidence(samples: readonly ProfileSample[], index: number,
+  minimumRatio = DEFAULT_METAL_RATIO): ProfileMetalEvidence | null {
+  const contrast = profileMetalContrast(samples[index], minimumRatio);
+  if (!contrast) return null;
+  let previous: ProfileMetalContrast | null = null;
+  let previousMeasuredIndex: number | null = null;
+  for (let before = index - 1; before >= 0 && !previous; before--) {
+    previous = profileMetalContrast(samples[before], minimumRatio);
+    if (previous) previousMeasuredIndex = before;
+  }
+  let next: ProfileMetalContrast | null = null;
+  for (let after = index + 1; after < samples.length && !next; after++) next = profileMetalContrast(samples[after], minimumRatio);
+  return {...contrast, previousMeasuredIndex, onset: contrast.metalLike && previous?.metalLike === false,
+    confirmed: contrast.metalLike && (next === null || next.metalLike)};
 }
 
 async function profileResponse(path: string, signal: AbortSignal) {

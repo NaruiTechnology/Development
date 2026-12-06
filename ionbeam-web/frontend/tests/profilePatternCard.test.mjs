@@ -13,9 +13,13 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({ id: 7, region: "Test region" })],
   ]);
   const samples = [
-    { pass: 0, grayLevel: 100, referenceRelativeGray: 0, contrastJump: null },
-    { pass: 1, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 8 },
-  ].map(sample => ({ ...sample, regions: [], referenceThreshold: 4, estimatedDepthNM: null }));
+    { pass: 0, grayLevel: 100, referenceRelativeGray: 0, contrastJump: null, peak: 55 },
+    { pass: 1, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 8, peak: 96 },
+    { pass: 2, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 0, peak: 99 },
+  ].map(({peak, ...sample}) => ({
+    ...sample, regions: [], referenceThreshold: 4, estimatedDepthNM: null,
+    structure: {floor: 50, peak, brightFraction: 0.4},
+  }));
   globalThis.window = {
     location: { hostname: "example.test", protocol: "http:", host: "example.test" },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem() {} },
@@ -51,7 +55,8 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
         name, label: name, type: "float", default: 1, min: 0.001, step: 0.1, unit: "world",
       }))] };
     const materials = [{ name: "Au", brightness: 2.65, removalRateUM3PerNC: 1.5 },
-      { name: "Si", brightness: 1, removalRateUM3PerNC: 0.27 }];
+      { name: "Si", brightness: 1, removalRateUM3PerNC: 0.27 },
+      { name: "Cu", caption: "Copper", brightness: 1.88, grayValueRange: [140, 180], removalRateUM3PerNC: 1 }];
     const catalogue = { patterns: [solidBox, circle], materials, lensLookup };
     const legacyProfile = { ...circle, key: "profile", caption: "Profile" };
     store.dispatch(fetchProcessingPatterns.fulfilled({
@@ -121,6 +126,14 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     const chart = renderer.root.findByProps({ className: "profile-gray__plot" });
     assert.equal(chart.findAllByProps({ className: "profile-gray__marker profile-gray__saved-marker" }).length, 1,
       "drawing a Profile ROI renders transition markers from saved history");
+    assert.equal(chart.findByProps({ className: "profile-gray__metal-label" }).children.join(""), "Pass 1");
+    assert.equal(chart.findAllByProps({ className: "profile-gray__metal-span" }).length, 1,
+      "the metal rail connects passes 1 and 2");
+    const metalRow = renderer.root.findByProps({ className: "profile-gray__metal-transition" });
+    assert.equal(renderer.root.findByProps({ className: "profile-gray__metal-link" }).props.href, `#${metalRow.props.id}`);
+    assert.deepEqual(metalRow.findAllByType("small").map(note => note.children.join("")), [
+      "Metal layer candidate", "1.1× bright to dark", "1.92× bright to dark", "Closest brightness match · Copper",
+    ]);
 
     const key = profileSeriesKey("profile", profileTechnologyNode(processing.instances.profile));
     await act(async () => {
@@ -129,6 +142,10 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     });
     assert.equal(chart.findAllByProps({ className: "profile-gray__marker" }).length, 1,
       "live transition markers render alongside the saved markers");
+    assert.equal(chart.findAllByProps({ className: "profile-gray__metal-diamond" }).length, 2,
+      "live and saved metal onsets both render");
+    assert.equal(chart.findAllByProps({ className: "profile-gray__metal-label" }).length, 1,
+      "the caption identifies the saved series whose transition is listed");
     await act(async () => card("profile").findByProps({ className: "pattern-parameters-card__toggle" }).props.onClick());
     assert.equal(card("profile").findByProps({ id: "pattern-parameters-profile" }).props.hidden, false);
     assert.equal(depth("profile").props.value, "1.00");

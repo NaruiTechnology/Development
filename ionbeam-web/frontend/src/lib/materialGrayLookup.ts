@@ -22,3 +22,30 @@ export function nearestGrayMaterials<T extends GrayMaterial>(gray: number | null
   }
   return nearest.length ? {materials: nearest, distance} : null;
 }
+
+interface BrightnessMaterial extends GrayMaterial {
+  /** Gray brightness relative to silicon (1.0). */
+  brightness: number;
+}
+
+/** Materials brighter than silicon in the table (Al, Cu, Au, Pt) are the metals. Si and SiO2 sit at 1.0. */
+export function metalMaterials<T extends BrightnessMaterial>(materials: readonly T[]): T[] {
+  return materials.filter(material => material.grayValueRange && material.brightness > 1);
+}
+
+/** Weakest metal brightness in the table, or null when it lists none. */
+export function weakestMetalRatio(materials: readonly BrightnessMaterial[]): number | null {
+  const ratios = metalMaterials(materials).map(material => material.brightness);
+  return ratios.length ? Math.min(...ratios) : null;
+}
+
+/** The metal whose brightness is closest to an observed bright-to-dark ratio. The first listed metal wins a tie. */
+export function nearestMetalByRatio<T extends BrightnessMaterial>(ratio: number, materials: readonly T[]): T | null {
+  let distance = Number.POSITIVE_INFINITY;
+  let nearest: T | null = null;
+  for (const material of metalMaterials(materials)) {
+    const candidate = Math.abs(material.brightness - ratio);
+    if (candidate < distance) { distance = candidate; nearest = material; }
+  }
+  return nearest;
+}
