@@ -11,13 +11,16 @@ import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidence, profil
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
 import { profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment } from "../lib/profileScope";
 import { useAppSelector } from "../store";
-import { buildProfileSeries, exposureBusy, type ProfileDocument } from "../store/exposureSlice";
+import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, profileTransitionSampleKey,
+  type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
+  type ProfileTransitionSettings } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { NumberStepperInput } from "./NumberStepperField";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
 const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
+const TRANSITION_COLUMNS = ["Id", "Select", "Action", "Measurement", "GrayLevel", "ContrastJump", "Depth"] as const;
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
   const region = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentRegion);
@@ -35,7 +38,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState(false);
+  const [liveTransitionSettings, setLiveTransitionSettings] = useState<ProfileTransitionSettings>({});
+  const [savedTransitionSettings, setSavedTransitionSettings] = useState<ProfileTransitionSettings>({});
+  const transitionSettings = savedSeries ? savedTransitionSettings : liveTransitionSettings;
+  const setTransitionSettings = savedSeries ? setSavedTransitionSettings : setLiveTransitionSettings;
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
+  const firstLiveSample = liveSamples[0];
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
   const hasLiveSamples = liveSamples.length > 0;
   const series = savedSeries ?? liveSeries;
@@ -108,6 +116,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   useEffect(() => {
     if (allSamples.length === 0) setWindowEnd(null);
   }, [allSamples.length]);
+  useEffect(() => {
+    setSavedTransitionSettings(savedSeries?.transitionSettings ?? {});
+  }, [savedSeries]);
+  useEffect(() => {
+    setLiveTransitionSettings({});
+  }, [firstLiveSample]);
   const end = Math.min(windowEnd ?? allSamples.length, allSamples.length);
   const start = Math.max(0, end - PLOT_WINDOW);
   const samples = allSamples.slice(start, end);
@@ -149,6 +163,19 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     ? t("processing.customPatterns.profileFrame", {frame: sampleId(sample)}) : label(sample);
   const transitionId = (sample: {replayIndex: number} | {pass: number}) =>
     `${chartId}-metal-${"replayIndex" in sample ? sample.replayIndex : sample.pass}`;
+  const transitionDecision = (key: ProfileTransitionRowKey) => transitionSettings[key] ?? DEFAULT_PROFILE_TRANSITION_DECISION;
+  const updateTransitionDecision = (key: ProfileTransitionRowKey, patch: Partial<ProfileTransitionDecision>) => {
+    setTransitionSettings(current => {
+      const decision = {...(current[key] ?? DEFAULT_PROFILE_TRANSITION_DECISION), ...patch};
+      const next = {...current};
+      if (decision.selected === DEFAULT_PROFILE_TRANSITION_DECISION.selected &&
+        decision.action === DEFAULT_PROFILE_TRANSITION_DECISION.action) delete next[key];
+      else next[key] = decision;
+      return next;
+    });
+  };
+  const transitionSettingsChanged = savedSeries !== null &&
+    JSON.stringify(transitionSettings) !== JSON.stringify(savedSeries.transitionSettings ?? {});
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   const metalAt = (index: number) => {
     const metal = profileMetalEvidence(allSamples, index, metalRatio);
@@ -349,6 +376,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setMessage(null);
     try {
       const document: ProfileDocument = {samples: liveSamples};
+      if (save && Object.keys(liveTransitionSettings).length)
+        document.transitionSettings = liveTransitionSettings;
       if (save && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
@@ -394,6 +423,35 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       setPending(false);
     }
   }
+  async function saveTransitionSettings() {
+    if (!hasScope || pending || !savedSeries) return;
+    setPending(true);
+    setMessage(null);
+    try {
+      const document: ProfileDocument = {
+        samples: savedSamples,
+        ...(savedSeries.replayDepth ? {replayDepth: savedSeries.replayDepth} : {}),
+        transitionSettings,
+      };
+      const response = await fetch(endpoint, {
+        method: "PUT", cache: "no-store",
+        headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
+        body: JSON.stringify(document),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || response.statusText);
+      }
+      setSavedSeries(buildProfileSeries(document));
+      setMessage({text: t("processing.customPatterns.profileSelectionsSaved")});
+    } catch (error) {
+      setMessage({text: t("processing.customPatterns.profileDbError", {
+        error: error instanceof Error ? error.message : String(error),
+      }), error: true});
+    } finally {
+      setPending(false);
+    }
+  }
   return <>
     <div className="profile-gray__actions">
       <button type="button" className="btn btn--primary" disabled={!hasScope || busy || pending || !hasLiveSamples}
@@ -403,6 +461,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <Icon name={savedSeries ? "x" : "download"} />
         {t(savedSeries ? "processing.customPatterns.profileUnload" : "processing.customPatterns.profileLoad")}
       </button>
+      {savedSeries && <button type="button" className="btn" disabled={!hasScope || pending || !transitionSettingsChanged}
+        onClick={() => void saveTransitionSettings()}>{t("processing.customPatterns.profileSaveSelections")}</button>}
     </div>
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
@@ -497,27 +557,32 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")}</span>
       </>}
     </div>
-    <div className="profile-gray__table-wrap">
+    <div className="profile-gray__table-wrap" role="region"
+      aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
       <table className="profile-gray__table">
-        <caption>{t("processing.customPatterns.profileTable")}</caption>
+        <caption id={`${chartId}-transition-caption`}>{t("processing.customPatterns.profileTable")}</caption>
         <thead><tr>
-          <th scope="col">{t("processing.customPatterns.profileId")}</th>
-          <th scope="col">{t("processing.customPatterns.profileMeasurement")}</th>
-          <th scope="col">{t("processing.customPatterns.profileGrayLevel")}</th>
-          <th scope="col">{t("processing.customPatterns.profileContrastJump")}</th>
-          <th scope="col">{t("processing.customPatterns.profileDepth")}</th>
+          {TRANSITION_COLUMNS.map(column => {
+            const heading = t(`processing.customPatterns.profile${column}`);
+            return <th key={column} scope="col" title={heading}><span>{heading}</span></th>;
+          })}
         </tr></thead>
         {transitionRows.length === 0 && <tbody><tr>
-          <td colSpan={5}>{t("processing.customPatterns.profileNoCandidates")}</td>
+          <td colSpan={7}>{t("processing.customPatterns.profileNoCandidates")}</td>
         </tr></tbody>}
         {transitionRows.map(row => {
           const onset = row.metal?.onset ? row.metal : null;
           const before = row.metalBefore;
           const nearest = onset ? nearestMetalByRatio(onset.ratio, materials) : null;
+          const key = profileTransitionSampleKey(row);
+          const beforeKey = `${key}:before` as const;
+          const afterKey = `${key}:after` as const;
+          const beforeDecision = transitionDecision(beforeKey);
+          const afterDecision = transitionDecision(afterKey);
           return <tbody key={label(row)} id={onset ? transitionId(row) : undefined}
             className={onset ? "profile-gray__metal-transition" : undefined}>
             {onset && <tr>
-              <th scope="rowgroup" colSpan={5} className="profile-gray__metal-summary">
+              <th scope="rowgroup" colSpan={7} className="profile-gray__metal-summary">
                 <span className="profile-gray__metal-heading">
                   <span><span aria-hidden="true">◆ </span>{t("processing.customPatterns.profileMetalLayer")}</span>
                   <span>{before ? `${before.name} → ${sampleName(row)}` : sampleName(row)}</span>
@@ -534,12 +599,48 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             </tr>}
             <tr>
               <th scope={onset ? undefined : "rowgroup"} rowSpan={2}>{sampleId(row)}</th>
+              <td className="profile-gray__select-cell">
+                <label className="checkbox profile-gray__select">
+                  <input type="checkbox" checked={beforeDecision.selected} disabled={pending}
+                    aria-label={`${t("processing.customPatterns.profileSelect")} ${sampleName(row)} ${t("processing.customPatterns.profileBefore")}`}
+                    onChange={event => updateTransitionDecision(beforeKey, {selected: event.currentTarget.checked})} />
+                </label>
+              </td>
+              <td className="profile-gray__action-cell">
+                <div className="profile-gray__action-group" role="radiogroup"
+                  aria-label={`${t("processing.customPatterns.profileAction")} ${sampleName(row)} ${t("processing.customPatterns.profileBefore")}`}>
+                  {(["cut", "link"] as const).map(action => <label key={action}>
+                    <input type="radio" name={`${chartId}-${beforeKey}`} value={action} checked={beforeDecision.action === action}
+                      disabled={pending || !beforeDecision.selected}
+                      onChange={() => updateTransitionDecision(beforeKey, {action})} />
+                    {t(`processing.customPatterns.profileAction${action === "cut" ? "Cut" : "Link"}`)}
+                  </label>)}
+                </div>
+              </td>
               <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
               <td>{number(row.previousGrayLevel)}</td>
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
             </tr>
             <tr>
+              <td className="profile-gray__select-cell">
+                <label className="checkbox profile-gray__select">
+                  <input type="checkbox" checked={afterDecision.selected} disabled={pending}
+                    aria-label={`${t("processing.customPatterns.profileSelect")} ${sampleName(row)} ${t("processing.customPatterns.profileAfter")}`}
+                    onChange={event => updateTransitionDecision(afterKey, {selected: event.currentTarget.checked})} />
+                </label>
+              </td>
+              <td className="profile-gray__action-cell">
+                <div className="profile-gray__action-group" role="radiogroup"
+                  aria-label={`${t("processing.customPatterns.profileAction")} ${sampleName(row)} ${t("processing.customPatterns.profileAfter")}`}>
+                  {(["cut", "link"] as const).map(action => <label key={action}>
+                    <input type="radio" name={`${chartId}-${afterKey}`} value={action} checked={afterDecision.action === action}
+                      disabled={pending || !afterDecision.selected}
+                      onChange={() => updateTransitionDecision(afterKey, {action})} />
+                    {t(`processing.customPatterns.profileAction${action === "cut" ? "Cut" : "Link"}`)}
+                  </label>)}
+                </div>
+              </td>
               <th scope="row">{t("processing.customPatterns.profileAfter")}
                 {!onset && row.metal?.metalLike && <small className="profile-gray__metal-note">{metalRatioNote(row.metal)}</small>}
               </th>

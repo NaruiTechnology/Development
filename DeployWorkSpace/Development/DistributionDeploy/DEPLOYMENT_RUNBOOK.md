@@ -44,7 +44,10 @@ from `Development/unitest/Profile`. Web setup checks that extraction provided th
 replay PNGs before installing dependencies or building the web app.
 
 Local database provisioning and backend admin schema setup both apply
-`016_profile_technology_node.sql`. Grayscale profiles use the Region and
+`016_profile_technology_node.sql` and `017_profile_transition_settings.sql`.
+The latter stores Select and Action separately for the Before and After rows.
+Older shared settings load into both rows and can then be edited independently.
+Grayscale profiles use the Region and
 Equipment chosen in SCAN and the Technology node selected on the pattern card.
 Stair Cut uses the node selected in Recipes. Cards with the same combination
 share one saved plot, and saving again replaces it.

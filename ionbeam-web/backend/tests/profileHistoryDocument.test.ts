@@ -22,3 +22,38 @@ test("saved plots reject malformed structure", () => {
     assert.throws(() => parseProfileDocument({samples: [sample(0, { structure })]}), /Invalid pattern grayscale profile data/);
   }
 });
+
+test("saved plots retain independent Before and After settings", () => {
+  const transitionSettings = {
+    "frame:1:before": {selected: false, action: "cut"},
+    "frame:1:after": {selected: true, action: "link"},
+  };
+  const {transitionSettings: saved} = parseProfileDocument({
+    samples: [sample(0), sample(1)], transitionSettings,
+  });
+  assert.deepEqual(saved, transitionSettings);
+});
+
+test("legacy shared settings initialize both rows, with explicit row settings taking precedence", () => {
+  const shared = {selected: false, action: "link"};
+  const before = {selected: true, action: "cut"};
+  for (const transitionSettings of [{"frame:1": shared}, {"frame:1:before": before, "frame:1": shared}]) {
+    const {transitionSettings: saved} = parseProfileDocument({samples: [sample(0), sample(1)], transitionSettings});
+    assert.deepEqual(saved, {"frame:1:before": transitionSettings["frame:1:before"] ?? shared, "frame:1:after": shared});
+  }
+});
+
+test("saved plots reject transition settings that do not reference samples or use supported values", () => {
+  for (const transitionSettings of [
+    {"frame:2:before": {selected: false, action: "link"}},
+    {"frame:1:middle": {selected: true, action: "cut"}},
+    {"frame:1:before": {selected: "no", action: "link"}},
+    {"frame:1:after": {selected: true, action: "merge"}},
+    {"frame:1": true},
+    [],
+  ]) {
+    assert.throws(() => parseProfileDocument({
+      samples: [sample(0), sample(1)], transitionSettings,
+    }), /Invalid pattern grayscale profile data/);
+  }
+});

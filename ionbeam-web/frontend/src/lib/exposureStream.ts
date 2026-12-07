@@ -5,7 +5,7 @@ import { estimateRevC3ScanTiming } from "./scanTiming";
 
 type Request = RasterRequest | VectorRequest;
 const STARTUP_MS = 60_000;
-const HTTP_MS = 15_000;
+const HTTP_MS = STARTUP_MS;
 
 /** Lattice runs can have long backend work gaps; let Stop and connection heartbeat govern them. */
 export function exposureIdleTimeoutMs(request: Request, adcHalfPeriod = 3): number {

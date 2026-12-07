@@ -99,6 +99,16 @@ test("exposure transport reuses authorization and settles every terminal path", 
     await Promise.resolve();
     const aborted = assert.rejects(http);
     controller.abort(); await aborted;
+
+    globalThis.fetch = async (_url, {signal}) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+    });
+    const preparation = exposureJson("/slow-preparation");
+    await Promise.resolve();
+    t.mock.timers.tick(15_001);
+    await Promise.resolve();
+    t.mock.timers.tick(44_999);
+    await assert.rejects(preparation, /Exposure preparation timed out/);
   } finally {
     t.mock.timers.reset();
     await vite.close();

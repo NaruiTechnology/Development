@@ -202,6 +202,7 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
                 "013_pattern_gray_profiles.sql",
                 "015_profile_region_text.sql",
                 "016_profile_technology_node.sql",
+                "017_profile_transition_settings.sql",
             )
         ]
         try:

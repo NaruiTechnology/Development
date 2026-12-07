@@ -161,7 +161,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternTechnicalNode, setStairRecipeNode} =
       await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+    const {buildProfileSeries, profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm} =
+      await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {profileSeriesKey, profileTechnologyNode} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
     const {updateROI, updateRaster} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
@@ -279,7 +280,9 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const list = comparison().findByType("table");
     assert.equal(list.findByType("caption").props.children, "Layer transition list");
     assert.equal(list.parent.parent.type, "figure", "the table is visible in the figure without opening a disclosure");
-    assert.deepEqual(list.findByType("tbody").findAllByType("tr").map(row => row.findAllByType("td")[0].props.children),
+    const grayLevels = table => table.findByType("tbody").findAllByType("tr")
+      .map(row => row.findAllByType("td").at(-3).props.children);
+    assert.deepEqual(grayLevels(list),
       ["120", "90"]);
     const button = label => grayscaleBody().findAllByType("button").find(({props}) =>
       [props.children].flat().includes(label));
@@ -335,9 +338,35 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
     assert.deepEqual(axisTicks(), ["0", "1", "2"], "the saved frame sequence drives the loaded plot");
     const savedList = comparison().findByType("table");
-    assert.deepEqual(savedList.findByType("tbody").findAllByType("tr").map(row =>
-      row.findAllByType("td")[0].props.children), ["120", "90"],
-    "the transition list is regenerated from the saved frame samples");
+    assert.deepEqual(grayLevels(savedList), ["120", "90"],
+      "the transition list is regenerated from the saved frame samples");
+    const savedInputs = () => comparison().findByType("table").findAllByType("input");
+    const cutRadios = savedInputs().filter(input => input.props.value === "cut");
+    assert.equal(cutRadios.length, 2);
+    assert.ok(cutRadios.every(input => input.props.checked), "Cut defaults on both Before and After");
+    assert.notEqual(cutRadios[0].props.name, cutRadios[1].props.name, "both Cut radios can be checked in the browser");
+    const savedLinks = () => savedInputs().filter(input => input.props.value === "link");
+    await act(async () => savedLinks()[1].props.onChange());
+    await act(async () => savedInputs().find(input => input.props.type === "checkbox")
+      .props.onChange({currentTarget: {checked: false}}));
+    await click("Save selections");
+    const rowSettings = {
+      "pass:2:before": {selected: false, action: "cut"},
+      "pass:2:after": {selected: true, action: "link"},
+    };
+    assert.deepEqual(database.get(savedQuery).transitionSettings, rowSettings);
+    await click("Unload saved plot");
+    assert.ok(savedInputs().filter(input => input.props.value === "cut").every(input => input.props.checked),
+      "the live run keeps its own decisions");
+    await click("Load saved plot");
+    assert.deepEqual(savedLinks().map(input => input.props.checked), [false, true]);
+    assert.deepEqual(savedInputs().filter(input => input.props.type === "checkbox")
+      .map(input => input.props.checked), [false, true]);
+    const legacyDecision = {selected: false, action: "link"};
+    assert.deepEqual(buildProfileSeries({
+      samples: database.get(savedQuery).samples,
+      transitionSettings: {"pass:2": legacyDecision},
+    }).transitionSettings, {"pass:2:before": legacyDecision, "pass:2:after": legacyDecision});
     await click("Unload saved plot");
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
@@ -388,7 +417,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const depthPerPassNM = plan.dosePerPass * 0.27 * 1000;
     assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, depthPerPassNM, 2 * depthPerPassNM]);
     assert.equal(comparison().findAllByType("title").length, 0);
-    assert.ok(comparison().findByType("table").findByProps({colSpan: 5}),
+    assert.ok(comparison().findByType("table").findByProps({colSpan: 7}),
       "a plot with no detected transitions displays the empty table row");
     assert.equal(comparison().findAllByProps({className: "profile-gray__replay-depth"}).length, 0);
 
@@ -415,6 +444,28 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     });
     assert.equal(samples().length, 131);
     assert.deepEqual(candidatePasses(), [3, 5]);
+    const transitionBodies = comparison().findByType("table").findAllByType("tbody")
+      .filter(body => body.findAllByType("tr").length === 2);
+    assert.equal(transitionBodies.length, 2);
+    const firstTransitionInputs = () => transitionBodies[0].findAllByType("input");
+    assert.equal(firstTransitionInputs().filter(input => input.props.type === "checkbox").length, 2,
+      "Select appears on both Before and After rows");
+    assert.equal(firstTransitionInputs().filter(input => input.props.type === "radio").length, 4,
+      "Action appears on both Before and After rows");
+    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: false}}));
+    assert.deepEqual(firstTransitionInputs().filter(input => input.props.type === "checkbox")
+      .map(input => input.props.checked), [false, true], "After stays selected when Before is deselected");
+    assert.deepEqual(firstTransitionInputs().filter(input => input.props.type === "radio")
+      .map(input => input.props.disabled), [true, true, false, false], "only the deselected row disables its actions");
+    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: true}}));
+    await act(async () => firstTransitionInputs().find(input => input.props.type === "radio" && input.props.value === "link")
+      .props.onChange());
+    assert.deepEqual(firstTransitionInputs().filter(input => input.props.value === "link")
+      .map(input => input.props.checked), [true, false], "After stays on Cut when Before switches to Link");
+    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: false}}));
+    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: true}}));
+    await act(async () => firstTransitionInputs().find(input => input.props.type === "radio" && input.props.value === "cut")
+      .props.onChange());
     assert.equal(comparison().findAllByType("title").length, 0, "early passes have left the plot window");
     await click("Earlier frames");
     assert.equal(comparison().findAllByType("title").length, 2);

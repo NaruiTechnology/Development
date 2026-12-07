@@ -184,6 +184,7 @@ export const ADMIN_EXTRA_SCHEMA_FILES = [
   "014_technology_node_45nm.sql",
   "015_profile_region_text.sql",
   "016_profile_technology_node.sql",
+  "017_profile_transition_settings.sql",
 ];
 
 export async function applyAdminDatabaseSetup(options: AdminDatabaseSetupOptions): Promise<AdminDatabaseSetupResult> {

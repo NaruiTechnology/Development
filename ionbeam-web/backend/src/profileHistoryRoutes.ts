@@ -3,6 +3,7 @@ import {queryAdminStoredStrict} from "./adminDbRepository";
 import {ConfigError} from "./configManager";
 
 type Fields = Record<string, unknown>;
+type TransitionDecision = {selected: boolean; action: "cut" | "link"};
 
 function object(value: unknown): Fields {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalidDocument();
@@ -39,7 +40,7 @@ function structure(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth} = object(value);
+  const {samples, replayDepth, transitionSettings} = object(value);
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
   let lastIndex = -1;
@@ -60,12 +61,34 @@ export function parseProfileDocument(value: unknown) {
     }
     return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0)};
   });
-  if (replayDepth === undefined) return {samples: normalized};
+  const settings = transitionSettings === undefined ? {} : object(transitionSettings);
+  const validKeys = new Set(normalized.map(sample => "image" in sample
+    ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`));
+  const legacySettings: Record<string, TransitionDecision> = {};
+  const rowSettings: Record<string, TransitionDecision> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    const sampleKey = key.replace(/:(?:before|after)$/, "");
+    if (!validKeys.has(sampleKey)) invalidDocument();
+    const fields = object(value);
+    if (typeof fields.selected !== "boolean" || (fields.action !== "cut" && fields.action !== "link"))
+      invalidDocument();
+    const decision: TransitionDecision = {selected: fields.selected, action: fields.action};
+    if (sampleKey === key) {
+      legacySettings[`${key}:before`] = decision;
+      legacySettings[`${key}:after`] = decision;
+    } else {
+      rowSettings[key] = decision;
+    }
+  }
+  const normalizedSettings = {...legacySettings, ...rowSettings};
+  const result = {samples: normalized, ...(Object.keys(normalizedSettings).length
+    ? {transitionSettings: normalizedSettings} : {})};
+  if (replayDepth === undefined) return result;
   const {first, step} = object(replayDepth);
   if (!replay || typeof first !== "string" || typeof step !== "string" || first.length > 32 || step.length > 32 ||
     (first !== "" && (!Number.isFinite(Number(first)) || Number(first) < 0)) ||
     (step !== "" && !Number.isFinite(Number(step)))) invalidDocument();
-  return {samples: normalized, replayDepth: {first, step}};
+  return {...result, replayDepth: {first, step}};
 }
 
 function profileScope(req: Request) {
@@ -86,19 +109,21 @@ const filter = `region = p->>'region' AND equipment_id = (p->>'equipment')::inte
   AND technology_node = p->>'technologyNode'
   AND CASE WHEN jsonb_typeof(document->'samples') = 'array'
     THEN jsonb_array_length(document->'samples') > 0 ELSE false END`;
-export const LOAD_PROFILE_SQL = `SELECT document FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
+export const LOAD_PROFILE_SQL = `SELECT document || jsonb_build_object('transitionSettings', transition_settings) AS document
+  FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
   WHERE ${filter};`;
 const PROFILE_AVAILABLE_SQL = `SELECT EXISTS (
   SELECT 1 FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
   WHERE ${filter}
 );`;
 export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved AS (
-  INSERT INTO ionbeam_asset.pattern_gray_profile (region, equipment_id, technology_node, document)
-  SELECT p->>'region', equipment.id, p->>'technologyNode', p->'document'
+  INSERT INTO ionbeam_asset.pattern_gray_profile
+    (region, equipment_id, technology_node, document, transition_settings)
+  SELECT p->>'region', equipment.id, p->>'technologyNode', p->'document', COALESCE(p->'transitionSettings', '{}'::jsonb)
   FROM input JOIN ionbeam_asset.equipment AS equipment
     ON equipment.id = (p->>'equipment')::integer AND equipment.site = p->>'region'
   ON CONFLICT (region, equipment_id, technology_node) DO UPDATE
-    SET document = EXCLUDED.document, updated_at = now()
+    SET document = EXCLUDED.document, transition_settings = EXCLUDED.transition_settings, updated_at = now()
   RETURNING 1
 ) SELECT count(*) FROM saved;`;
 
@@ -119,8 +144,8 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
   app.put(path, authorize, async (req, res) => {
     try {
       const scope = profileScope(req);
-      const document = parseProfileDocument(req.body);
-      const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document});
+      const {transitionSettings, ...document} = parseProfileDocument(req.body);
+      const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document, transitionSettings});
       if (result !== "1") throw new ConfigError("Equipment was not found in the selected region.", 404);
       res.sendStatus(204);
     } catch (error) { sendError(res, error); }
