@@ -283,7 +283,18 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const grayLevels = table => table.findByType("tbody").findAllByType("tr")
       .map(row => row.findAllByType("td").at(-3).props.children);
     assert.deepEqual(grayLevels(list),
-      ["120", "90"]);
+      ["120", "90", "90"]);
+    const rowLabels = list.findByType("tbody").findAllByProps({scope: "row"}).map(({props: {children}}) =>
+      Array.isArray(children) ? children[0] : children);
+    assert.deepEqual(rowLabels, ["Before", "Source", "After"]);
+    const source = list.findByProps({className: "profile-gray__source-row"});
+    const sourceActions = source.findAllByType("input");
+    assert.equal(sourceActions.length, 2);
+    assert.ok(sourceActions.every(input => input.props.type === "radio" && input.props.disabled));
+    assert.equal(source.findByProps({scope: "row"}).props.title, "Pass 2");
+    const editableInputs = parent => parent.findAllByType("tr")
+      .filter(row => row.props.className !== "profile-gray__source-row")
+      .flatMap(row => row.findAllByType("input"));
     const button = label => grayscaleBody().findAllByType("button").find(({props}) =>
       [props.children].flat().includes(label));
     const click = label => act(async () => button(label).props.onClick());
@@ -308,6 +319,24 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await act(async () => grayscaleToggle().props.onClick());
     assert.equal(button("Unload saved plot").props["aria-pressed"], true, "another pattern can load the shared 45nm plot");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
+    const savedInputs = () => editableInputs(comparison().findByType("table"));
+    const savedRadios = value => savedInputs().filter(input => input.props.value === value);
+    const savedCheckboxes = () => savedInputs().filter(input => input.props.type === "checkbox");
+    assert.equal(button("Save").props.disabled, true, "an unchanged saved plot needs no save");
+    await act(async () => savedRadios("link")[1].props.onChange());
+    assert.equal(button("Save").props.disabled, false, "an Action edit enables Save without a live run");
+    assert.deepEqual(savedRadios("link").map(input => input.props.checked), [false, true]);
+    await act(async () => savedRadios("cut")[1].props.onChange());
+    assert.equal(button("Save").props.disabled, true, "restoring the original action clears the edit");
+    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: false}}));
+    assert.equal(button("Save").props.disabled, false, "a Select edit enables Save without a live run");
+    assert.deepEqual(savedCheckboxes().map(input => input.props.checked), [false, true]);
+    await click("Save");
+    assert.equal(button("Save").props.disabled, true, "the saved edit is no longer pending");
+    assert.deepEqual(database.get(savedQuery).transitionSettings, {"pass:2:before": {selected: false, action: "cut"}});
+    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: true}}));
+    await click("Save");
+    assert.deepEqual(database.get(savedQuery).transitionSettings, {});
     await act(async () => grayscaleToggle().props.onClick());
     patternKey = "solidBox";
     const emptyQuery = new URLSearchParams(savedQuery);
@@ -338,28 +367,26 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
     assert.deepEqual(axisTicks(), ["0", "1", "2"], "the saved frame sequence drives the loaded plot");
     const savedList = comparison().findByType("table");
-    assert.deepEqual(grayLevels(savedList), ["120", "90"],
+    assert.deepEqual(grayLevels(savedList), ["120", "90", "90"],
       "the transition list is regenerated from the saved frame samples");
-    const savedInputs = () => comparison().findByType("table").findAllByType("input");
-    const cutRadios = savedInputs().filter(input => input.props.value === "cut");
+    const cutRadios = savedRadios("cut");
     assert.equal(cutRadios.length, 2);
     assert.ok(cutRadios.every(input => input.props.checked), "Cut defaults on both Before and After");
     assert.notEqual(cutRadios[0].props.name, cutRadios[1].props.name, "both Cut radios can be checked in the browser");
-    const savedLinks = () => savedInputs().filter(input => input.props.value === "link");
-    await act(async () => savedLinks()[1].props.onChange());
-    await act(async () => savedInputs().find(input => input.props.type === "checkbox")
-      .props.onChange({currentTarget: {checked: false}}));
-    await click("Save selections");
+    await act(async () => savedRadios("link")[1].props.onChange());
+    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: false}}));
+    await click("Save");
     const rowSettings = {
       "pass:2:before": {selected: false, action: "cut"},
       "pass:2:after": {selected: true, action: "link"},
     };
     assert.deepEqual(database.get(savedQuery).transitionSettings, rowSettings);
+    assert.equal(database.get(savedQuery).samples.length, 3, "saving row edits keeps the displayed saved plot's samples");
     await click("Unload saved plot");
     assert.ok(savedInputs().filter(input => input.props.value === "cut").every(input => input.props.checked),
       "the live run keeps its own decisions");
     await click("Load saved plot");
-    assert.deepEqual(savedLinks().map(input => input.props.checked), [false, true]);
+    assert.deepEqual(savedRadios("link").map(input => input.props.checked), [false, true]);
     assert.deepEqual(savedInputs().filter(input => input.props.type === "checkbox")
       .map(input => input.props.checked), [false, true]);
     const legacyDecision = {selected: false, action: "link"};
@@ -445,9 +472,9 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(samples().length, 131);
     assert.deepEqual(candidatePasses(), [3, 5]);
     const transitionBodies = comparison().findByType("table").findAllByType("tbody")
-      .filter(body => body.findAllByType("tr").length === 2);
+      .filter(body => body.findAllByType("tr").length === 3);
     assert.equal(transitionBodies.length, 2);
-    const firstTransitionInputs = () => transitionBodies[0].findAllByType("input");
+    const firstTransitionInputs = () => editableInputs(transitionBodies[0]);
     assert.equal(firstTransitionInputs().filter(input => input.props.type === "checkbox").length, 2,
       "Select appears on both Before and After rows");
     assert.equal(firstTransitionInputs().filter(input => input.props.type === "radio").length, 4,

@@ -61,8 +61,9 @@ In simulation, Advanced Milling replays the packaged PNGs when the Profile
 test pattern is selected and the test is enabled. Default and Advanced Milling
 otherwise analyze raw LiveView captures before the first pass and after each
 completed pass in both simulation and production. Each pattern uses the same
-plot, Save, and Load saved plot controls. Save stores the current run even while
-a saved plot is displayed.
+plot, Save, and Load saved plot controls. Save stores pending Select and Action
+edits for the displayed saved plot. With no pending edits, Save stores the
+current run when one is available.
 
 To carry the target's prepared credentials in the handoff package, pass a
 mode-600 secrets file explicitly:

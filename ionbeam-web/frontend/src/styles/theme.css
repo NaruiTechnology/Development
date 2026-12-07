@@ -8396,6 +8396,7 @@ body {
   overflow: visible;
 }
 .processing-image-panel__messages:empty { display: none; }
+.profile-message-host:empty { display: none; }
 .image-panel-card--processing .processing-scan-status,
 .image-panel-card--processing .exposure-lattice-message {
   flex: 0 0 auto;
@@ -8954,7 +8955,8 @@ body {
 .profile-gray__metal-transition :is(th, td) { background: color-mix(in srgb, var(--profile-metal) 9%, transparent); }
 .profile-gray__metal-transition:target :is(th, td) { background: color-mix(in srgb, var(--profile-metal) 17%, transparent); }
 .profile-gray__metal-transition th[scope="rowgroup"] { border-inline-start: 2px solid var(--profile-metal); }
-.profile-gray__metal-summary > span { display: block; contain: inline-size; }
+.profile-gray__source-row { color: var(--c-text-muted); }
+.profile-gray__source-row .profile-gray__action-group label { cursor: default; }
 .profile-gray__metal-note { contain: inline-size; }
 .profile-gray__metal-note { display: block; margin-block-start: 2px; font-weight: 400; color: var(--c-text-dim); }
 .profile-gray__transition { margin: 8px 0 0; font-size: 12px; color: var(--c-warn); }

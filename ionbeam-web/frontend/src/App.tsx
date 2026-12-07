@@ -54,6 +54,7 @@ import { PatternOverlay } from "./components/PatternOverlay";
 import { resetCustomPatternMatch } from "./components/CustomPatternsCard";
 import { exposureBusy } from "./store/exposureSlice";
 import { ProcessingPatternCards, ProcessingPatternsPanel } from "./components/ProcessingPatternsPanel";
+import { ProfileMessagesHost } from "./components/ProfileComparisonChart";
 import { ExposureReviewPauseToggle } from "./components/ExposureControls";
 import { ROIScanPreview } from "./components/ROIScanPreview";
 import { ROICalibrationCard } from "./components/ROICalibrationCard";
@@ -208,6 +209,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
   const [validatedActionsHost, setValidatedActionsHost] = useState<HTMLDivElement | null>(null);
   const [validationSummaryHost, setValidationSummaryHost] = useState<HTMLDivElement | null>(null);
   const [processingHeaderHost, setProcessingHeaderHost] = useState<HTMLDivElement | null>(null);
+  const [profileMessagesHost, setProfileMessagesHost] = useState<HTMLDivElement | null>(null);
   const handleVacuumActivityChange = useCallback((active: boolean) => {
     setVacuumControllerBusy(active);
   }, [imageWorkspace]);
@@ -2069,9 +2071,11 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                     </div>
                   <WorkspaceProvider workspace="processing" active={activeTopTab === "processing"}>
                     <div hidden={activeTopTab !== "processing"}>
-                      <ProcessingPatternCards
-                        disabled={scanControlsSafetyDisabled || phase === "stopping" || workflowRunning}
-                        enableDisabled={scanControlsSafetyDisabled || phase === "stopping" || pixelWorkflowRunning} />
+                      <ProfileMessagesHost.Provider value={profileMessagesHost}>
+                        <ProcessingPatternCards
+                          disabled={scanControlsSafetyDisabled || phase === "stopping" || workflowRunning}
+                          enableDisabled={scanControlsSafetyDisabled || phase === "stopping" || pixelWorkflowRunning} />
+                      </ProfileMessagesHost.Provider>
                     </div>
                   </WorkspaceProvider>
                   {activeTopTab === "scan" && <div className="card save-results-card">
@@ -2228,6 +2232,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                     <ExposureLatticeProgress />
                     <div className="processing-image-panel__messages">
                       <ExposureLatticeMessage />
+                      <div ref={setProfileMessagesHost} className="profile-message-host" />
                       <EightPoleVoltageDetails />
                     </div>
                   </div>

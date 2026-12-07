@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
@@ -21,6 +22,8 @@ const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
 const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
 const TRANSITION_COLUMNS = ["Id", "Select", "Action", "Measurement", "GrayLevel", "ContrastJump", "Depth"] as const;
+export const ProfileMessagesHost = createContext<HTMLDivElement | null>(null);
+
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
   const region = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentRegion);
@@ -33,6 +36,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   patternKey: string; equipmentId: number | null; region: string; technologyNode: string | null; scopeKey: string;
 }) {
   const chartId = useId();
+  const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
@@ -174,8 +178,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       return next;
     });
   };
-  const transitionSettingsChanged = savedSeries !== null &&
-    JSON.stringify(transitionSettings) !== JSON.stringify(savedSeries.transitionSettings ?? {});
+  const storedSettings = savedSeries?.transitionSettings ?? {};
+  const editedKeys = [...Object.keys(savedTransitionSettings), ...Object.keys(storedSettings)] as ProfileTransitionRowKey[];
+  const savingSelections = savedSeries !== null && editedKeys.some(key => {
+    const current = savedTransitionSettings[key] ?? DEFAULT_PROFILE_TRANSITION_DECISION;
+    const stored = storedSettings[key] ?? DEFAULT_PROFILE_TRANSITION_DECISION;
+    return current.selected !== stored.selected || current.action !== stored.action;
+  });
+  const canSave = hasScope && !pending && (savingSelections || (!busy && hasLiveSamples));
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   const metalAt = (index: number) => {
     const metal = profileMetalEvidence(allSamples, index, metalRatio);
@@ -365,7 +375,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   });
   async function databaseProfile(save: boolean) {
     if (!hasScope || pending) return;
-    if (save ? busy || !hasLiveSamples : !savedSeries && !savedAvailable) return;
+    if (save ? !canSave : !savedSeries && !savedAvailable) return;
     if (!save && savedSeries) {
       setSavedSeries(null);
       setWindowEnd(null);
@@ -375,10 +385,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setPending(true);
     setMessage(null);
     try {
-      const document: ProfileDocument = {samples: liveSamples};
-      if (save && Object.keys(liveTransitionSettings).length)
+      const editingSavedPlot = save && savingSelections && savedSeries;
+      const document: ProfileDocument = editingSavedPlot
+        ? {samples: savedSamples, replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings}
+        : {samples: liveSamples};
+      if (save && !editingSavedPlot && Object.keys(liveTransitionSettings).length)
         document.transitionSettings = liveTransitionSettings;
-      if (save && liveReplay) {
+      if (save && !editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
           first: String(defaultFirstDepth),
@@ -399,10 +412,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
         if (savedSeries) {
           setSavedSeries(buildProfileSeries(document));
-          setSavedDepthStep(document.replayDepth?.step ?? null);
-          setWindowEnd(null);
+          if (!editingSavedPlot) {
+            setSavedDepthStep(document.replayDepth?.step ?? null);
+            setWindowEnd(null);
+          }
         }
-        setMessage({text: t("processing.customPatterns.profileSaved")});
+        setMessage({text: t(editingSavedPlot
+          ? "processing.customPatterns.profileSelectionsSaved" : "processing.customPatterns.profileSaved")});
         return;
       }
       const {document: saved} = await response.json() as {document: ProfileDocument | null};
@@ -423,46 +439,33 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       setPending(false);
     }
   }
-  async function saveTransitionSettings() {
-    if (!hasScope || pending || !savedSeries) return;
-    setPending(true);
-    setMessage(null);
-    try {
-      const document: ProfileDocument = {
-        samples: savedSamples,
-        ...(savedSeries.replayDepth ? {replayDepth: savedSeries.replayDepth} : {}),
-        transitionSettings,
-      };
-      const response = await fetch(endpoint, {
-        method: "PUT", cache: "no-store",
-        headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
-        body: JSON.stringify(document),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error || response.statusText);
-      }
-      setSavedSeries(buildProfileSeries(document));
-      setMessage({text: t("processing.customPatterns.profileSelectionsSaved")});
-    } catch (error) {
-      setMessage({text: t("processing.customPatterns.profileDbError", {
-        error: error instanceof Error ? error.message : String(error),
-      }), error: true});
-    } finally {
-      setPending(false);
-    }
-  }
   return <>
+    {messagesHost && createPortal(transitionRows.map(row => {
+      const onset = row.metal?.onset ? row.metal : null;
+      if (!onset) return null;
+      const before = row.metalBefore;
+      const nearest = nearestMetalByRatio(onset.ratio, materials);
+      return <section key={profileTransitionSampleKey(row)} className="exposure-lattice-message" role="status">
+        <strong><a href={`#${transitionId(row)}`}>
+          {t("processing.customPatterns.profileMetalLayer")} · {before
+            ? `${before.name} → ${sampleName(row)}` : sampleName(row)}
+        </a></strong>
+        {before?.contrast && <span>{t("processing.customPatterns.profileMetalRatioChange", {
+          before: metalRatioNumber(before.contrast), after: metalRatioNumber(onset),
+        })}</span>}
+        {before?.depth != null && row.depth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
+          depthInterval(before.depth, row.depth))}</span>}
+        {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
+      </section>;
+    }), messagesHost)}
     <div className="profile-gray__actions">
-      <button type="button" className="btn btn--primary" disabled={!hasScope || busy || pending || !hasLiveSamples}
+      <button type="button" className="btn btn--primary" disabled={!canSave}
         onClick={() => void databaseProfile(true)}><Icon name="database" />{t("processing.customPatterns.profileSave")}</button>
       <button type="button" className="btn btn--primary" disabled={!hasScope || pending || (!savedSeries && !savedAvailable)}
         aria-pressed={!!savedSeries} onClick={() => void databaseProfile(false)}>
         <Icon name={savedSeries ? "x" : "download"} />
         {t(savedSeries ? "processing.customPatterns.profileUnload" : "processing.customPatterns.profileLoad")}
       </button>
-      {savedSeries && <button type="button" className="btn" disabled={!hasScope || pending || !transitionSettingsChanged}
-        onClick={() => void saveTransitionSettings()}>{t("processing.customPatterns.profileSaveSelections")}</button>}
     </div>
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
@@ -572,8 +575,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </tr></tbody>}
         {transitionRows.map(row => {
           const onset = row.metal?.onset ? row.metal : null;
-          const before = row.metalBefore;
-          const nearest = onset ? nearestMetalByRatio(onset.ratio, materials) : null;
           const key = profileTransitionSampleKey(row);
           const beforeKey = `${key}:before` as const;
           const afterKey = `${key}:after` as const;
@@ -581,24 +582,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           const afterDecision = transitionDecision(afterKey);
           return <tbody key={label(row)} id={onset ? transitionId(row) : undefined}
             className={onset ? "profile-gray__metal-transition" : undefined}>
-            {onset && <tr>
-              <th scope="rowgroup" colSpan={7} className="profile-gray__metal-summary">
-                <span className="profile-gray__metal-heading">
-                  <span><span aria-hidden="true">◆ </span>{t("processing.customPatterns.profileMetalLayer")}</span>
-                  <span>{before ? `${before.name} → ${sampleName(row)}` : sampleName(row)}</span>
-                </span>
-                <span className="profile-gray__metal-evidence">
-                  {before?.contrast && <span>{t("processing.customPatterns.profileMetalRatioChange", {
-                    before: metalRatioNumber(before.contrast), after: metalRatioNumber(onset),
-                  })}</span>}
-                  {before?.depth != null && row.depth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
-                    depthInterval(before.depth, row.depth))}</span>}
-                  {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
-                </span>
-              </th>
-            </tr>}
             <tr>
-              <th scope={onset ? undefined : "rowgroup"} rowSpan={2}>{sampleId(row)}</th>
+              <th scope="rowgroup" rowSpan={3}>{sampleId(row)}</th>
               <td className="profile-gray__select-cell">
                 <label className="checkbox profile-gray__select">
                   <input type="checkbox" checked={beforeDecision.selected} disabled={pending}
@@ -621,6 +606,22 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <td>{number(row.previousGrayLevel)}</td>
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
+            </tr>
+            <tr className="profile-gray__source-row">
+              <td />
+              <td className="profile-gray__action-cell">
+                <div className="profile-gray__action-group" role="radiogroup"
+                  aria-label={`${t("processing.customPatterns.profileAction")} ${sampleName(row)} ${t("processing.customPatterns.profileSource")}`}>
+                  {(["cut", "link"] as const).map(action => <label key={action}>
+                    <input type="radio" disabled />
+                    {t(`processing.customPatterns.profileAction${action === "cut" ? "Cut" : "Link"}`)}
+                  </label>)}
+                </div>
+              </td>
+              <th scope="row" title={label(row)}>{t("processing.customPatterns.profileSource")}</th>
+              <td>{number(row.grayLevel)}</td>
+              <td>{number(row.contrastJump)}</td>
+              <td>{formatDepth(row.depth)}</td>
             </tr>
             <tr>
               <td className="profile-gray__select-cell">
