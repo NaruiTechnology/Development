@@ -73,8 +73,6 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const field = useAppSelector(s => s.scan.roi);
   const defaults = useAppSelector(s => s.status.defaults);
   const simulation = defaults?.is_production === false;
-  const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
-    s.status.defaults?.is_production));
   const selectedSpotCount = useMemo(() => {
     if (!processing.lensLookup) return null;
     try {
@@ -90,11 +88,9 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const exposureActive = ["preparing", "running", "stopping"].includes(exposurePhase);
   const tableTab = usePatternTableTab();
   const exposureMode = useAppSelector(s => s.exposure.mode);
-  const profileExpandedKey = useAppSelector(s => s.exposure.profileExpandedKey);
   const preferredResolution = useAppSelector(s => s.exposure.millingRegistrationResolution);
   const advancedMilling = tableTab === "custom" && exposureMode === "milling";
-  const replayingProfile = useAppSelector(s => s.exposure.profileCreation) && profileTest && advancedMilling && simulation &&
-    profileReplayPatternKey(processing, profileExpandedKey) !== null;
+  const replayingProfile = useAppSelector(s => profileReplayPatternKey(s, advancedMilling) !== null);
   const registrationResolutions = millingRegistrationOptions(defaults);
   const registrationResolution = millingRegistrationSelection(registrationResolutions, preferredResolution);
   const [invalidDriftLimit, setInvalidDriftLimit] = useState(false);

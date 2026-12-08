@@ -67,7 +67,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     }
     if (pathname.startsWith("/api/processing/profile-images/")) {
       replayRequests.push(pathname);
-      return new Response(new Uint8Array([1]), {headers: {"Content-Type": "image/png"}});
+      return new Response(new Uint8Array([pathname.endsWith("/2.png") ? 2 : 1]), {headers: {"Content-Type": "image/png"}});
     }
     if (pathname === "/api/scan/assets/prepare") {
       return Response.json({asset_id: JSON.parse(options.body).asset_id, cached: true});
@@ -79,12 +79,27 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     naturalHeight = 64;
     set src(value) { queueMicrotask(() => this.onload()); }
   };
-  globalThis.createImageBitmap = async () => ({width: 64, height: 64, close() {}});
+  globalThis.createImageBitmap = async blob => ({
+    width: 64, height: 64, replayFrame: new Uint8Array(await blob.arrayBuffer())[0], close() {},
+  });
   const imageDocument = {createElement: () => ({
-    getContext: () => ({
-      drawImage() {},
-      getImageData: (x, y, width, height) => ({data: new Uint8ClampedArray(width * height * 4).fill(190)}),
-    }),
+    getContext: () => {
+      let replayFrame;
+      return {
+        drawImage(image) { replayFrame = image.replayFrame; },
+        getImageData(_x, _y, width, height) {
+          const data = new Uint8ClampedArray(width * height * 4).fill(190);
+          if (replayFrame) {
+            for (let pixel = 0; pixel < width * height; pixel++) {
+              const column = pixel % width;
+              const gray = replayFrame === 2 && column >= 9 && column < 55 ? 150 : 100;
+              data.set([gray, gray, gray, 255], pixel * 4);
+            }
+          }
+          return {data};
+        },
+      };
+    },
   })};
   globalThis.WebSocket = class {
     static OPEN = 1;
@@ -197,7 +212,6 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable}),
         React.createElement(ProcessingPatternCards, {disabled: false})));
     loadDefaults();
-    store.dispatch(setProfileCreation(true));
     store.dispatch(setProfileCaptureInterval(1));
     await act(async () => {
       renderer = create(renderPanel(false));
@@ -207,6 +221,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(grayscaleBody().props.hidden, true);
     assert.equal(startButton().props.disabled, true, "Start requires a selected target");
     await act(async () => grayscaleToggle().props.onClick());
+    assert.equal(store.getState().exposure.profileCreation, false, "PNG replay works with live profile creation off");
+    assert.match(startButton().props.title, /Replay Profile PNGs/);
     await run();
     assert.deepEqual(requests, [], "Profile replay starts without raster or exposure requests");
     assert.deepEqual(replayRequests, [
@@ -214,12 +230,19 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     ]);
     assert.deepEqual(samples().map(sample => sample.image), ["1.png", "2.png"]);
     assert.equal(samples()[1].recordedDepthNM, 4);
+    assert.deepEqual(grayscaleBody().findByProps({className: "profile-gray__marker-values"}).props.children,
+      ["100", " → ", "150"]);
+    const replayTable = grayscaleBody().findByProps({className: "profile-gray__table"});
+    assert.equal(replayTable.findByType("caption").props.children, "Layer transition list");
+    assert.equal(replayTable.findByProps({scope: "rowgroup"}).props.children, "2");
     assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
     const parametersCard = () => grayscaleBody().findByProps({className: "pattern-parameters-card"});
-    const profileNode = () => parametersCard().findByProps({"aria-label": "Profile: Technology node"});
+    const profileNode = () => renderer.root.findByProps({className: "field pattern-technical-node"}).findByType("select");
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, true);
     await act(async () => parametersCard().findByProps({className: "pattern-parameters-card__toggle"}).props.onClick());
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, false);
+    await act(async () => renderer.root.findByProps({role: "toolbar"})
+      .findByProps({"aria-label": "Profile"}).props.onClick());
     assert.equal(profileNode().props.value, "45nm");
     assert.equal(profileNode().props.disabled, false, "replay can select a node before an ROI is drawn");
     assert.deepEqual(profileNode().findAllByType("option").map(option => option.props.value),
@@ -229,7 +252,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(profileNode().props.value, "7nm");
     const replayDepthFields = grayscaleBody().findByProps({className: "profile-gray__depth-fields"});
     assert.equal(replayDepthFields.findAllByType("select").length, 0, "the replay panel only shows the mapped thickness");
-    assert.equal(grayscaleBody().findAllByProps({"aria-label": "Profile: Technology node"}).length, 1);
+    assert.equal(renderer.root.findAllByProps({className: "field pattern-technical-node"}).length, 1);
     const firstFrame = replayDepthFields.findByType("output");
     const {firstOxideLayerDefaultNM} = await vite.ssrLoadModule("/src/lib/technicalNodeDefaults.ts");
     assert.equal(firstFrame.props["aria-label"], "First replay frame (nm)");
@@ -252,6 +275,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       store.dispatch(updateROI({x_origin: 0, x_end: 1, y_origin: 0, y_end: 1, imageDataUrl: "data:image/png;base64,test"}));
       store.dispatch(updateRaster({resolution: 64}));
       store.dispatch(setMillingDriftLimitUm(0.02));
+      store.dispatch(setProfileCreation(true));
       store.dispatch(createPatternRoi({key: "solidBox", roi}));
       renderer.update(renderPanel(true));
     });

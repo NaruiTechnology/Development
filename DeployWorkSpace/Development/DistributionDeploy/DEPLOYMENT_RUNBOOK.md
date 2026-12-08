@@ -58,9 +58,10 @@ consistent node metadata and a matching equipment site, it makes the latest
 plot available under its recorded node. Other legacy plots remain in the
 archive for manual recovery.
 In simulation, Advanced Milling replays the packaged PNGs when the Profile
-test pattern is selected and the test is enabled. Default and Advanced Milling
-otherwise analyze raw LiveView captures before the first pass and after each
-completed pass in both simulation and production. Each pattern uses the same
+test pattern is selected and the test is enabled, regardless of the Create
+profile switch. For ordinary milling in simulation or production, Create profile
+enables LiveView captures before the first pass, at the configured pass interval,
+and after the final pass. Each supported pattern uses the same
 plot, Save, and Load saved plot controls. Save stores pending Select and Action
 edits for the displayed saved plot. With no pending edits, Save stores the
 current run when one is available.

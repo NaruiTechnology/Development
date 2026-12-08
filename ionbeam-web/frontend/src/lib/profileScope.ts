@@ -1,10 +1,14 @@
 import { selectedEquipmentId, selectedEquipmentRegion } from "./adminActivity";
 import { PROFILE_PATTERN_KEY } from "./processingPatterns";
-import type { PatternInstance, ProcessingState } from "../store/processingSlice";
+import { profileTestEnabled } from "./profileTestSetting";
+import type { RootState } from "../store";
+import type { PatternInstance } from "../store/processingSlice";
 
-export function profileReplayPatternKey(processing: Pick<ProcessingState, "activeKey" | "instances">,
-  expandedPatternKey: string | null): string | null {
-  const key = processing.activeKey ?? expandedPatternKey;
+export function profileReplayPatternKey({ processing, exposure, settings, status }:
+  Pick<RootState, "processing" | "exposure" | "settings" | "status">, advancedMilling: boolean): string | null {
+  if (!advancedMilling || status.defaults?.is_production !== false ||
+    !profileTestEnabled(settings.draft ?? settings.source, status.defaults.is_production)) return null;
+  const key = processing.activeKey ?? exposure.profileExpandedKey;
   return key && processing.instances[key]?.typeKey === PROFILE_PATTERN_KEY ? key : null;
 }
 

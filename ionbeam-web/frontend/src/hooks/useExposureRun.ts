@@ -27,7 +27,6 @@ import { estimateRevC3ScanTiming } from "../lib/scanTiming";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { exposureViewScanRegions, squareExposureViewRegions } from "../lib/processingScanRegions";
 import { previewConfigDefaults } from "../store/statusSlice";
-import { profileTestEnabled as isProfileTestEnabled } from "../lib/profileTestSetting";
 import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
@@ -355,19 +354,15 @@ export function useExposureRun() {
     const milling = snapshot.exposure.mode === "milling";
     const advancedMilling = milling && registerMilling;
     const simulationConfigured = snapshot.status.defaults?.is_production === false;
-    const profileSettings = snapshot.settings.draft ?? snapshot.settings.source;
-    const profileTestEnabled = isProfileTestEnabled(profileSettings, snapshot.status.defaults?.is_production);
     const activePattern = snapshot.processing.activeKey;
     const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
-    // The simulation test switch gates PNG replay only. Milling captures a
-    // profile from the selected pattern in both simulation and production.
+    // The test pattern replays PNGs independently of live milling capture.
     const selectedSpec = snapshot.processing.specs.find(spec => spec.key === selected);
     const createProfile = shouldCreateProfile(milling, snapshot.exposure.profileCreation, selectedSpec?.model);
-    const replayPattern = advancedMilling && createProfile && profileTestEnabled && snapshot.status.defaults?.is_production === false
-      ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
-    const profilePattern = createProfile ? replayPattern ?? selected : null;
+    const replayPattern = profileReplayPatternKey(snapshot, advancedMilling);
+    const profilePattern = replayPattern ?? (createProfile ? selected : null);
     const profileKey = profilePattern
       ? profileSeriesKey(profilePattern, profileTechnologyNode(snapshot.processing.instances[profilePattern])) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";

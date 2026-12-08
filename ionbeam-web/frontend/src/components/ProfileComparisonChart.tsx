@@ -447,7 +447,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       const before = row.metalBefore;
       const nearest = nearestMetalByRatio(onset.ratio, materials);
       return <section key={profileTransitionSampleKey(row)} className="exposure-lattice-message" role="status">
-        <strong><a href={`#${transitionId(row)}`}>
+        <strong><a className="profile-gray__metal-link" href={`#${transitionId(row)}`}>
           {t("processing.customPatterns.profileMetalLayer")} · {before
             ? `${before.name} → ${sampleName(row)}` : sampleName(row)}
         </a></strong>

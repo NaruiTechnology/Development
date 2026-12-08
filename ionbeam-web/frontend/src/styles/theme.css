@@ -8845,12 +8845,15 @@ body {
 .custom-patterns-card__body[hidden] { display: none; }
 .profile-analysis { border-top: 1px solid var(--c-border); padding-top: 8px; }
 .profile-analysis h3 { margin: 0; font-size: 12px; }
-.profile-gray {
+.profile-gray,
+.profile-message-host {
   --profile-metal: #5eead4;
+}
+[data-theme="light"] :is(.profile-gray, .profile-message-host) { --profile-metal: #08776e; }
+.profile-gray {
   margin: 0;
   min-width: 0;
 }
-[data-theme="light"] .profile-gray { --profile-metal: #08776e; }
 .profile-gray figcaption,
 .profile-gray__empty {
   color: var(--c-text-muted);
@@ -8893,7 +8896,9 @@ body {
 .profile-gray__marker.profile-gray__saved-marker.profile-gray__marker--regional circle { stroke: #ff4545; }
 .profile-gray__metal,
 .profile-gray__metal-link { color: var(--profile-metal); }
-.profile-gray__metal-link { font-weight: 600; text-underline-offset: .18em; }
+.profile-gray__metal-link { font-weight: 600; text-decoration: underline; text-underline-offset: .18em; }
+.profile-gray__metal-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.profile-message-host .profile-gray__metal-link { font-size: 12px; }
 .profile-gray__metal-span { stroke: currentColor; stroke-width: 3; }
 .profile-gray__metal-rail--saved .profile-gray__metal-span { stroke-dasharray: 3 2; }
 .profile-gray__metal-guide { stroke: currentColor; stroke-dasharray: 3 3; }
@@ -8921,6 +8926,9 @@ body {
 .profile-gray__help summary { cursor: pointer; }
 .profile-gray__help summary .icon { vertical-align: middle; }
 .profile-gray__help ul { padding-inline-start: 18px; }
+.profile-gray__help a { color: var(--c-accent-hot); text-decoration: underline; text-underline-offset: .18em; }
+.profile-gray__help a:hover { text-decoration-thickness: 2px; }
+.profile-gray__help a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .profile-gray__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .profile-gray__actions .btn:not(.btn--primary) { font-size: 11px; }
 .profile-gray__actions .btn[aria-pressed] { margin-inline-start: auto; }

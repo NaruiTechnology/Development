@@ -12,7 +12,6 @@ import { NumberStepperInput } from "./NumberStepperField";
 import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { profileReplayPatternKey } from "../lib/profileScope";
-import { profileTestEnabled } from "../lib/profileTestSetting";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
 import { usePatternTableTab } from "./PatternTable";
@@ -134,10 +133,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
       instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
   });
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
-  const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
-    s.status.defaults?.is_production));
-  const replayingProfile = advancedMilling && state.profileCreation && profileTest && defaults?.is_production === false &&
-    profileReplayPatternKey(patterns, state.profileExpandedKey) !== null;
+  const replayingProfile = useAppSelector(s => profileReplayPatternKey(s, advancedMilling) !== null);
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
     !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
