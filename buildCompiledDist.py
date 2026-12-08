@@ -198,6 +198,8 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/App.tsx',
     'Development/ionbeam-web/frontend/src/components/ProcessingPatternsPanel.tsx',
     'Development/ionbeam-web/frontend/src/components/CustomPatternsCard.tsx',
+    'Development/ionbeam-web/frontend/src/components/PatternTechnologyNode.tsx',
+    'Development/ionbeam-web/frontend/src/components/PatternProfilePanel.tsx',
     'Development/ionbeam-web/frontend/src/components/ProfileComparisonChart.tsx',
     'Development/ionbeam-web/frontend/src/components/EightPoleRuntimeInfo.tsx',
     'Development/ionbeam-web/frontend/src/components/ImageCanvas.tsx',

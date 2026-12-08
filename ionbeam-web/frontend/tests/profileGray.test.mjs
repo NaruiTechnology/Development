@@ -18,7 +18,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     {name: "Al", caption: "Aluminium", brightness: 1.47, removalRateUM3PerNC: 1, grayValueRange: [110, 140]},
     {name: "SiO2", caption: "Silicon dioxide", brightness: 1, grayValueRange: null},
   ];
-  const parameters = {beamCurrent: 150, dwell: 1, overlap: 50, depth: 1e-8, loops: 2};
+  const parameters = {beamCurrent: 150, dwell: 1, overlap: 50, depth: 1e-8, dose: 1e-8, loops: 2};
   const box = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect", icon: "patternSolidBox",
     parameters: Object.entries(parameters).map(([name, value]) =>
       ({name, label: name, type: "float", default: value}))};
@@ -161,7 +161,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternTechnicalNode, setStairRecipeNode} =
       await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {buildProfileSeries, profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm} =
+    const {buildProfileSeries, profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm, setProfileCreation, setProfileCaptureInterval} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {profileSeriesKey, profileTechnologyNode} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
@@ -197,6 +197,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable}),
         React.createElement(ProcessingPatternCards, {disabled: false})));
     loadDefaults();
+    store.dispatch(setProfileCreation(true));
+    store.dispatch(setProfileCaptureInterval(1));
     await act(async () => {
       renderer = create(renderPanel(false));
     });
@@ -442,7 +444,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(store.getState().processing.instances.box.material, "Si");
     const {plan} = store.getState().exposure.progress[0].exposure;
     const depthPerPassNM = plan.dosePerPass * 0.27 * 1000;
-    assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, depthPerPassNM, 2 * depthPerPassNM]);
+    assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, null, null]);
+    assert.deepEqual(samples().map(sample => sample.cumulativeDose), [0, plan.dosePerPass, 2 * plan.dosePerPass]);
     assert.equal(comparison().findAllByType("title").length, 0);
     assert.ok(comparison().findByType("table").findByProps({colSpan: 7}),
       "a plot with no detected transitions displays the empty table row");
@@ -497,7 +500,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await click("Earlier frames");
     assert.equal(comparison().findAllByType("title").length, 2);
     const [firstCandidate] = series().candidates;
-    assert.equal(firstCandidate.previousDepthNM, 2 * depthPerPassNM);
+    assert.equal(firstCandidate.previousDepthNM, null);
 
     await act(async () => renderer.root.findByProps({id: "pattern-table-tab-default"}).props.onClick());
     for (const productionMode of [false, true]) {
@@ -530,6 +533,26 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       assert.deepEqual(axisTicks(), ["0", "1", "2"]);
     }
 
+    // Normal milling does not collect or reset a layer profile.
+    requests.length = 0;
+    const savedSamples = samples().slice();
+    await act(async () => store.dispatch(setProfileCreation(false)));
+    await run();
+    assert.deepEqual(requests, ["vector", "vector"], "milling with profiling off has no profile raster");
+    assert.deepEqual(samples(), savedSamples);
+
+    // One baseline and the final frame when the interval spans both passes.
+    requests.length = 0;
+    await act(async () => {
+      store.dispatch(setProfileCreation(true));
+      store.dispatch(setProfileCaptureInterval(2));
+    });
+    await run();
+    assert.deepEqual(requests, ["raster:64", "vector", "vector", "raster:64"]);
+    assert.deepEqual(samples().map(sample => sample.pass), [0, 2]);
+    assert.equal(samples()[1].estimatedDepthNM, null);
+    await act(async () => store.dispatch(setProfileCaptureInterval(1)));
+
     const catalog = configuredPatterns.flatMap(entry =>
       Object.entries(entry).filter(([, spec]) => !spec.skip)
         .map(([key, {caption, model, icon, roi}]) => ({key, caption, model, icon, roi, parameters: box.parameters})));
@@ -551,7 +574,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         store.dispatch(fetchProcessingPatterns.fulfilled({patterns: catalog, materials, lensLookup, stairReceipes},
           store.getState().processing.recipeRequestId ?? "profile-catalog"));
       });
-      for (const spec of catalog) {
+      for (const spec of catalog.filter(spec => spec.model !== "StairCutModel")) {
         const label = `${production ? "production" : "simulation"} ${spec.key}`;
         await act(async () => {
           const instance = store.getState().processing.instances[spec.key];

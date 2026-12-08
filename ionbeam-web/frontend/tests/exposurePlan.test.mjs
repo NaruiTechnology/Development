@@ -165,20 +165,44 @@ test("1 um deep circle in Si (Sr 0.27 um^3/nC): passes and beam-on time follow V
   assert.ok(Math.abs(plan.beamOnS - ideal) / ideal < 0.01, `beam-on ${plan.beamOnS} s vs ideal ${ideal} s`);
 });
 
-test("Circle 1 um in Si via preparePatternExposure: depth / Sr -> passes, beam-on ~ V / (Sr * I)", async () => {
+test("Circle dose corresponding to 1 um in Si determines passes and beam-on time", async () => {
   const { preparePatternExposure } = await import("../.test-dist/lib/patternExposure.js");
   const { readFileSync } = await import("node:fs");
   const { parseLensLookup } = await import("../.test-dist/lib/lensLookup.js");
   const lens = parseLensLookup(JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup);
   const spec = { key: "circle", caption: "Circle", model: "CircleModel", roi: "circle" };
   const fov = { x_origin: 0, x_end: 326.5, y_origin: 0, y_end: 327 };
-  const parameters = { axis: "x", beamCurrent: 150, radius: 9.71, depth: 1, dwell: 1, overlap: 50, removalRate: 0.27, passes: 1 };
+  const parameters = { axis: "x", beamCurrent: 150, radius: 9.71, depth: 1, dwell: 1, overlap: 50, removalRate: 0.27, dose: 1 / 0.27, passes: 1 };
   const { plan } = preparePatternExposure(spec, { cx: 160, cy: 160, radius: 9.71 }, parameters, lens, fov);
   const ideal = Math.PI * 9.71 ** 2 * 1 / 0.27 / (150 * 1e-3);  // s
   assert.ok(Math.abs(plan.passes - 7566) <= 30, `passes ${plan.passes}`);
   assert.ok(Math.abs(plan.beamOnS - ideal) / ideal < 0.01);
   assert.ok(Math.abs(plan.deliveredDose * 0.27 - 1) < 0.001, "delivered depth ~ requested depth");
-  // a typed pass count no longer overrides the calibrated derivation
+  assert.equal(preparePatternExposure(spec, { cx: 160, cy: 160, radius: 9.71 }, { ...parameters, depth: 9 }, lens, fov).plan.passes, plan.passes);
+  // a typed pass count no longer overrides the dose derivation
   assert.equal(preparePatternExposure(spec, { cx: 160, cy: 160, radius: 9.71 }, { ...parameters, passes: 5 }, lens, fov).plan.passes, plan.passes);
-  assert.throws(() => preparePatternExposure(spec, { cx: 160, cy: 160, radius: 9.71 }, { ...parameters, removalRate: 0 }, lens, fov), /Sr/);
+  assert.equal(preparePatternExposure(spec, { cx: 160, cy: 160, radius: 9.71 }, { ...parameters, removalRate: 0 }, lens, fov).plan.passes, plan.passes);
+});
+
+
+test("dose controls passes by default, while Sr determines estimated depth and dwell is quantized", async () => {
+  const { preparePatternExposure } = await import("../.test-dist/lib/patternExposure.js");
+  const { readFileSync } = await import("node:fs");
+  const { parseLensLookup } = await import("../.test-dist/lib/lensLookup.js");
+  const lens = parseLensLookup(JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup);
+  const spec = { key: "circle", caption: "Circle", model: "CircleModel", roi: "circle" };
+  const fov = { x_origin: 0, x_end: 326.5, y_origin: 0, y_end: 327 };
+  const roi = { cx: 160, cy: 160, radius: 9.71 };
+  const params = { axis: "x", beamCurrent: 150, depth: 1, dwell: 1, overlap: 50, removalRate: 0.27, dose: 0.01 };
+  const plan = preparePatternExposure(spec, roi, params, lens, fov).plan;
+  const twice = preparePatternExposure(spec, roi, {...params, dose: 0.02}, lens, fov).plan;
+  assert.ok(twice.passes > plan.passes && plan.deliveredDose >= params.dose);
+  assert.equal(preparePatternExposure(spec, roi, {...params, removalRate: 0.54}, lens, fov).plan.passes, plan.passes);
+  assert.ok(depthFromDose(plan.deliveredDose, 0.54) > depthFromDose(plan.deliveredDose, 0.27));
+  assert.ok(preparePatternExposure(spec, roi, {...params, dwell: 2}, lens, fov).plan.passes < plan.passes);
+  const quantized = preparePatternExposure(spec, roi, {...params, dwell: 1.01}, lens, fov);
+  const exact = preparePatternExposure(spec, roi, {...params, dwell: 1.125}, lens, fov);
+  assert.equal(quantized.lattice.dwell, exact.lattice.dwell);
+  assert.equal(quantized.plan.dosePerPass, exact.plan.dosePerPass);
+  assert.throws(() => preparePatternExposure(spec, roi, {...params, dose: 0}, lens, fov), /Dose/);
 });

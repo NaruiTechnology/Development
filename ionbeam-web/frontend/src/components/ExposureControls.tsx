@@ -136,7 +136,7 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
   const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
     s.status.defaults?.is_production));
-  const replayingProfile = advancedMilling && profileTest && defaults?.is_production === false &&
+  const replayingProfile = advancedMilling && state.profileCreation && profileTest && defaults?.is_production === false &&
     profileReplayPatternKey(patterns, state.profileExpandedKey) !== null;
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||

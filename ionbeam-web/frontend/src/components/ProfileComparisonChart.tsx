@@ -208,6 +208,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       depth: depthNM(sample),
     };
   });
+  const lastPlottedSample = samples[samples.length - 1];
   const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
   const sampleIndexByPass = new Map(allSamples.flatMap((sample, index) => "pass" in sample ? [[sample.pass, index] as const] : []));
   // A metal layer is listed even when no gray jump crossed the adaptive limit at that frame.
@@ -479,6 +480,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")} · {latestMetalSpan ?? sampleName(latestMetal)}
       </a>}
       <span className="profile-gray__last-sample">{label(samples[samples.length - 1])}</span>
+      {lastPlottedSample && "pass" in lastPlottedSample && lastPlottedSample.cumulativeDose != null &&
+        <span>{t("processing.profileCreation.nominalDose")}: {lastPlottedSample.cumulativeDose.toLocaleString(undefined, {maximumSignificantDigits: 4})} nC/µm²</span>}
     </figcaption>
     <div className="profile-gray__plot">
     <svg viewBox={`0 ${plotTop} ${plotWidth} ${138 - plotTop}`} style={{minWidth: plotWidth > 320 ? plotWidth : undefined}}

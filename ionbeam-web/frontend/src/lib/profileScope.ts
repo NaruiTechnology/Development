@@ -28,3 +28,13 @@ export function subscribeProfileEquipment(listener: () => void) {
     window.removeEventListener("storage", listener);
   };
 }
+
+/** Profile captures are separate from milling; Stair Cut has its own layered recipe. */
+export function shouldCreateProfile(milling: boolean, enabled: boolean, model: string | undefined): boolean {
+  return milling && enabled && model !== "StairCutModel";
+}
+
+/** Always capture the final completed pass, even when it is between intervals. */
+export function shouldCaptureProfilePass(completed: number, interval: number, final: boolean): boolean {
+  return final || (Number.isInteger(interval) && interval > 0 && completed % interval === 0);
+}

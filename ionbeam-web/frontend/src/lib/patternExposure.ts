@@ -3,7 +3,7 @@ import { estimateRevC3ScanTiming } from "./scanTiming.js";
 import type { StairRecipeDefaults } from "./stairRecipe.js";
 import { buildLatticeRequest, linearDacMap, type DacMap } from "./latticeRequest.js";
 import { lookupSpotSize, type LensLookup } from "./lensLookup.js";
-import { depthFromDose, doseFromDepth, dosePerPass, planExposure, pointSpacingUM, type ExposurePlan } from "./exposurePlan.js";
+import { depthFromDose, dosePerPass, planExposure, pointSpacingUM, type ExposurePlan } from "./exposurePlan.js";
 import { stairRects, patternBounds, type RectRoi, type PatternParameters, type PatternRoi, type PatternSpec } from "./processingPatterns.js";
 import type { ROIState } from "../store/scanSlice";
 import type { LatticeRequest } from "../types/api";
@@ -29,7 +29,7 @@ export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: Len
   if (!voltage) return null;
   const spot = lookupSpotSize(lookup, voltage, beamCurrent);
   if (spot.status !== "exact" || spot.spotSizeUM === null) return null;
-  const dose = dosePerPass(beamCurrent, dwell, pointSpacingUM(spot.spotSizeUM, overlap));
+  const dose = dosePerPass(beamCurrent, Math.ceil(dwell / 0.125) * 0.125, pointSpacingUM(spot.spotSizeUM, overlap));
   const depth = 1000 * depthFromDose(dose, removalRate);
   return Number.isFinite(depth) && depth > 0 ? depth : null;
 }
@@ -39,18 +39,15 @@ export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: Len
 export function preparePatternExposure(spec: PatternSpec, shape: PatternRoi, parameters: Record<string, unknown>,
   lookup: LensLookup, fov: Pick<ROIState, "x_origin" | "x_end" | "y_origin" | "y_end" | "scanGeometry">): PreparedPatternExposure {
   const beamCurrentPA = Number(parameters.beamCurrent);
-  const dwellUS = Number(parameters.dwell);
+  const requestedDwellUS = Number(parameters.dwell);
+  if (!Number.isFinite(requestedDwellUS) || requestedDwellUS <= 0 || requestedDwellUS > 8192)
+    throw new Error(`${spec.caption}: dwell must be between 0 and 8192 µs.`);
+  const dwellTicks = Math.ceil(requestedDwellUS / 0.125);
+  const dwellUS = dwellTicks * 0.125;
   const overlapPct = Number(parameters.overlap);
-  // Calibrated target dose is derived from requested depth and Sr for ordinary patterns,
-  // or supplied per step by Stair Cut. Exposure cannot be planned without both values.
-  const removalRate = Number(parameters.removalRate);
-  const depthUM = Number(parameters.depth);
-  if (parameters.targetDose === undefined && (!(removalRate > 0) || !(depthUM > 0)))
-    throw new Error(`${spec.caption}: a positive depth and calibrated material Sr are required to calculate passes.`);
-  const targetDose = parameters.targetDose === undefined
-    ? doseFromDepth(depthUM, removalRate)
-    : Number(parameters.targetDose);
-  const dose = targetDose;
+  // Stair Cut supplies a calibrated dose per step; ordinary patterns use
+  // their entered dose. Legacy catalogues without Dose use the catalogue default.
+  const dose = Number(parameters.targetDose ?? parameters.dose ?? 1);
   const axis = parameters.axis === "y" ? "y" : "x";
   const beamVoltageKV = lookup.rows[0]?.beamVoltageKV;
   if (!beamVoltageKV) throw new Error("Lens lookup has no beam-voltage reference.");
@@ -74,7 +71,7 @@ export function preparePatternExposure(spec: PatternSpec, shape: PatternRoi, par
         return { x: Math.max(0, Math.min(16383, dx)), y: Math.max(0, Math.min(16383, dy)) };
       } }
     : linearDacMap(fov);
-  const lattice = buildLatticeRequest(shape, plan, Math.max(0, Math.min(65535, Math.ceil(dwellUS / 0.125) - 1)), map,
+  const lattice = buildLatticeRequest(shape, plan, dwellTicks - 1, map,
     { widthUM, heightUM }, axis, spec.model === "OpenBoxModel" ? Number(parameters.lineWidth ?? 0) : undefined);
   return { plan, lattice, beamVoltageKV, beamCurrentPA, spotSizeNM: spot.spotSizeNM };
 }

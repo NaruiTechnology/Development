@@ -44,7 +44,7 @@ export interface ProfileMeasurement extends ProfileContrast {
 
 export type ProfileSample = ProfileMeasurement & (
   {image: string; replayIndex: number; recordedDepthNM: number | null; technologyNodeNM?: number} |
-  {pass: number; estimatedDepthNM: number | null});
+  {pass: number; estimatedDepthNM: number | null; cumulativeDose?: number | null});
 
 function median(values: number[]): number {
   const sorted = values.slice().sort((a, b) => a - b);

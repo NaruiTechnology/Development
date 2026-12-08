@@ -9,6 +9,7 @@ import { useTranslation, type TranslationKey } from "../i18n";
 import { fetchCurrentRole } from "../lib/calibrationApi";
 import { ROLE_SUPER_USER } from "../lib/calibrationModel";
 import { useAppSelector } from "../store";
+import { PatternProfilePanel } from "./PatternProfilePanel";
 
 // Pattern confirmed with the Select button. Shared so other Patterns components can consume it.
 let confirmed: CustomPattern | null = null;
@@ -229,9 +230,9 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
       </button>
     </div>
     <div className="card__body custom-patterns-card__body" hidden={collapsed}>
-      {defaultWedges}
       {error && <p className="patterns-card__status patterns-card__status--error" role="alert">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="patterns-card__status">{tr("processing.table.customEmpty", "No custom patterns yet.")}</p>}
+      <PatternProfilePanel>{defaultWedges}</PatternProfilePanel>
       <section className="custom-pattern-tiles-section" aria-busy={loading}>
         <button type="button" className="custom-pattern-tiles-toggle" aria-expanded={!tilesCollapsed}
           onClick={() => setTilesCollapsed(value => !value)}>

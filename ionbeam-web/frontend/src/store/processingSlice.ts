@@ -382,6 +382,13 @@ const slice = createSlice({
     b.addCase(fetchProcessingPatterns.fulfilled, (s, a) => {
       if (s.recipeRequestId && s.recipeRequestId !== a.meta.requestId) return;
       const { specs, errors } = resolveCatalogue(a.payload.patterns ?? [], a.payload.errors ?? []);
+      // Older or equipment-specific catalogues may omit Dose for ordinary patterns.
+      for (const spec of specs) {
+        if (spec.model !== "StairCutModel" && !spec.parameters.some(parameter => parameter.name === "dose")) {
+          spec.parameters.push({name: "dose", label: "Dose", type: "float", default: 1,
+            min: 0.001, max: 1000, step: 0.1, unit: "nC/um2", choices: []});
+        }
+      }
       const solidBox = specs.find(spec => spec.key === "solidBox" && spec.model === "SolidBoxModel");
       if (solidBox) {
         const profileSpec: PatternSpec = {

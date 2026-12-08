@@ -57,7 +57,7 @@ export function prepareExposureSequence(patterns: ProcessingState, field: ROISta
       entries.push({ key: spec.key, node: {
         id: `${spec.key}:${stepId}:exposure`, pattern: `${spec.caption} ${instance.index ?? 1}`, caption: step.caption, action: "Exposure lattice",
         status: "upcoming", threshold: null, spot: p.plan.count, total: p.plan.count,
-        exposure: { shape: step.shape, model: spec.model, parameters: step.parameters, plan: p.plan, latticeBeamOnS: latticeBeamOnSeconds(p.lattice, adcHalfPeriod), dwellUS: Number(step.parameters.dwell),
+        exposure: { shape: step.shape, model: spec.model, parameters: step.parameters, plan: p.plan, latticeBeamOnS: latticeBeamOnSeconds(p.lattice, adcHalfPeriod), dwellUS: (p.lattice.dwell + 1) * 0.125,
           beamCurrentPA: p.beamCurrentPA, requestedDepthUM: step.requestedDepthUM, depthBand: step.depthBand,
           material: step.material ?? selectedMaterial, incrementUM: step.incrementUM,
           removalRate: step.removalRate ?? selectedRemovalRate, after: step.after, recipeStepIndex: step.recipeStepIndex,

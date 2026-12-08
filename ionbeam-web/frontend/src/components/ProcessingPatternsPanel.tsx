@@ -26,7 +26,7 @@ import {
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
 import { setProfileExpanded } from "../store/exposureSlice";
-import { fetchProcessingPatterns, setPatternTechnicalNode, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
+import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
@@ -45,7 +45,7 @@ import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { profileReplayPatternKey } from "../lib/profileScope";
-import { TECHNICAL_NODES } from "../lib/technicalNodeDefaults";
+import { PatternProfilePanel } from "./PatternProfilePanel";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -93,7 +93,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const profileExpandedKey = useAppSelector(s => s.exposure.profileExpandedKey);
   const preferredResolution = useAppSelector(s => s.exposure.millingRegistrationResolution);
   const advancedMilling = tableTab === "custom" && exposureMode === "milling";
-  const replayingProfile = profileTest && advancedMilling && simulation &&
+  const replayingProfile = useAppSelector(s => s.exposure.profileCreation) && profileTest && advancedMilling && simulation &&
     profileReplayPatternKey(processing, profileExpandedKey) !== null;
   const registrationResolutions = millingRegistrationOptions(defaults);
   const registrationResolution = millingRegistrationSelection(registrationResolutions, preferredResolution);
@@ -138,9 +138,13 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
           defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey} advanced
             disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
             onSelect={key => dispatch(selectPattern(key))} />} />}
-        {tableTab === "default" && <DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey}
-          disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
-          onSelect={key => dispatch(selectPattern(key))} />}
+        {tableTab === "default" && <div className="card__body" id="pattern-table-panel" role="tabpanel" aria-labelledby="pattern-table-tab-default">
+          <PatternProfilePanel>
+            <DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey}
+              disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
+              onSelect={key => dispatch(selectPattern(key))} />
+          </PatternProfilePanel>
+        </div>}
         {specs.find(s => s.key === activeKey)?.model === "LineModel" && <p className="patterns-card__status">{t("processing.hint.line")}</p>}
         {specs.find(s => s.key === activeKey)?.model === "PolygonModel" && <p className="patterns-card__status">{t("processing.hint.vertices")}</p>}
         {messages.length > 0 && (
@@ -322,17 +326,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const plannedPasses = planned.passes;
   if (!instance) return null;
   const materialBrightness = selectedMaterial?.brightness;
-  const technologyNodeId = `pattern-technology-node-${encodeURIComponent(spec.key)}`;
-  const technologyNodeControl = (
-    <div className="field pattern-technical-node">
-      <label htmlFor={technologyNodeId}>{t("processing.technicalNode.label")}</label>
-      <select className="select" id={technologyNodeId} aria-label={`${caption}: ${t("processing.technicalNode.label")}`}
-        value={instance.technicalNode} disabled={locked}
-        onChange={event => dispatch(setPatternTechnicalNode({key: spec.key, nodeName: event.target.value as typeof instance.technicalNode}))}>
-        {TECHNICAL_NODES.map(node => <option key={node} value={node}>{node}</option>)}
-      </select>
-    </div>
-  );
   const parametersId = `pattern-parameters-${encodeURIComponent(spec.key)}`;
   const targetGrayLevel = instance.AvgGray !== null && materialBrightness !== undefined
     ? materialTargetGrayLevel(instance.AvgGray, materialBrightness)
@@ -410,10 +403,9 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
         )}
         </details>}
         <ProcessingWorkflowPanel patternKey={spec.key} />
-        {spec.model === "StairCutModel"
-          ? <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance} disabled={disabled} nodeDisabled={locked} />
-          : !profile && technologyNodeControl}
-        {expanded && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
+        {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance}
+          disabled={disabled} nodeDisabled={locked} />}
+        {expanded && spec.model !== "StairCutModel" && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
           <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
           <ProfileComparisonChart patternKey={spec.key} />
         </section>}
@@ -461,8 +453,15 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           </div>
           <div className="pattern-parameters-card__body" id={parametersId} hidden={!parametersOpen}>
         <div className="pattern-card__parameters">
-        {spec.parameters.filter((p) => p.name !== "axis" && p.name !== "steps" && p.name !== "loops" && p.name !== "passes" && p.name !== "direction"
-          && !(spec.model !== "StairCutModel" && p.name.toLowerCase() === "dose")
+        {spec.model !== "StairCutModel" && <div className="field">
+          <label>{t("processing.doseTarget.estimatedDepth")}</label>
+          <output aria-label={`${caption}: ${t("processing.doseTarget.estimatedDepth")}`}>
+            {selectedMaterial?.removalRateUM3PerNC && Number(instance.parameters.dose) > 0
+              ? (Number(instance.parameters.dose) * selectedMaterial.removalRateUM3PerNC).toLocaleString(undefined, {maximumSignificantDigits: 4})
+              : "—"} µm
+          </output>
+        </div>}
+        {spec.parameters.filter((p) => p.name !== "axis" && p.name !== "steps" && p.name !== "loops" && p.name !== "passes" && p.name !== "direction" && !(spec.model !== "StairCutModel" && p.name === "depth")
           && !(spec.model === "StairCutModel" && stairRecipeAssigned && (p.name === "depth" || p.name === "overlap"))).map((p) => (
           <ParameterField
             key={p.name}
@@ -477,7 +476,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             onChange={(value) => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))}
           />
         ))}
-        {profile && technologyNodeControl}
         </div>
             <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
               stairSteps={instance.stairSteps}

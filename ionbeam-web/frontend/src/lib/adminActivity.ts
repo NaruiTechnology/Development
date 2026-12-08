@@ -55,10 +55,11 @@ export function selectedEquipmentRegion(): string {
   }
 }
 
-export function setSelectedEquipmentId(id: number, region = ""): void {
+export function setSelectedEquipmentId(id: number | null, region = ""): void {
   try {
-    window.localStorage.setItem(SELECTED_EQUIPMENT_KEY, String(id));
     window.localStorage.setItem(SELECTED_EQUIPMENT_REGION_KEY, JSON.stringify({id, region}));
+    if (id === null) window.localStorage.removeItem(SELECTED_EQUIPMENT_KEY);
+    else window.localStorage.setItem(SELECTED_EQUIPMENT_KEY, String(id));
     window.dispatchEvent(new Event("ionbeam:equipment-changed"));
   } catch {
     /* ignore storage failures */

@@ -91,14 +91,15 @@ test("other patterns keep their single production lattice", () => {
   const s = { lensLookup, materials, specs: [solid], instances: { box: { enabled: true, roi, parameters: params } } };
   const [only, ...rest] = prepareExposureSequence(s, field, false);
   assert.equal(rest.length, 0);
-  // depth 5 um at Sr 0.27 -> dose 18.5 nC/um^2
-  assert.ok(Math.abs(only.node.exposure.plan.deliveredDose * SR - 5) / 5 < 0.001);
+  // Ordinary patterns use the default dose target of 1 nC/um².
+  assert.ok(only.node.exposure.plan.deliveredDose >= 1);
+  assert.ok(only.node.exposure.plan.deliveredDose < 1 + only.node.exposure.plan.dosePerPass);
 });
 
-test("a pattern without a calibrated Sr cannot be planned and says why", () => {
+test("a dose-target pattern can be planned without calibrated Sr", () => {
   const solid = { key: "box", caption: "Box", model: "SolidBoxModel", roi: "rect" };
   const s = { lensLookup, materials: [{ name: "X", brightness: 1 }], specs: [solid], instances: { box: { enabled: true, roi, parameters: params } } };
-  assert.throws(() => prepareExposureSequence(s, field, false), /Box.*Sr/);
+  assert.equal(prepareExposureSequence(s, field, false).length, 1);
 });
 
 test("import: CSV and JSON map to sparse overrides, errors cite the row", () => {

@@ -16,6 +16,7 @@ interface NumberStepperFieldProps {
   title?: string;
   ariaLabel?: string;
   fractionDigits?: number;
+  resetOnBlur?: boolean;
 }
 
 export function NumberStepperField({
@@ -34,6 +35,7 @@ export function NumberStepperField({
   title,
   ariaLabel,
   fractionDigits,
+  resetOnBlur,
 }: NumberStepperFieldProps) {
   return (
     <div className={`field${className ? ` ${className}` : ""}`}>
@@ -51,6 +53,7 @@ export function NumberStepperField({
         title={title}
         ariaLabel={ariaLabel}
         fractionDigits={fractionDigits}
+        resetOnBlur={resetOnBlur}
       />
     </div>
   );
@@ -70,6 +73,7 @@ export function NumberStepperInput({
   title,
   ariaLabel,
   fractionDigits,
+  resetOnBlur = false,
 }: Omit<NumberStepperFieldProps, "label">) {
   const [local, setLocal] = useState(String(value));
   const [focused, setFocused] = useState(false);
@@ -104,7 +108,10 @@ export function NumberStepperInput({
         value={!focused && fractionDigits !== undefined && local.trim() !== "" && Number.isFinite(Number(local))
           ? Number(local).toFixed(fractionDigits) : local}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          if (resetOnBlur) setLocal(String(value));
+        }}
         disabled={disabled}
         readOnly={readOnly}
         aria-invalid={invalid ? "true" : "false"}

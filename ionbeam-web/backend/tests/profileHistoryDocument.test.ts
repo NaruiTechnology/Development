@@ -57,3 +57,13 @@ test("saved plots reject transition settings that do not reference samples or us
     }), /Invalid pattern grayscale profile data/);
   }
 });
+
+
+test("live profile records nominal dose without inventing a depth", () => {
+  const live = {pass: 1, estimatedDepthNM: null, cumulativeDose: 0.025, grayLevel: 63, ...contrast, regions: []};
+  const {samples} = parseProfileDocument({samples: [live]});
+  assert.equal((samples[0] as {cumulativeDose: number}).cumulativeDose, 0.025);
+  assert.equal((samples[0] as {estimatedDepthNM: number | null}).estimatedDepthNM, null);
+  assert.throws(() => parseProfileDocument({samples: [{...live, cumulativeDose: -1}]}));
+  assert.doesNotThrow(() => parseProfileDocument({samples: [{...live, cumulativeDose: undefined}]}));
+});

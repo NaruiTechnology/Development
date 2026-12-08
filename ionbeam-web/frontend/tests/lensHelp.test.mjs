@@ -23,6 +23,9 @@ test("Patterns help opens the complete source table and computes only supported 
   const trigger=()=>renderer.root.findByProps({className:"help-btn"});
   await act(async()=>trigger().props.onClick({stopPropagation(){},preventDefault(){}}));
   assert.equal(renderer.root.findAllByProps({role:"dialog"}).length,1);
+  assert.ok(renderer.root.findByProps({role:"dialog"}).findAllByType("p").some(
+    paragraph => paragraph.children.join("").includes("actual depth depends on delivered dose and material calibration")
+  ));
   assert.equal(renderer.root.findAllByType("tbody")[0].findAllByType("tr").length,10);
   const row=n=>renderer.root.findByProps({"data-source-row":n}).findAllByType("td");
   assert.equal(row(1)[2].children.join(""),"<1");assert.equal(row(8)[3].children.join(""),"5.82*");

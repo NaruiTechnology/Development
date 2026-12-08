@@ -59,7 +59,8 @@ export function parseProfileDocument(value: unknown) {
       return {...sample, image, replayIndex: index, recordedDepthNM: measurement(fields.recordedDepthNM, 0),
         ...(technologyNodeNM == null ? {} : {technologyNodeNM: measurement(technologyNodeNM, Number.MIN_VALUE)})};
     }
-    return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0)};
+    return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0),
+      ...(fields.cumulativeDose === undefined ? {} : {cumulativeDose: measurement(fields.cumulativeDose, 0)})};
   });
   const settings = transitionSettings === undefined ? {} : object(transitionSettings);
   const validKeys = new Set(normalized.map(sample => "image" in sample

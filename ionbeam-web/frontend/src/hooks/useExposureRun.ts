@@ -9,9 +9,8 @@ import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
-import { profileReplayPatternKey, profileSeriesKey, profileTechnologyNode } from "../lib/profileScope";
+import { profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, shouldCreateProfile, shouldCaptureProfilePass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
-import { depthFromDose } from "../lib/exposurePlan";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
 import { prepareExposureSequence, exposureRounds, exposureSegments, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
@@ -364,9 +363,11 @@ export function useExposureRun() {
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
     // The simulation test switch gates PNG replay only. Milling captures a
     // profile from the selected pattern in both simulation and production.
-    const replayPattern = advancedMilling && profileTestEnabled && snapshot.status.defaults?.is_production === false
+    const selectedSpec = snapshot.processing.specs.find(spec => spec.key === selected);
+    const createProfile = shouldCreateProfile(milling, snapshot.exposure.profileCreation, selectedSpec?.model);
+    const replayPattern = advancedMilling && createProfile && profileTestEnabled && snapshot.status.defaults?.is_production === false
       ? profileReplayPatternKey(snapshot.processing, snapshot.exposure.profileExpandedKey) : null;
-    const profilePattern = milling ? replayPattern ?? selected : null;
+    const profilePattern = createProfile ? replayPattern ?? selected : null;
     const profileKey = profilePattern
       ? profileSeriesKey(profilePattern, profileTechnologyNode(snapshot.processing.instances[profilePattern])) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
@@ -408,7 +409,7 @@ export function useExposureRun() {
       const registrationBounds = advancedMilling && selectedRoi
         ? millingRegistrationBounds(selectedRoi, field, limitUm) : null;
       if (advancedMilling && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
-      let captureProfile: ((pass: number, estimatedDepthNM: number | null, correction?: [number, number]) => Promise<void>) | undefined;
+      let captureProfile: ((pass: number, estimatedDepthNM: number | null, correction?: [number, number], cumulativeDose?: number | null) => Promise<void>) | undefined;
       if (milling && selectedRoi && selected && profileKey) {
         const patternBoundsForCapture = registrationBounds ?? patternBounds(selectedRoi);
         const margin = (patternBoundsForCapture.x_end - patternBoundsForCapture.x_start) / 4;
@@ -440,7 +441,7 @@ export function useExposureRun() {
           Number(snapshot.status.defaults?.adc?.adcHalfPeriod ?? 3)).frameSeconds * 1000}));
         const comparison = new ProfileComparison(scaleScanSample);
         profileAnalyzer = createProfileAnalyzer();
-        captureProfile = async (pass, estimatedDepthNM, correction = [0, 0]) => {
+        captureProfile = async (pass, estimatedDepthNM, correction = [0, 0], cumulativeDose = null) => {
           const [dx, dy] = correction;
           const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
             y_start: roi.y_start + dy, y_end: roi.y_end + dy};
@@ -448,7 +449,7 @@ export function useExposureRun() {
           if (shiftedRoi.x_start < 0 || shiftedRoi.x_end > DAC_MAX || shiftedRoi.y_start < 0 || shiftedRoi.y_end > DAC_MAX) {
             const gap = profileAnalyzer ? profileAnalyzer.alignmentGap() : Promise.resolve(comparison.alignmentGap());
             profileAnalysisQueue = profileAnalysisQueue.then(async () => {
-              dispatch(profileSampleRecorded({key: profileKey, sample: {pass, estimatedDepthNM, ...await gap}}));
+              dispatch(profileSampleRecorded({key: profileKey, sample: {pass, estimatedDepthNM, cumulativeDose, ...await gap}}));
             });
             return;
           }
@@ -479,7 +480,7 @@ export function useExposureRun() {
             : Promise.resolve(comparison.measure(frame.pixels, resolution, resolution, strip));
           profileAnalysisQueue = profileAnalysisQueue.then(async () => {
             dispatch(profileSampleRecorded({key: profileKey,
-              sample: {pass, estimatedDepthNM, ...await record}}));
+              sample: {pass, estimatedDepthNM, cumulativeDose, ...await record}}));
           });
         };
       }
@@ -505,9 +506,8 @@ export function useExposureRun() {
       // A single repeatedly exposed footprint has one nominal cumulative
       // depth. Sequenced footprints can remove different amounts by position.
       const profileExposure = captureProfile && plannedEntries.length === 1 ? plannedEntries[0].node.exposure : undefined;
-      const profileRate = Number(profileExposure?.removalRate ?? profileExposure?.parameters.removalRate);
-      const profileDepthPerPassNM = profileExposure && Number.isFinite(profileRate) && profileRate > 0
-        ? 1000 * depthFromDose(profileExposure.plan.dosePerPass, profileRate) : null;
+      // Unknown stack: no assumed Sr or technology-node depth. Record nominal exposure only.
+      const profileDosePerPass = profileExposure?.plan.dosePerPass ?? null;
       const millingConfig = new Map<string, {geometry: ReturnType<typeof millingPreviewGeometry>; referenceKey:string; aggregate:boolean; lattices:LatticeRequest[]; resolution:number}>();
       if (milling) {
         const field={x:snapshot.scan.roi.x_origin,xEnd:snapshot.scan.roi.x_end,y:snapshot.scan.roi.y_origin,yEnd:snapshot.scan.roi.y_end,
@@ -625,7 +625,7 @@ export function useExposureRun() {
       if (reference) dispatch(millingProgressUpdated({referenceReady: true}));
       if (captureProfile && profileKey && selected) {
         dispatch(profileRunStarted({key: profileKey, patternKey: selected}));
-        await captureProfile(0, 0);
+        await captureProfile(0, 0, undefined, 0);
       }
       if (cancelled.current) return;
       dispatch(exposurePrepared(plannedEntries.map(e => e.node)));
@@ -780,8 +780,9 @@ export function useExposureRun() {
         }
         if (exposedRound && captureProfile) {
           completedProfilePasses++;
-          await captureProfile(pass, profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
-            alignment?.correction?.dac);
+          if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, upcoming.done === true))
+            await captureProfile(pass, null, alignment?.correction?.dac,
+              profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
         const pauseNode = finished.find(n => n.exposure?.after === "viewPause");

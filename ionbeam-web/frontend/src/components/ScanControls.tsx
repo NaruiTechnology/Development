@@ -63,7 +63,7 @@ import { RunValidatedHelp } from "./RunValidatedHelp";
 import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
 import { ScanTakeoverEstimate } from "./TakeoverEstimate";
-import { selectedEquipmentId, setSelectedEquipmentId } from "../lib/adminActivity";
+import { selectedEquipmentId, selectedEquipmentRegion, setSelectedEquipmentId } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { SITE_OPTIONS } from "../lib/sites";
 import { prepareScanAssets } from "../lib/scanAssets";
@@ -366,12 +366,12 @@ export function ScanControls({
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [equipment, setEquipment] = useState<EquipmentOption[]>([]);
-  const [region, setRegion] = useState("");
-  const [equipmentId, setEquipmentId] = useState("");
+  const [region, setRegion] = useState(selectedEquipmentRegion);
+  const [equipmentId, setEquipmentId] = useState(() => String(selectedEquipmentId() ?? ""));
   const availableRegions = SITE_OPTIONS.filter((option) =>
-    equipment.some((row) => row.site === option.value),
+    option.value === region || equipment.some((row) => row.site === option.value),
   );
-  const regionEquipment = equipment.filter((row) => row.site === region);
+  const regionEquipment = equipment.filter((row) => row.site === region && row.id !== null);
   const isProduction = defaults?.is_production !== false;
   // Allowed maximum zoom and validation for the selected resolution, the
   // current ROIs and the DAC capacity. Recomputed whenever any of them change.
@@ -1618,12 +1618,17 @@ export function ScanControls({
       .then((rows) => {
         if (cancelled) return;
         setEquipment(rows);
-        const stored = selectedEquipmentId();
-        const selected = rows.find((row) => row.id === stored) ?? rows[0];
-        if (selected?.id) {
-          setRegion(selected.site);
-          setEquipmentId(String(selected.id));
-          setSelectedEquipmentId(selected.id, selected.site);
+        if (rows.length > 0) {
+          const storedId = selectedEquipmentId();
+          const storedRegion = selectedEquipmentRegion();
+          const storedEquipment = rows.find(row => row.id === storedId && storedId !== null);
+          const nextRegion = SITE_OPTIONS.some(option => option.value === storedRegion)
+            ? storedRegion : storedEquipment?.site ?? rows[0].site;
+          const nextId = storedEquipment?.site === nextRegion
+            ? storedEquipment.id : rows.find(row => row.site === nextRegion && row.id !== null)?.id ?? null;
+          setRegion(nextRegion);
+          setEquipmentId(String(nextId ?? ""));
+          if (nextId !== storedId || nextRegion !== storedRegion) setSelectedEquipmentId(nextId, nextRegion);
         }
       })
       .catch(() => {
@@ -1637,10 +1642,10 @@ export function ScanControls({
 
   useEffect(() => {
     const synchronize = () => {
-      const selected = equipment.find(row => row.id === selectedEquipmentId());
-      if (!selected?.id) return;
-      setEquipmentId(String(selected.id));
-      setRegion(selected.site);
+      const id = selectedEquipmentId();
+      const storedRegion = selectedEquipmentRegion();
+      setEquipmentId(String(id ?? ""));
+      setRegion(storedRegion || equipment.find(row => id !== null && row.id === id)?.site || "");
     };
     window.addEventListener("ionbeam:equipment-changed", synchronize);
     window.addEventListener("storage", synchronize);
@@ -1652,19 +1657,16 @@ export function ScanControls({
 
   function onRegionChange(value: string) {
     setRegion(value);
-    const selected = equipment.find((row) => row.site === value);
-    if (selected?.id) {
-      setEquipmentId(String(selected.id));
-      setSelectedEquipmentId(selected.id, selected.site);
-    } else {
-      setEquipmentId("");
-    }
+    const id = equipment.find(row => row.site === value && row.id !== null)?.id ?? null;
+    setEquipmentId(String(id ?? ""));
+    setSelectedEquipmentId(id, value);
   }
 
   function onEquipmentChange(value: string) {
+    const selected = regionEquipment.find(row => String(row.id) === value);
+    if (!selected) return;
     setEquipmentId(value);
-    const id = Number(value);
-    if (Number.isInteger(id) && id > 0) setSelectedEquipmentId(id, region);
+    setSelectedEquipmentId(selected.id, selected.site);
   }
 
   async function refreshScanPrivilege(): Promise<boolean> {
