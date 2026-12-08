@@ -2,6 +2,7 @@ import { registerPatternRecipeRoutes } from "./patternRecipeRoutes";
 import { registerCustomPatternRoutes } from "./customPatternRoutes";
 import { registerProfileImageRoutes } from "./profileImageRoutes";
 import { registerProfileHistoryRoutes } from "./profileHistoryRoutes";
+import { registerProfileAdminRoutes } from "./profileAdminRoutes";
 import { getPatternRecipes, getOptionalPatternRecipes } from "./patternRecipeRepository";
 /**
  * Entry point for the Node proxy / static server.
@@ -513,6 +514,11 @@ registerPatternRecipeRoutes(app, {
 
 registerCustomPatternRoutes(app, {
   currentActor: req => currentAdminActor(req),
+  sendError: sendConfigError,
+});
+
+registerProfileAdminRoutes(app, {
+  authorize: req => requireAdminPrivilege(req, "Only Admin or Auditor accounts can manage profile data."),
   sendError: sendConfigError,
 });
 

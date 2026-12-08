@@ -6,3 +6,11 @@
 12-05 02:46 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification to be fresh; reset completion flags for a new run
 12-05 02:46 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification to be fresh; reset completion flags for a new run
 12-05 02:46 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification in order; reset completion flags for a new run
+12-08 00:50 integrity-test INFO     [skip=true] 'programFpgaRam' skipped.
+12-08 00:50 integrity-test INFO     [skip=true] 'launchGlasgowService' skipped.
+12-08 00:50 integrity-test INFO     [skip=true] 'verifyGlasgowService' skipped.
+12-08 00:50 integrity-test INFO     [skip=true] 'launchIonbeamWebBackend' skipped.
+12-08 00:50 integrity-test INFO     [skip=true] 'launchIonbeamWebFrontend' skipped.
+12-08 00:50 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification to be fresh; reset completion flags for a new run
+12-08 00:50 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification to be fresh; reset completion flags for a new run
+12-08 00:50 integrity-test ERROR    clean deployment requires stop, provision, recreate, extract, and verification in order; reset completion flags for a new run

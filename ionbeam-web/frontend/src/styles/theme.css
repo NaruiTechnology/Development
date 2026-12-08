@@ -8772,6 +8772,10 @@ body {
 }
 
 .custom-patterns-grid { min-height: 220px; }
+.profile-data-grid { height: min(480px, 56vh); }
+.profile-data-editor { width: min(720px, calc(100vw - 32px)); max-height: 90vh; }
+.profile-data-editor__body { overflow: auto; }
+.profile-data-editor__json { display: block; min-height: 12rem; resize: vertical; }
 .custom-patterns-grid__preview {
   display: block;
   width: 80px;

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Express, Request, Response } from "express";
+import { ConfigError } from "../src/configManager";
+import { registerProfileAdminRoutes } from "../src/profileAdminRoutes";
 import { parseProfileDocument } from "../src/profileHistoryRoutes";
 
 const contrast = { referenceRelativeGray: -3, contrastJump: 1.5, referenceThreshold: 4 };
@@ -66,4 +69,77 @@ test("live profile records nominal dose without inventing a depth", () => {
   assert.equal((samples[0] as {estimatedDepthNM: number | null}).estimatedDepthNM, null);
   assert.throws(() => parseProfileDocument({samples: [{...live, cumulativeDose: -1}]}));
   assert.doesNotThrow(() => parseProfileDocument({samples: [{...live, cumulativeDose: undefined}]}));
+});
+
+test("profile administration validates documents and requires authorization and matching revisions", async () => {
+  const base = "/api/admin/iobeam/profile-data";
+  const handlers = new Map<string, (req: Request, res: Response) => Promise<void>>();
+  const app = Object.fromEntries(["get", "post", "put", "delete"].map(method => [
+    method, (path: string, handler: (req: Request, res: Response) => Promise<void>) =>
+      handlers.set(`${method} ${path}`, handler),
+  ])) as unknown as Express;
+  const scope = {region: "Beijing(北京)", equipmentId: 7, technologyNode: "28nm"};
+  const revision = "1765120123.123456";
+  const document = {samples: [sample(0)], transitionSettings: {
+    "frame:0": {selected: true, action: "link"},
+  }};
+  const expectedScope = {region: scope.region, equipment: scope.equipmentId, technologyNode: scope.technologyNode};
+  let authorized = false;
+  let result = "";
+  const calls: {sql: string; payload: unknown}[] = [];
+  registerProfileAdminRoutes(app, {
+    authorize: async () => {
+      if (!authorized) throw new ConfigError("Admin access required.", 403);
+    },
+    sendError: (res, error) => res.status(error instanceof ConfigError ? error.status : 500).json({error}),
+    query: async (sql, payload) => { calls.push({sql, payload}); return result; },
+  });
+  const request = async (method: string, path = "", body?: unknown, query?: object) => {
+    let status = 200;
+    let data: unknown;
+    const res = {
+      set() { return this; },
+      status(code: number) { status = code; return this; },
+      sendStatus(code: number) { status = code; return this; },
+      json(value: unknown) { data = value; return this; },
+    } as unknown as Response;
+    await handlers.get(`${method} ${base}${path}`)!({body, query} as Request, res);
+    return {status, data};
+  };
+
+  for (const method of ["get", "post", "put", "delete"])
+    assert.equal((await request(method)).status, 403);
+  assert.equal(calls.length, 0);
+  authorized = true;
+  result = JSON.stringify({profiles: [{...scope, revision}], equipment: []});
+  assert.deepEqual((await request("get")).data, JSON.parse(result));
+  result = JSON.stringify({document, revision});
+  assert.deepEqual((await request("get", "/document", undefined, scope)).data, {document, revision});
+  assert.deepEqual(calls.at(-1)?.payload, expectedScope);
+
+  const callsBeforeInvalid = calls.length;
+  assert.equal((await request("post", "", {scope, document: {samples: []}})).status, 422);
+  assert.equal((await request("delete", "", undefined, scope)).status, 400);
+  assert.equal(calls.length, callsBeforeInvalid);
+  result = "saved";
+  assert.equal((await request("post", "", {scope, document})).status, 201);
+  assert.match(calls.at(-1)!.sql, /ON CONFLICT .* DO NOTHING/);
+  assert.deepEqual(calls.at(-1)?.payload, {
+    scope: expectedScope, original: undefined, document: {samples: [sample(0)]},
+    transitionSettings: {"frame:0:before": {selected: true, action: "link"}, "frame:0:after": {selected: true, action: "link"}},
+  });
+  const moved = {...scope, technologyNode: "7nm"};
+  assert.equal((await request("put", "", {scope: moved, original: {...scope, revision}, document})).status, 204);
+  assert.deepEqual((calls.at(-1)?.payload as {original: unknown}).original, {...expectedScope, revision});
+  result = "conflict";
+  assert.equal((await request("post", "", {scope, document})).status, 409);
+  assert.equal((await request("put", "", {scope: moved, original: {...scope, revision}, document})).status, 409);
+  result = "equipment";
+  assert.equal((await request("post", "", {scope, document})).status, 404);
+
+  result = "0";
+  assert.equal((await request("delete", "", undefined, {...scope, revision})).status, 409);
+  result = "1";
+  assert.equal((await request("delete", "", undefined, {...scope, revision})).status, 204);
+  assert.deepEqual(calls.at(-1)?.payload, {...expectedScope, revision});
 });

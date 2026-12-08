@@ -63,6 +63,8 @@ def make_workspace(base):
         "components/CustomPatternsCard.tsx",
         "components/PatternTechnologyNode.tsx",
         "components/PatternProfilePanel.tsx",
+        "components/ProfileDataGrid.tsx",
+        "lib/profileAdminApi.ts",
         "components/EightPoleRuntimeInfo.tsx",
         "components/ExposureControls.tsx",
         "components/ExposureLatticeOverlay.tsx",
@@ -94,7 +96,7 @@ def make_workspace(base):
     ):
         source = frontend / rel
         real[str(source)] = DEVELOPMENT / source
-    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts"):
+    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts", "profileAdminRoutes.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
     for source in (DEVELOPMENT / "unitest/Profile").iterdir():

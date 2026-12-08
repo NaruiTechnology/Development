@@ -92,9 +92,9 @@ export function parseProfileDocument(value: unknown) {
   return {...result, replayDepth: {first, step}};
 }
 
-function profileScope(req: Request) {
-  const {equipmentId, technologyNode, region} = req.query;
-  const equipment = typeof equipmentId === "string" && /^\d+$/.test(equipmentId) ? Number(equipmentId) : NaN;
+export function parseProfileScope({equipmentId, technologyNode, region}: Fields) {
+  const equipment = typeof equipmentId === "number" ? equipmentId
+    : typeof equipmentId === "string" && /^\d+$/.test(equipmentId) ? Number(equipmentId) : NaN;
   const node = typeof technologyNode === "string" ? technologyNode : "";
   if (typeof region !== "string" || region.length > 50 || !region.trim())
     throw new ConfigError("Select a valid SCAN region.", 400);
@@ -132,7 +132,7 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
   sendError: (res: Response, error: unknown) => void) {
   app.get(path, authorize, async (req, res) => {
     try {
-      const scope = profileScope(req);
+      const scope = parseProfileScope(req.query);
       if (req.query.available === "1") {
         const result = await queryAdminStoredStrict(PROFILE_AVAILABLE_SQL, scope);
         res.set("Cache-Control", "no-store").json({available: result === "t"});
@@ -144,7 +144,7 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
   });
   app.put(path, authorize, async (req, res) => {
     try {
-      const scope = profileScope(req);
+      const scope = parseProfileScope(req.query);
       const {transitionSettings, ...document} = parseProfileDocument(req.body);
       const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document, transitionSettings});
       if (result !== "1") throw new ConfigError("Equipment was not found in the selected region.", 404);
