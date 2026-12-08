@@ -45,6 +45,7 @@ test("registration uses the calibrated field, actual raster pitch and full physi
   const centerRoi = {x_start: 9, x_end: 11, y_start: 9, y_end: 11};
   const selected = registrationMask(centerRoi, field, 512, 1, {x: 0.2, y: 0.2, radius: 0.08}).pixels;
   assert.equal(selected[102 * 512 + 102], 1, "the selected feature is retained");
+  assert.equal(selected[102 * 512 + 160], 0, "drift padding must not add pixels outside the selected circle");
   assert.equal(selected[0], 0, "a custom circle restricts the reference area");
   const crop = registrationRaster(512, selected, true);
   assert.ok(crop.size < 160);

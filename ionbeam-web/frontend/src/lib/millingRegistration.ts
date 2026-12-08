@@ -137,7 +137,9 @@ export function registrationMask(bounds: ROIRequest, field: MillingProjection, r
       if (selection) {
         const dx = (x + 0.5) / resolution - selection.x;
         const dy = (y + 0.5) / resolution - selection.y;
-        if (dx * dx + dy * dy > trackingRadius * trackingRadius) continue;
+        // The drift allowance constrains placement, but must not add pixels
+        // outside the user-selected feature to the matching reference.
+        if (dx * dx + dy * dy > selection.radius * selection.radius) continue;
         selected++;
       }
       const [wx, wy] = projectedDac(x * pitch, y * pitch, field);
