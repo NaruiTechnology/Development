@@ -203,6 +203,7 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
                 "015_profile_region_text.sql",
                 "016_profile_technology_node.sql",
                 "017_profile_transition_settings.sql",
+                "018_profile_numeric_precision.sql",
             )
         ]
         try:

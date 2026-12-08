@@ -3,7 +3,7 @@ import { useAppSelector } from "../store";
 import { selectExposurePreview, type ExposurePhase, type MillingMatchReport, type MillingProgress } from "../store/exposureSlice";
 import { useTranslation, type TranslationKey } from "../i18n";
 import { imageWorldBounds, viewportBounds, worldToCanvasX, worldToCanvasY } from "../lib/roiGeometry";
-import { patternBounds } from "../lib/processingPatterns";
+import { patternBounds, US_PER_MS } from "../lib/processingPatterns";
 import { sampleExposureLattice, exposureTraceFraction, exposureHeadFraction } from "../lib/exposurePreview";
 import { orientCanvas } from "../lib/canvasOrientation";
 import { exposureViewScanRegions, squareExposureViewRegions } from "../lib/processingScanRegions";
@@ -305,7 +305,7 @@ export function ExposureLatticeMessage() {
     {viewMessage}
     <div className="exposure-lattice-message exposure-lattice-message--pattern" role="status" aria-live="polite">
     <strong>{t("canvas.scanParams.exposureLattice")} · {node.pattern} · {node.caption} · {t(`processing.exposure.status.${node.status}` as TranslationKey)}</strong>
-    <span>{e.beamCurrentPA} pA · Ø {(p.spotDiameterUM*1000).toFixed(1)} nm · {t("processing.exposure.pitch")} {(p.spacingUM*1000).toFixed(2)} nm · OL {p.overlapPct}% · {e.dwellUS} µs · {p.lattice.axis.toUpperCase()} · {p.countExact ? "" : "≈"}{p.count.toLocaleString()} {t("processing.exposure.spots")} · {p.passes} {t("processing.exposure.passes")}</span>
+    <span>{e.beamCurrentPA} pA · Ø {(p.spotDiameterUM*1000).toFixed(1)} nm · {t("processing.exposure.pitch")} {(p.spacingUM*1000).toFixed(2)} nm · OL {p.overlapPct}% · {Number((e.dwellUS / US_PER_MS).toPrecision(15))} ms · {p.lattice.axis.toUpperCase()} · {p.countExact ? "" : "≈"}{p.count.toLocaleString()} {t("processing.exposure.spots")} · {p.passes} {t("processing.exposure.passes")}</span>
     <EightPoleRuntimeInfo />
     {e.requestedDepthUM !== undefined && <span>Material {e.material ?? "—"} · Depth {e.requestedDepthUM.toFixed(3)} µm · Layer {e.incrementUM?.toFixed(3) ?? "—"} µm · Sr {e.removalRate ? `${e.removalRate.toPrecision(4)} µm³/nC` : "not calibrated"}</span>}
     {e.lineSpacingUM !== undefined && <span>{t("processing.exposure.lineSpacing")} {e.lineSpacingUM.toFixed(4)} µm</span>}

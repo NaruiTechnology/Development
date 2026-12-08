@@ -57,10 +57,10 @@ test("recipe editor loads the linked equipment, edits steps, and saves with its 
     assert.equal(h.renderer.root.findByProps({"aria-label": "Equipment"}).props.value, 1290);
     assert.equal(h.renderer.root.findByProps({"aria-label": "Technology node"}).findByType("option").children[0], "28nm");
     await h.editStep(0);
-    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (µs)"}).props.onChange({target: {value: "7"}}));
+    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (ms)"}).props.onChange({target: {value: "0.007"}}));
     await act(async () => h.button("Update").props.onClick());
     assert.equal(h.renderer.root.findByProps({"aria-label": "Equipment"}).props.disabled, true);
-    await act(async () => h.renderer.root.findAllByType("fieldset")[0].findAllByType("input")[0].props.onChange({target: {value: "4"}}));
+    await act(async () => h.renderer.root.findAllByType("fieldset")[0].findAllByType("input")[0].props.onChange({target: {value: "0.004"}}));
     assert.equal(h.grid().props.rowData[0].dwellUS, 7);
     assert.equal(h.grid().props.rowData[1].dwellUS, 4);
     await act(async () => {await h.button("Save recipes").props.onClick();});
@@ -77,7 +77,7 @@ test("conflicting saves retain the edited recipe and show the server error", asy
   const h = await harness({conflict: true});
   try {
     await h.editStep(0);
-    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (µs)"}).props.onChange({target: {value: "9"}}));
+    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (ms)"}).props.onChange({target: {value: "0.009"}}));
     await act(async () => h.button("Update").props.onClick());
     await act(async () => {await h.button("Save recipes").props.onClick();});
     assert.match(h.renderer.root.findByProps({role: "alert"}).children.join(""), /another session/);
@@ -136,7 +136,7 @@ test("step modal Cancel, validation, add and delete preserve the staged recipe",
     assert.equal(h.renderer.root.findAllByProps({"aria-label": "Node name"}).length, 0);
     assert.ok(h.grid().props.columnDefs.some(column => column.colId === "actions" && column.pinned === "right"));
     await h.editStep(0);
-    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (µs)"}).props.onChange({target: {value: "8"}}));
+    await act(async () => h.dialog().findByProps({"aria-label": "Dwell (ms)"}).props.onChange({target: {value: "0.008"}}));
     await act(async () => h.button("Cancel").props.onClick());
     assert.equal(h.grid().props.rowData[0].dwellUS, 1);
     assert.equal(h.button("Save recipes").props.disabled, true);

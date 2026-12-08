@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { queryAdminStoredStrict } from "./adminDbRepository";
 import { ConfigError } from "./configManager";
-import { parseProfileDocument, parseProfileScope } from "./profileHistoryRoutes";
+import { parseProfileDocument, parseProfileScope, roundProfileDocument } from "./profileHistoryRoutes";
 
 const base = "/api/admin/iobeam/profile-data";
 const input = "SELECT $$payload$$ AS p";
@@ -92,7 +92,8 @@ export function registerProfileAdminRoutes(app: Express, {
   app.get(`${base}/document`, route(async (req, res) => {
     const result = await query(detailSql, parseProfileScope(req.query));
     if (!result) throw new ConfigError("Profile was not found.", 404);
-    res.json(JSON.parse(result));
+    const {document, revision} = JSON.parse(result);
+    res.json({document: roundProfileDocument(document), revision});
   }));
   const save = (edit: boolean) => route(async (req, res) => {
     const scope = parseProfileScope(req.body?.scope ?? {});
@@ -106,7 +107,9 @@ export function registerProfileAdminRoutes(app: Express, {
       : "A profile already exists for this Region, Equipment, and Tech Node.";
     let result: string;
     try {
-      result = await query(edit ? updateSql : createSql, {scope, original, document, transitionSettings});
+      result = await query(edit ? updateSql : createSql, {
+        scope, original, document: roundProfileDocument(document), transitionSettings,
+      });
     } catch (error) {
       if (error instanceof Error && /duplicate key value violates unique constraint "pattern_gray_profile_pkey"/.test(error.message))
         throw new ConfigError(conflict, 409);

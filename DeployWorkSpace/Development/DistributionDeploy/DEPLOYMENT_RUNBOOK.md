@@ -45,7 +45,10 @@ replay PNGs before installing dependencies or building the web app.
 
 Local database provisioning and backend admin schema setup both apply
 `016_profile_technology_node.sql` and `017_profile_transition_settings.sql`.
-The latter stores Select and Action separately for the Before and After rows.
+Migration 017 stores Select and Action separately for the Before and After rows.
+Local deployment provisioning also runs `018_profile_numeric_precision.sql`
+to backfill active saved profiles and enforce two-decimal precision on database
+writes. The web API rounds profile documents when it saves or loads them.
 Older shared settings load into both rows and can then be edited independently.
 Grayscale profiles use the Region and
 Equipment chosen in SCAN and the Technology node selected on the pattern card.

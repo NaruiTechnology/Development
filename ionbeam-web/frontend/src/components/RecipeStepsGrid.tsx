@@ -4,6 +4,7 @@ import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { useTranslation } from "../i18n";
 import { adminGridTheme } from "../lib/agGridTheme";
 import { stairStepsError, type StairRecipeCollection, type StairRecipeDefaults } from "../lib/stairRecipe";
+import { US_PER_MS, dwellMicroseconds } from "../lib/processingPatterns";
 import { NumberStepperInput } from "./NumberStepperField";
 import { Icon } from "./Icon";
 
@@ -41,7 +42,8 @@ export function RecipeStepsGrid({ steps, defaults, disabled, onChange }: {
     {field: "depthUM", headerName: t("recipes.depthUM"), minWidth: 100, flex: 1},
     {field: "material", headerName: t("recipes.material"), minWidth: 90, flex: 1},
     {field: "removalRateUM3PerNC", headerName: t("recipes.removalRateUM3PerNC"), minWidth: 115, flex: 1},
-    {field: "dwellUS", headerName: t("recipes.dwellUS"), minWidth: 100, flex: 1},
+    {field: "dwellUS", headerName: t("recipes.dwellUS"), minWidth: 100, flex: 1,
+      valueFormatter: p => String(Number(p.value) / US_PER_MS)},
     {field: "overlapPercent", headerName: t("recipes.overlapPercent"), minWidth: 110, flex: 1},
     {field: "passes", headerName: t("recipes.passes"), minWidth: 85, flex: 1},
     {field: "after", headerName: t("recipes.after"), minWidth: 125, flex: 1,
@@ -119,11 +121,12 @@ function StepEditDialog({step, index, adding, disabled, error, onCancel, onUpdat
         <label>{t("recipes.material")}<input className="input" value={draft.material} disabled={disabled} aria-label={t("recipes.material")}
           onChange={e => setDraft({...draft, material: e.target.value})}/></label>
         {(["depthUM", "removalRateUM3PerNC", "dwellUS", "overlapPercent", "passes"] as const).map(field => <label key={field}>{t(`recipes.${field}`)}
-          <NumberStepperInput value={draft[field]} disabled={disabled} ariaLabel={t(`recipes.${field}`)}
-            step={field === "depthUM" ? 0.1 : field === "removalRateUM3PerNC" ? 0.01 : field === "dwellUS" ? 0.125 : 1}
-            min={field === "depthUM" ? 0.001 : field === "dwellUS" ? 0.125 : field === "passes" ? 1 : 0}
-            max={field === "dwellUS" ? 8192 : field === "passes" ? 10000 : field === "overlapPercent" ? 99 : undefined}
-            onValueChange={value => setDraft({...draft, [field]: Number(value)})}/>
+          <NumberStepperInput value={field === "dwellUS" ? draft.dwellUS / US_PER_MS : draft[field]}
+            disabled={disabled} ariaLabel={t(`recipes.${field}`)}
+            step={field === "depthUM" ? 0.1 : field === "removalRateUM3PerNC" ? 0.01 : field === "dwellUS" ? 0.125 / US_PER_MS : 1}
+            min={field === "depthUM" ? 0.001 : field === "dwellUS" ? 0.125 / US_PER_MS : field === "passes" ? 1 : 0}
+            max={field === "dwellUS" ? 8192 / US_PER_MS : field === "passes" ? 10000 : field === "overlapPercent" ? 99 : undefined}
+            onValueChange={value => setDraft({...draft, [field]: field === "dwellUS" ? dwellMicroseconds(Number(value)) : Number(value)})}/>
         </label>)}
         <label>{t("recipes.after")}<select className="select" value={draft.after} disabled={disabled} aria-label={t("recipes.after")}
           onChange={e => setDraft({...draft, after: e.target.value as StairRecipeDefaults["after"]})}>

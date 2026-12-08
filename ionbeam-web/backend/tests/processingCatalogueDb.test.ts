@@ -3,7 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { getProcessingCatalogueDocument } from "../src/processingCatalogueRepository";
-import { parseProcessingPatterns } from "../src/processingPatternsConfig";
+import { parseProcessingPatterns, readProcessingPatterns } from "../src/processingPatternsConfig";
 
 test("catalogue reads database values and surfaces missing or unavailable data without JSON fallback", async () => {
   const document = {Patterns: [{circle: {model: "CircleModel", roi: "circle", parameters: {passes: {type: "int", default: 7}}}}]};
@@ -28,6 +28,13 @@ test("migration seeds complete initialization metadata with three passes and pre
     if (passes) assert.equal(passes.default, 3);
   }
   assert.ok(catalogue.materials.length && catalogue.lensLookup && catalogue.header);
+  const solidBox = catalogue.patterns.find(pattern => pattern.key === "solidBox");
+  const file = path.resolve(__dirname, "../../../GlasgowDataIO/Json/processingPatterns.json");
+  const fileBox = readProcessingPatterns(file).patterns.find(pattern => pattern.key === "solidBox");
+  for (const [name, value] of Object.entries({width: 5.70, height: 4.66, dwell: 500, beamCurrent: 1000, dose: 7, overlap: 50, axis: "x"})) {
+    assert.equal(solidBox?.parameters.find(parameter => parameter.name === name)?.default, value);
+    assert.equal(fileBox?.parameters.find(parameter => parameter.name === name)?.default, value);
+  }
   assert.equal(document.StairReceipes, undefined);
   assert.match(sql, /ON CONFLICT \(id\) DO NOTHING/);
 });

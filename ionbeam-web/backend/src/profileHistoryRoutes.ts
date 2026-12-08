@@ -5,6 +5,24 @@ import {ConfigError} from "./configManager";
 type Fields = Record<string, unknown>;
 type TransitionDecision = {selected: boolean; action: "cut" | "link"};
 
+const profilePrecision = new Intl.NumberFormat("en-US", {useGrouping: false, maximumFractionDigits: 2});
+
+/** Round persisted profile values while retaining the shape of older documents. */
+export function roundProfileDocument(value: unknown, replayDepth = false): unknown {
+  if (typeof value === "number" && Number.isFinite(value)) return Number(profilePrecision.format(value));
+  if (Array.isArray(value)) return value.map(item => roundProfileDocument(item));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step"))),
+    ]));
+  }
+  if (replayDepth && typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
+    const original = Number(value);
+    if (Number.isFinite(original)) return String(Number(profilePrecision.format(original)));
+  }
+  return value;
+}
+
 function object(value: unknown): Fields {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalidDocument();
   return value as Fields;
@@ -57,7 +75,7 @@ export function parseProfileDocument(value: unknown) {
     if (replay) {
       if (typeof image !== "string" || !/^[^/\\]{1,240}\.png$/i.test(image)) invalidDocument();
       return {...sample, image, replayIndex: index, recordedDepthNM: measurement(fields.recordedDepthNM, 0),
-        ...(technologyNodeNM == null ? {} : {technologyNodeNM: measurement(technologyNodeNM, Number.MIN_VALUE)})};
+        ...(technologyNodeNM == null ? {} : {technologyNodeNM: measurement(technologyNodeNM, 0)})};
     }
     return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0),
       ...(fields.cumulativeDose === undefined ? {} : {cumulativeDose: measurement(fields.cumulativeDose, 0)})};
@@ -139,14 +157,14 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
         return;
       }
       const result = await queryAdminStoredStrict(LOAD_PROFILE_SQL, scope);
-      res.set("Cache-Control", "no-store").json({document: result ? JSON.parse(result) : null});
+      res.set("Cache-Control", "no-store").json({document: result ? roundProfileDocument(JSON.parse(result)) : null});
     } catch (error) { sendError(res, error); }
   });
   app.put(path, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.query);
       const {transitionSettings, ...document} = parseProfileDocument(req.body);
-      const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document, transitionSettings});
+      const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document: roundProfileDocument(document), transitionSettings});
       if (result !== "1") throw new ConfigError("Equipment was not found in the selected region.", 404);
       res.sendStatus(204);
     } catch (error) { sendError(res, error); }

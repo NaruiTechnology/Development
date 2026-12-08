@@ -9,7 +9,7 @@
 | Spot diameter d | `lookupSpotSize(table, kV, I)` | lens table |
 | Point spacing s | `d (1 - OL/100)`, i.e. `OL = (d - s) / d` | Beam Overlap slide |
 | Lattice | whole number of spots per axis, cell-centred, serpentine along the long axis (or X/Y) | Pattern Scan Strategy slide, Axis Scan |
-| Charge per spot | `I[pA] * dwell[us] * 1e-6` nC | |
+| Charge per spot | `I[pA] * dwell[us] * 1e-9` nC | |
 | Dose per pass | charge per spot / (pitchX * pitchY) | |
 | Passes | `ceil(dose / dose-per-pass)` unless set explicitly | |
 | Beam-on time | `count * dwell * passes` | |
@@ -38,6 +38,10 @@ Processing **Scan** remains an image acquisition and follows Controls settings (
 Lattice traversal starts at the displayed top edge (low Y) and proceeds toward high Y, reversing the fast-axis direction on each row (or column for Y-axis scans). The bounded simulation preview samples only cells from that same lattice, so it does not add circumference or boundary points. Spot count and pass segmentation are unchanged. Lattice requests have no idle timeout; Stop remains available and connection heartbeats still detect a lost session.
 
 The service rejects live Zoom/ROI/gray-rule updates during lattice exposure. Lattice detector payloads are counted for stream progress and are not rendered as image pixels; Run leaves the Scan image untouched. Exposure uses the first voltage in `LensLookup` (currently 30 kV). The Beam current field informs the spot-size lookup; it does not program the instrument current. Set the instrument to the recipe current before starting.
+
+The web pattern and step editors display dwell in milliseconds per spot per pass. Catalogue values, stored recipes and recipe imports and exports use microseconds. The planner rounds dwell up to whole ADC conversions using the configured half-period and the 48 MHz clock, then encodes the conversion count minus one. Dose and estimated beam-on time use the rounded dwell. The default six-clock ADC period is 0.125 µs, so 0.001 ms requests eight conversions. Advanced Milling also captures and matches a drift-reference image before each pass after the first, which adds wall-clock overhead as the pass count increases.
+
+Solid Box and Profile start with a 5.70 × 4.66 µm footprint, 0.50 ms dwell, 1,000 pA beam-current reference, 50% overlap and a target dose of 7 nC/µm². Click to place the first box at the configured size or drag to choose its dimensions. At the default ADC period this footprint plans 23 passes.
 
 ## Still open
 

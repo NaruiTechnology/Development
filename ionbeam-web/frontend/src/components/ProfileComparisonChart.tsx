@@ -40,6 +40,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const {t, fmt} = useTranslation();
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
+  const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState(false);
   const [liveTransitionSettings, setLiveTransitionSettings] = useState<ProfileTransitionSettings>({});
@@ -143,7 +144,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const liveReplay = hasLiveSamples && "image" in liveSamples[0];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
   const recipeStep = (replay || liveReplay) && profile && lensLookup ?
-    nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate)) : null;
+    nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate), adcHalfPeriod) : null;
   const savedFirstDepth = savedSeries?.replayDepth?.first.trim();
   const startDepth = savedFirstDepth && Number.isFinite(Number(savedFirstDepth)) && Number(savedFirstDepth) >= 0
     ? Number(savedFirstDepth) : defaultFirstDepth;

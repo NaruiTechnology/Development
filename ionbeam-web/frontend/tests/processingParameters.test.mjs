@@ -14,7 +14,7 @@ const specs=json.Patterns.filter(p=>!Object.values(p)[0].skip).map(p=>{const [ke
 test("every active pattern defines recipe spinners and runtime labels in the catalogue",()=>{
  for(const spec of specs){
   for(const name of ["beamCurrent","depth","dwell","overlap"]) assert.ok(spec.parameters.some(p=>p.name===name),`${spec.key}: ${name}`);
-  assert.equal(spec.parameters.find(p=>p.name==="beamCurrent").default,150);
+  assert.equal(spec.parameters.find(p=>p.name==="beamCurrent").default,spec.key==="solidBox" ? 1000 : 150);
   assert.deepEqual(spec.readouts.map(p=>p.source),["elapsed","spotCount","centerX","centerY"]);
  }
 });
@@ -45,6 +45,44 @@ test("validation, dwell conversion, centre offsets and runtime formatting",()=>{
  assert.deepEqual(patternCenterOffset({cx:30,cy:40,radius:5},{x_origin:0,x_end:100,y_origin:0,y_end:200}),{x:-20,y:-60});
  assert.equal(patternCenterOffset(null,{x_origin:0,x_end:100,y_origin:0,y_end:200}),null);
  assert.equal(formatPatternTime(3661000),"01:01:01");assert.equal(formatPatternTime(500*3600000),"500:00:00");
+});
+
+test("click places a Solid Box at the field-tested dimensions and a drag uses the drawn dimensions", async () => {
+ const originalWindow = globalThis.window;
+ globalThis.window = {location:{hostname:"example.test",protocol:"http:",host:"example.test"},
+  localStorage:{getItem:()=>null,setItem(){}},addEventListener(){},removeEventListener(){}};
+ const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,ws:false},optimizeDeps:{noDiscovery:true,include:[]},appType:"custom"});
+ let renderer;
+ try {
+  const {store} = await vite.ssrLoadModule("/src/store/index.ts");
+  const {fetchProcessingPatterns, selectPattern} = await vite.ssrLoadModule("/src/store/processingSlice.ts");
+  const {updateROI} = await vite.ssrLoadModule("/src/store/scanSlice.ts");
+  const {PatternOverlay} = await vite.ssrLoadModule("/src/components/PatternOverlay.tsx");
+  store.dispatch(fetchProcessingPatterns.fulfilled({patterns:specs},"place-box"));
+  store.dispatch(updateROI({x_origin:0,x_end:100,y_origin:0,y_end:100}));
+  store.dispatch(selectPattern("solidBox"));
+  const api = {pointFromClient:(x,y)=>({x,y}),toWorld:point=>point,sampleGrayAtClient:()=>null};
+  const pointer = (x,y) => ({clientX:x,clientY:y,button:0,pointerId:1,preventDefault(){},
+    currentTarget:{setPointerCapture(){}},target:{closest:()=>null}});
+  await act(async()=>{renderer=create(React.createElement(Provider,{store},React.createElement(PatternOverlay,{api,disabled:false})));});
+  const overlay = () => renderer.root.findByProps({"data-testid":"pattern-overlay"});
+  const draw = async (start,end) => {
+    await act(async()=>overlay().props.onPointerDown(pointer(...start)));
+    await act(async()=>overlay().props.onPointerUp(pointer(...end)));
+  };
+  await draw([1,1],[1,1]);
+  assert.equal(store.getState().processing.instances.solidBox.roi,null);
+  await draw([20,30],[20,30]);
+  const initial = store.getState().processing.instances.solidBox;
+  assert.deepEqual(initial.roi,{x_start:17.15,x_end:22.85,y_start:27.67,y_end:32.33});
+  assert.equal(initial.parameters.dwell,500);
+  await draw([40,50],[50,65]);
+  assert.deepEqual(store.getState().processing.instances.solidBox.roi,{x_start:40,x_end:50,y_start:50,y_end:65});
+ } finally {
+  if (renderer) await act(async()=>renderer.unmount());
+  await vite.close();
+  globalThis.window = originalWindow;
+ }
 });
 
 test("Ring spinners update geometry; drawing/undo sync values; runtime outputs use full-image centre and frozen elapsed time",async()=>{

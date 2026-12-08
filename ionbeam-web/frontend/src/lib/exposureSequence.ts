@@ -42,7 +42,7 @@ export function prepareExposureSequence(patterns: ProcessingState, field: ROISta
     const selectedRemovalRate = selectedMaterial ? materialRemovalRates[selectedMaterial] : undefined;
     const plannedParameters: PatternParameters = stair || selectedRemovalRate === undefined
       ? instance.parameters : { ...instance.parameters, removalRate: selectedRemovalRate };
-    const base = stair ? null : preparePatternExposure(spec, instance.roi, plannedParameters, patterns.lensLookup, field);
+    const base = stair ? null : preparePatternExposure(spec, instance.roi, plannedParameters, patterns.lensLookup, field, adcHalfPeriod);
     // Stair cut (per-step recipe) and Cleaning line (serial one-row-per-line queue) are step sequences in
     // production and simulation alike, so the planning lattice always matches what Run exposes.
     const collection = patterns.stairReceipes?.SMProcess;
@@ -52,12 +52,12 @@ export function prepareExposureSequence(patterns: ProcessingState, field: ROISta
       : simulation ? simulationExposureSteps(spec, instance.roi, plannedParameters, base!.plan.spacingUM)
       : [{ shape: instance.roi, parameters: plannedParameters, caption: "Pattern exposure", requestedDepthUM: undefined, depthBand: undefined }];
     for (const [index, step] of steps.entries()) {
-      const p = stair || cleaning || simulation ? preparePatternExposure(spec, step.shape, step.parameters, patterns.lensLookup, field) : base!;
+      const p = stair || cleaning || simulation ? preparePatternExposure(spec, step.shape, step.parameters, patterns.lensLookup, field, adcHalfPeriod) : base!;
       const stepId = step.recipeStepIndex === undefined ? index : step.recipeStepIndex - 1;
       entries.push({ key: spec.key, node: {
         id: `${spec.key}:${stepId}:exposure`, pattern: `${spec.caption} ${instance.index ?? 1}`, caption: step.caption, action: "Exposure lattice",
         status: "upcoming", threshold: null, spot: p.plan.count, total: p.plan.count,
-        exposure: { shape: step.shape, model: spec.model, parameters: step.parameters, plan: p.plan, latticeBeamOnS: latticeBeamOnSeconds(p.lattice, adcHalfPeriod), dwellUS: (p.lattice.dwell + 1) * 0.125,
+        exposure: { shape: step.shape, model: spec.model, parameters: step.parameters, plan: p.plan, latticeBeamOnS: latticeBeamOnSeconds(p.lattice, adcHalfPeriod), dwellUS: p.dwellUS,
           beamCurrentPA: p.beamCurrentPA, requestedDepthUM: step.requestedDepthUM, depthBand: step.depthBand,
           material: step.material ?? selectedMaterial, incrementUM: step.incrementUM,
           removalRate: step.removalRate ?? selectedRemovalRate, after: step.after, recipeStepIndex: step.recipeStepIndex,

@@ -4,6 +4,7 @@ import { setStairRecipeNode, setStairStepField, setStairSteps, type PatternInsta
 import { useTranslation, type TranslationKey } from "../i18n";
 import { Icon } from "./Icon";
 import { preparePatternExposure, stairExposureSteps } from "../lib/patternExposure";
+import { US_PER_MS, dwellMicroseconds } from "../lib/processingPatterns";
 import {
   defaultStairStep, parseStairStepsImport, resolveStairSteps, stairStepsError, stairStepsToCsv,
   STAIR_AFTER_VALUES, type StairAfter, type StairStep, type StairStepOverride,
@@ -71,6 +72,7 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
   const specs = useAppSelector(state => state.processing.specs);
   const lensLookup = useAppSelector(state => state.processing.lensLookup);
   const scanField = useAppSelector(state => state.scan.roi);
+  const adcHalfPeriod = useAppSelector(state => Number(state.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const { t } = useTranslation();
   const tr = (key: string, fallback: string) => { const x = t(key as TranslationKey); return x === key ? fallback : x; };
   const fileInput = useRef<HTMLInputElement>(null);
@@ -88,10 +90,10 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
     try {
       const steps = stairExposureSteps(instance.roi, instance.parameters, overrides, defaultMaterial, rates, presetSteps);
       return new Map(steps.flatMap(step => step.recipeStepIndex === undefined ? [] : [[
-        step.recipeStepIndex, preparePatternExposure(spec, step.shape, step.parameters, lensLookup, scanField).plan.passes,
+        step.recipeStepIndex, preparePatternExposure(spec, step.shape, step.parameters, lensLookup, scanField, adcHalfPeriod).plan.passes,
       ] as [number, number]]));
     } catch { return new Map<number, number>(); }
-  }, [specs, patternKey, instance.roi, instance.parameters, instance.stairSteps, lensLookup, scanField, materials, defaultMaterial, presetSteps]);
+  }, [specs, patternKey, instance.roi, instance.parameters, instance.stairSteps, lensLookup, scanField, adcHalfPeriod, materials, defaultMaterial, presetSteps]);
   const resolved = resolveStairSteps(instance.parameters, overrides, presetSteps).map(step => ({
     ...step,
     material: step.material || defaultMaterial,
@@ -99,10 +101,14 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
   const problem = stairStepsError(resolved);
   const set = (index: number, field: keyof StairStep, value: number | string | boolean | undefined) =>
     dispatch(setStairStepField({ key: patternKey, index, field, value }));
-  const num = (index: number, field: NumericField, label: string) =>
-    <Cell label={`${caption} ${tr("processing.stair.step", "Step")} ${index + 1}: ${label}`}
-      value={overrides[index]?.[field]} placeholder={defaultStairStep(instance.parameters, index, presetSteps?.[index])[field]}
-      disabled={disabled} onCommit={v => set(index, field, v)} />;
+  const num = (index: number, field: NumericField, label: string) => {
+    const value = overrides[index]?.[field];
+    const fallback = defaultStairStep(instance.parameters, index, presetSteps?.[index])[field];
+    const scale = field === "dwell" ? US_PER_MS : 1;
+    return <Cell label={`${caption} ${tr("processing.stair.step", "Step")} ${index + 1}: ${label}`}
+      value={value === undefined ? undefined : value / scale} placeholder={fallback / scale}
+      disabled={disabled} onCommit={v => set(index, field, field === "dwell" && v !== undefined ? dwellMicroseconds(v) : v)} />;
+  };
 
   return (
     <fieldset className="stair-steps" disabled={disabled} data-stair-steps={patternKey}>
@@ -113,7 +119,7 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
         <table className="stair-steps__table">
           <thead><tr>
             <th>#</th><th>{tr("processing.stair.on", "On")}</th><th>{tr("processing.stair.depth", "Depth (µm)")}</th>
-            <th>{tr("processing.stair.dwell", "Dwell (µs)")}</th><th>{tr("processing.stair.overlap", "Overlap (%)")}</th>
+            <th>{t("processing.stair.dwell")}</th><th>{tr("processing.stair.overlap", "Overlap (%)")}</th>
             <th>{tr("processing.stair.passes", "Passes")}</th>
             <th>{tr("processing.stair.after", "After step")}</th>
           </tr></thead>
@@ -125,7 +131,7 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
                   aria-label={`${caption} ${tr("processing.stair.step", "Step")} ${i + 1}: ${tr("processing.stair.on", "On")}`}
                   onChange={e => set(i, "enabled", e.target.checked ? undefined : false)} /></td>
                 <td>{num(i, "depth", tr("processing.stair.depth", "Depth (µm)"))}</td>
-                <td>{num(i, "dwell", tr("processing.stair.dwell", "Dwell (µs)"))}</td>
+                <td>{num(i, "dwell", t("processing.stair.dwell"))}</td>
                 <td>{num(i, "overlap", tr("processing.stair.overlap", "Overlap (%)"))}</td>
             <td><output className="stair-steps__pass-readout"
               aria-label={`${caption} ${tr("processing.stair.step", "Step")} ${i + 1}: ${tr("processing.stair.passes", "Passes")}`}

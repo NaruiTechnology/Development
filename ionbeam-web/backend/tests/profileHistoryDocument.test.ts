@@ -80,9 +80,16 @@ test("profile administration validates documents and requires authorization and 
   ])) as unknown as Express;
   const scope = {region: "Beijing(北京)", equipmentId: 7, technologyNode: "28nm"};
   const revision = "1765120123.123456";
-  const document = {samples: [sample(0)], transitionSettings: {
+  const document = {samples: [sample(0, {recordedDepthNM: 1.235, technologyNodeNM: 0.004,
+    structure: {floor: 20.345, peak: 40.125, brightFraction: 0.456}})],
+    replayDepth: {first: "1.235", step: "-0.125"}, transitionSettings: {
     "frame:0": {selected: true, action: "link"},
   }};
+  const roundedDocument = {...document,
+    samples: [sample(0, {recordedDepthNM: 1.24, technologyNodeNM: 0,
+      structure: {floor: 20.35, peak: 40.13, brightFraction: 0.46}})],
+    replayDepth: {first: "1.24", step: "-0.13"},
+  };
   const expectedScope = {region: scope.region, equipment: scope.equipmentId, technologyNode: scope.technologyNode};
   let authorized = false;
   let result = "";
@@ -114,7 +121,7 @@ test("profile administration validates documents and requires authorization and 
   result = JSON.stringify({profiles: [{...scope, revision}], equipment: []});
   assert.deepEqual((await request("get")).data, JSON.parse(result));
   result = JSON.stringify({document, revision});
-  assert.deepEqual((await request("get", "/document", undefined, scope)).data, {document, revision});
+  assert.deepEqual((await request("get", "/document", undefined, scope)).data, {document: roundedDocument, revision});
   assert.deepEqual(calls.at(-1)?.payload, expectedScope);
 
   const callsBeforeInvalid = calls.length;
@@ -125,7 +132,8 @@ test("profile administration validates documents and requires authorization and 
   assert.equal((await request("post", "", {scope, document})).status, 201);
   assert.match(calls.at(-1)!.sql, /ON CONFLICT .* DO NOTHING/);
   assert.deepEqual(calls.at(-1)?.payload, {
-    scope: expectedScope, original: undefined, document: {samples: [sample(0)]},
+    scope: expectedScope, original: undefined,
+    document: {samples: roundedDocument.samples, replayDepth: roundedDocument.replayDepth},
     transitionSettings: {"frame:0:before": {selected: true, action: "link"}, "frame:0:after": {selected: true, action: "link"}},
   });
   const moved = {...scope, technologyNode: "7nm"};

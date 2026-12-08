@@ -13,6 +13,8 @@ import { materialTargetGrayLevel } from "../lib/processingWorkflows";
 import {
   MODEL_REGISTRY,
   PROFILE_PATTERN_KEY,
+  US_PER_MS,
+  dwellMicroseconds,
   patternParameterError,
   lineEndpoints,
   type CircleRoi,
@@ -73,16 +75,17 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const field = useAppSelector(s => s.scan.roi);
   const defaults = useAppSelector(s => s.status.defaults);
   const simulation = defaults?.is_production === false;
+  const adcHalfPeriod = Number(defaults?.adc?.adcHalfPeriod ?? 3);
   const selectedSpotCount = useMemo(() => {
     if (!processing.lensLookup) return null;
     try {
       const active = activeKey && processing.instances[activeKey]?.enabled ? activeKey
         : specs.find(spec => processing.instances[spec.key]?.enabled && processing.instances[spec.key]?.roi)?.key;
       const selected = {...processing, instances: Object.fromEntries(Object.entries(processing.instances).map(([key,instance]) => [key,{...instance,enabled:instance.enabled && key===active}]))};
-      return maxLatticeSpotsPerRequest(prepareExposureSequence(selected, field, simulation));
+      return maxLatticeSpotsPerRequest(prepareExposureSequence(selected, field, simulation, adcHalfPeriod));
     }
     catch { return null; }
-  }, [processing, field, simulation, activeKey, specs]);
+  }, [processing, field, simulation, activeKey, specs, adcHalfPeriod]);
   const countValidationFailed = selectedSpotCount !== null && selectedSpotCount > MAX_LATTICE_SPOTS_PER_REQUEST;
   const exposurePhase = useAppSelector(s => s.exposure.phase);
   const exposureActive = ["preparing", "running", "stopping"].includes(exposurePhase);
@@ -160,6 +163,7 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
     s.status.defaults?.is_production));
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
+  const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const exposure = useAppSelector(s => s.exposure);
   const viewLocked = exposure.viewPhase === "queued" || exposure.viewPhase === "scanning" || exposure.phase === "paused";
   const { t, fmt, tr } = useTr();
@@ -170,10 +174,10 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
       const active = activeKey && processing.instances[activeKey]?.enabled ? activeKey
         : specs.find(spec => processing.instances[spec.key]?.enabled && processing.instances[spec.key]?.roi)?.key;
       const selected = {...processing, instances: Object.fromEntries(Object.entries(processing.instances).map(([key,instance]) => [key,{...instance,enabled:instance.enabled && key===active}]))};
-      return maxLatticeSpotsPerRequest(prepareExposureSequence(selected, field, simulation));
+      return maxLatticeSpotsPerRequest(prepareExposureSequence(selected, field, simulation, adcHalfPeriod));
     }
     catch { return null; }
-  }, [processing, field, simulation, activeKey, specs]);
+  }, [processing, field, simulation, activeKey, specs, adcHalfPeriod]);
   const totalLimitMessage = selectedSpotCount !== null && selectedSpotCount > MAX_LATTICE_SPOTS_PER_REQUEST
     ? t("processing.exposure.totalLimit", { count: fmt(selectedSpotCount), limit: fmt(MAX_LATTICE_SPOTS_PER_REQUEST) })
     : "";
@@ -183,7 +187,7 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
       if (instance) {
         const candidate = { ...processing, instances: { ...instances, [key]: { ...instance, enabled: true } } };
         try {
-          const total = maxLatticeSpotsPerRequest(prepareExposureSequence(candidate, field, simulation));
+          const total = maxLatticeSpotsPerRequest(prepareExposureSequence(candidate, field, simulation, adcHalfPeriod));
           if (total > MAX_LATTICE_SPOTS_PER_REQUEST) {
             setLimitMessage(t("processing.exposure.selectionLimit", { count: fmt(total), limit: fmt(MAX_LATTICE_SPOTS_PER_REQUEST) }));
             return;
@@ -285,6 +289,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const scanField = useAppSelector(s => s.scan.roi);
   const lensLookup = useAppSelector(s => s.processing.lensLookup);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
+  const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const exposureState = useAppSelector(s => s.exposure);
   const [parametersOpen, setParametersOpen] = useState(false);
   useEffect(() => {
@@ -313,12 +318,12 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
     if (!instance?.roi || !lensLookup) return { passes: null, error: "" };
     try {
       return { error: "", passes: plannedPatternExposureMetrics(spec, instance.roi, instance.parameters, lensLookup, scanField, {
-        simulation, stairPresets, stairOverrides: instance.stairSteps,
+        simulation, adcHalfPeriod, stairPresets, stairOverrides: instance.stairSteps,
         defaultMaterial: spec.model === "StairCutModel" ? materials[0]?.name : activeMaterialName,
         materialRemovalRates,
       }).passes };
     } catch (error) { return { passes: null, error: error instanceof Error ? error.message : String(error) }; }
-  }, [spec, instance, lensLookup, scanField, simulation, stairPresets, materials, materialRemovalRates]);
+  }, [spec, instance, lensLookup, scanField, simulation, adcHalfPeriod, stairPresets, materials, materialRemovalRates]);
   const plannedPasses = planned.passes;
   if (!instance) return null;
   const materialBrightness = selectedMaterial?.brightness;
@@ -512,14 +517,20 @@ function ParameterField({
 }: { spec: ParameterSpec; label: string; value: ParameterValue; unit: string; pattern: PatternSpec; roi: PatternRoi | null; className?: string;
   disabled: boolean; onChange: (value: ParameterValue | string) => void }) {
   const { tr } = useTr();
-  const [text, setText] = useState(String(value));
+  const dwell = spec.name === "dwell" && (spec.type === "float" || spec.type === "int");
+  const displayValue = dwell ? Number(value) / US_PER_MS : value;
+  const displayUnit = dwell ? "ms" : unit;
+  const displaySpec: ParameterSpec = dwell ? {...spec, type: "float", step: spec.step / US_PER_MS,
+    min: spec.min == null ? null : spec.min / US_PER_MS,
+    max: spec.max == null ? null : spec.max / US_PER_MS} : spec;
+  const [text, setText] = useState(String(displayValue));
   // follow external changes (reload, another view of the same instance) without fighting half-typed input
   useEffect(() => {
-    if (spec.type === "int" || spec.type === "float") setText((cur) => (Number(cur) === value ? cur : String(value)));
-  }, [value, spec.type]);
+    if (spec.type === "int" || spec.type === "float") setText((cur) => (Number(cur) === displayValue ? cur : String(displayValue)));
+  }, [displayValue, spec.type]);
 
-  const withUnit = unit ? `${label} (${unit})` : label;
-  const error = patternParameterError(spec, text, pattern, roi);
+  const withUnit = displayUnit ? `${label} (${displayUnit})` : label;
+  const error = patternParameterError(displaySpec, text, pattern, roi);
   if (spec.type === "bool") {
     return (
       <label className="checkbox">
@@ -543,13 +554,13 @@ function ParameterField({
   return (
     <NumberStepperField
       className={className}
-      label={<>{label}{unit && <span className="pattern-card__unit"> ({unit})</span>}</>}
+      label={<>{label}{displayUnit && <span className="pattern-card__unit"> ({displayUnit})</span>}</>}
       value={text}
       disabled={disabled}
-      step={spec.step}
-      fractionDigits={spec.type === "float" ? 2 : 0}
-      min={spec.min ?? undefined}
-      max={spec.max ?? undefined}
+      step={displaySpec.step}
+      fractionDigits={dwell ? Math.max(2, (String(Number(text)).split(".")[1] ?? "").length) : spec.type === "float" ? 2 : 0}
+      min={displaySpec.min ?? undefined}
+      max={displaySpec.max ?? undefined}
       inputMode={spec.type === "int" ? "numeric" : "decimal"}
       invalid={error !== null}
       warning={error}
@@ -560,7 +571,9 @@ function ParameterField({
       ariaLabel={withUnit}
       onValueChange={(v) => {
         setText(v);
-        if (!patternParameterError(spec, v, pattern, roi)) onChange(v);
+        if (patternParameterError(displaySpec, v, pattern, roi)) return;
+        const stored = dwell ? dwellMicroseconds(Number(v)) : v;
+        if (!patternParameterError(spec, stored, pattern, roi)) onChange(stored);
       }}
     />
   );

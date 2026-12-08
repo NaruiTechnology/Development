@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {spawn} from "node:child_process";
 
-test("real backend defaults advertise persistent exposure capability", {timeout: 20000}, async () => {
+test("real backend advertises persistent exposure and accepts Profile Data delete preflights", {timeout: 20000}, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "exposure-defaults-"));
   const upstream = createServer((_req, res) => {
     res.writeHead(200, {"Content-Type": "application/json"});
@@ -51,6 +51,20 @@ test("real backend defaults advertise persistent exposure capability", {timeout:
     const defaults = await response!.json();
     assert.equal(defaults.exposure_cell_ranges, true, "upstream metadata is preserved");
     assert.equal(defaults.exposure_session_stream, true, "capability belongs on /api/defaults");
+
+    const origin = "http://localhost:5173";
+    const preflight = await fetch(`http://127.0.0.1:${port}/api/admin/iobeam/profile-data`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "DELETE",
+        "Access-Control-Request-Headers": "x-iobeam-auth",
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
+    assert.ok(preflight.headers.get("Access-Control-Allow-Methods")?.split(/\s*,\s*/).includes("DELETE"));
+    assert.ok(preflight.headers.get("Access-Control-Allow-Headers")?.toLowerCase().split(/\s*,\s*/).includes("x-iobeam-auth"));
   } finally {
     if (child.exitCode === null) {
       const exited = once(child, "exit"); child.kill("SIGTERM"); await exited;

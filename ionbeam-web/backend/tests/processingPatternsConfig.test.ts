@@ -73,7 +73,7 @@ test("all active patterns expose bounded recipe inputs and runtime readouts", ()
   const cfg = readProcessingPatterns(shipped);
   for (const pattern of cfg.patterns) {
     for (const name of ["beamCurrent", "depth", "dwell", "overlap"]) assert.ok(pattern.parameters.some(p => p.name === name));
-    assert.equal(pattern.parameters.find(p => p.name === "beamCurrent")?.default, 150);
+    assert.equal(pattern.parameters.find(p => p.name === "beamCurrent")?.default, pattern.key === "solidBox" ? 1000 : 150);
     assert.equal(pattern.parameters.find(p => p.name === "depth")?.label, "Depth");
     assert.deepEqual(pattern.readouts?.map(p => p.source), ["elapsed", "spotCount", "centerX", "centerY"]);
   }

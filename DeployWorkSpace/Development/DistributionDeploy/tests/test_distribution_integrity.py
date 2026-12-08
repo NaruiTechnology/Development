@@ -112,12 +112,14 @@ def make_workspace(base):
         "IobeamAdmin/Sql/008_pattern_recipe_editing.sql",
         "IobeamAdmin/Sql/009_pattern_recipe_history.sql",
         "IobeamAdmin/Sql/010_restore_technology_nodes.sql",
+        "IobeamAdmin/Sql/011_processing_catalogue.sql",
         "IobeamAdmin/Sql/012_custom_patterns.sql",
         "IobeamAdmin/Sql/013_pattern_gray_profiles.sql",
         "IobeamAdmin/Sql/014_technology_node_45nm.sql",
         "IobeamAdmin/Sql/015_profile_region_text.sql",
         "IobeamAdmin/Sql/016_profile_technology_node.sql",
         "IobeamAdmin/Sql/017_profile_transition_settings.sql",
+        "IobeamAdmin/Sql/018_profile_numeric_precision.sql",
         "Scripts/manage-local-system.sh",
     ):
         real[rel] = DEVELOPMENT / rel

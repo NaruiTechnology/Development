@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseLensLookup, lookupSpotSize } from "../.test-dist/lib/lensLookup.js";
+import { defaultParameters, dwellMicroseconds, resolveCatalogue, US_PER_MS } from "../.test-dist/lib/processingPatterns.js";
 import { pointSpacingUM, overlapPctFromSpacing, chargePerSpotNC, dosePerPass, passesForDose, doseFromDepth, depthFromDose,
   latticeSpec, latticeCells, countSpots, exposureSpots, planExposure, exposureVectorPoints } from "../.test-dist/lib/exposurePlan.js";
 
@@ -9,6 +10,25 @@ const lens = parseLensLookup(JSON.parse(readFileSync(new URL("../../../GlasgowDa
 const box = { model: "SolidBoxModel", caption: "Box" };
 const circle = { model: "CircleModel", caption: "Circle" };
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} != ${b}`);
+
+test("the field-tested Solid Box settings yield 23 passes with 0.50 ms dwell", async () => {
+  const {preparePatternExposure} = await import("../.test-dist/lib/patternExposure.js");
+  const old = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect",
+    parameters: Object.entries({width: 1, height: 1, dwell: 1, dose: 1, beamCurrent: 150, overlap: 50, axis: "x"})
+      .map(([name, value]) => ({name, default: value}))};
+  const [spec] = resolveCatalogue([old]).specs;
+  const parameters = defaultParameters(spec.parameters);
+  assert.deepEqual(parameters, {width: 5.70, height: 4.66, dwell: 500, dose: 7, beamCurrent: 1000, overlap: 50, axis: "x"});
+  assert.equal(parameters.dwell / US_PER_MS, 0.5);
+  assert.equal(dwellMicroseconds(0.500125), 500.125);
+  const roi = {x_start: 0, x_end: parameters.width, y_start: 0, y_end: parameters.height};
+  const result = preparePatternExposure(spec, roi, parameters, lens, {x_origin: 0, x_end: 20, y_origin: 0, y_end: 20});
+  assert.equal(result.lattice.dwell, 3999);
+  assert.equal(result.plan.passes, 23);
+  const custom = {...old, parameters: old.parameters.map(parameter =>
+    parameter.name === "dwell" ? {...parameter, default: 4} : parameter)};
+  assert.deepEqual(resolveCatalogue([custom]).specs, [custom]);
+});
 
 test("overlap and spacing follow OL = (d - s) / d from the FEI beam-overlap slide", () => {
   near(pointSpacingUM(0.035, 50), 0.0175);
@@ -204,5 +224,13 @@ test("dose controls passes by default, while Sr determines estimated depth and d
   const exact = preparePatternExposure(spec, roi, {...params, dwell: 1.125}, lens, fov);
   assert.equal(quantized.lattice.dwell, exact.lattice.dwell);
   assert.equal(quantized.plan.dosePerPass, exact.plan.dosePerPass);
+  for (const [halfPeriod, dwell, wireDwell, effectiveUS] of [
+    [3, 1, 7, 1], [3, 500, 3999, 500], [6, 1, 3, 1], [6, 1.01, 4, 1.25],
+  ]) {
+    const result = preparePatternExposure(spec, roi, {...params, dwell}, lens, fov, halfPeriod);
+    assert.equal(result.lattice.dwell, wireDwell);
+    assert.equal(result.dwellUS, effectiveUS);
+    assert.ok(Math.abs(result.plan.dosePerPass - plan.dosePerPass * effectiveUS) < 1e-12);
+  }
   assert.throws(() => preparePatternExposure(spec, roi, {...params, dose: 0}, lens, fov), /Dose/);
 });

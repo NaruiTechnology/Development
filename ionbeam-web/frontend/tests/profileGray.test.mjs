@@ -21,7 +21,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
   const parameters = {beamCurrent: 150, dwell: 1, overlap: 50, depth: 1e-8, dose: 1e-8, loops: 2};
   const box = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect", icon: "patternSolidBox",
     parameters: Object.entries(parameters).map(([name, value]) =>
-      ({name, label: name, type: "float", default: value}))};
+      ({name, label: name, type: "float", default: value, ...(name === "dwell" ? {unit: "us", min: 0.125, max: 8192, step: 0.125} : {})}))};
   let production = false;
   let store, spotPositions, renderer;
   const browserEvents = new EventTarget();
@@ -241,6 +241,12 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, true);
     await act(async () => parametersCard().findByProps({className: "pattern-parameters-card__toggle"}).props.onClick());
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, false);
+    const dwell = () => parametersCard().findByProps({"aria-label": "Dwell (ms)"});
+    assert.equal(dwell().props.value, "0.001");
+    await act(async () => dwell().props.onChange({target: {value: "0.50"}}));
+    assert.equal(store.getState().processing.instances.profile.parameters.dwell, 500);
+    await act(async () => dwell().props.onChange({target: {value: "0.001"}}));
+    assert.equal(store.getState().processing.instances.profile.parameters.dwell, 1);
     await act(async () => renderer.root.findByProps({role: "toolbar"})
       .findByProps({"aria-label": "Profile"}).props.onClick());
     assert.equal(profileNode().props.value, "45nm");

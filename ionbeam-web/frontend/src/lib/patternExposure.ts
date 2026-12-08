@@ -16,10 +16,18 @@ export interface PreparedPatternExposure {
   beamVoltageKV: number;
   beamCurrentPA: number;
   spotSizeNM: number;
+  dwellUS: number;
+}
+
+function patternDwell(requestedUS: number, adcHalfPeriod?: number) {
+  const sampleUS = estimateRevC3ScanTiming(1, 0, adcHalfPeriod).samplePeriodNs / 1000;
+  const conversions = Math.ceil(requestedUS / sampleUS);
+  return {conversions, dwellUS: conversions * sampleUS};
 }
 
 /** Nominal depth per pass for replay calibration when the original footprint is unavailable. */
-export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: LensLookup, removalRate: number): number | null {
+export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: LensLookup, removalRate: number,
+  adcHalfPeriod?: number): number | null {
   const beamCurrent = Number(parameters.beamCurrent);
   const dwell = Number(parameters.dwell);
   const overlap = Number(parameters.overlap);
@@ -29,7 +37,7 @@ export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: Len
   if (!voltage) return null;
   const spot = lookupSpotSize(lookup, voltage, beamCurrent);
   if (spot.status !== "exact" || spot.spotSizeUM === null) return null;
-  const dose = dosePerPass(beamCurrent, Math.ceil(dwell / 0.125) * 0.125, pointSpacingUM(spot.spotSizeUM, overlap));
+  const dose = dosePerPass(beamCurrent, patternDwell(dwell, adcHalfPeriod).dwellUS, pointSpacingUM(spot.spotSizeUM, overlap));
   const depth = 1000 * depthFromDose(dose, removalRate);
   return Number.isFinite(depth) && depth > 0 ? depth : null;
 }
@@ -37,13 +45,14 @@ export function nominalDepthPerPassNM(parameters: PatternParameters, lookup: Len
 /** Build a shape-only exposure plan. Scan zoom, ROI-scan state, image resolution, image dwell,
  * and image scan path are deliberately absent from this API. Pattern world coordinates are µm. */
 export function preparePatternExposure(spec: PatternSpec, shape: PatternRoi, parameters: Record<string, unknown>,
-  lookup: LensLookup, fov: Pick<ROIState, "x_origin" | "x_end" | "y_origin" | "y_end" | "scanGeometry">): PreparedPatternExposure {
+  lookup: LensLookup, fov: Pick<ROIState, "x_origin" | "x_end" | "y_origin" | "y_end" | "scanGeometry">,
+  adcHalfPeriod?: number): PreparedPatternExposure {
   const beamCurrentPA = Number(parameters.beamCurrent);
   const requestedDwellUS = Number(parameters.dwell);
   if (!Number.isFinite(requestedDwellUS) || requestedDwellUS <= 0 || requestedDwellUS > 8192)
     throw new Error(`${spec.caption}: dwell must be between 0 and 8192 µs.`);
-  const dwellTicks = Math.ceil(requestedDwellUS / 0.125);
-  const dwellUS = dwellTicks * 0.125;
+  const {conversions, dwellUS} = patternDwell(requestedDwellUS, adcHalfPeriod);
+  if (conversions > 65536) throw new Error(`${spec.caption}: dwell exceeds 65536 ADC conversions.`);
   const overlapPct = Number(parameters.overlap);
   // Stair Cut supplies a calibrated dose per step; ordinary patterns use
   // their entered dose. Legacy catalogues without Dose use the catalogue default.
@@ -71,9 +80,9 @@ export function preparePatternExposure(spec: PatternSpec, shape: PatternRoi, par
         return { x: Math.max(0, Math.min(16383, dx)), y: Math.max(0, Math.min(16383, dy)) };
       } }
     : linearDacMap(fov);
-  const lattice = buildLatticeRequest(shape, plan, dwellTicks - 1, map,
+  const lattice = buildLatticeRequest(shape, plan, conversions - 1, map,
     { widthUM, heightUM }, axis, spec.model === "OpenBoxModel" ? Number(parameters.lineWidth ?? 0) : undefined);
-  return { plan, lattice, beamVoltageKV, beamCurrentPA, spotSizeNM: spot.spotSizeNM };
+  return { plan, lattice, beamVoltageKV, beamCurrentPA, spotSizeNM: spot.spotSizeNM, dwellUS };
 }
 
 /** Estimate conversion time from the submitted DAC grid before dwell merging. */
@@ -187,14 +196,14 @@ export function plannedPatternExposureMetrics(spec: PatternSpec, shape: PatternR
   const stair = spec.model === "StairCutModel", cleaning = spec.model === "CleaningLineModel";
   const selectedSr = options.defaultMaterial ? options.materialRemovalRates?.[options.defaultMaterial] : undefined;
   const plannedParameters = stair ? parameters : { ...parameters, removalRate: selectedSr ?? parameters.removalRate };
-  const base = stair ? null : preparePatternExposure(spec, shape, plannedParameters, lookup, fov);
+  const base = stair ? null : preparePatternExposure(spec, shape, plannedParameters, lookup, fov, options.adcHalfPeriod);
   const steps = stair ? stairExposureSteps(shape, plannedParameters, options.stairOverrides, options.defaultMaterial, options.materialRemovalRates, options.stairPresets)
     : cleaning ? cleaningExposureSteps(shape, plannedParameters, base!.plan.spacingUM)
     : options.simulation ? simulationExposureSteps(spec, shape, plannedParameters, base!.plan.spacingUM)
     : [{shape, parameters: plannedParameters}];
   return steps.reduce<{spotCount: number; spotCountExact: boolean; beamOnS: number; passes: number}>((total, step) => {
     const {plan, lattice} = stair || cleaning || options.simulation
-      ? preparePatternExposure(spec, step.shape, step.parameters, lookup, fov)
+      ? preparePatternExposure(spec, step.shape, step.parameters, lookup, fov, options.adcHalfPeriod)
       : base!;
     return {spotCount: total.spotCount + plan.count, spotCountExact: total.spotCountExact && plan.countExact,
       beamOnS: total.beamOnS + latticeBeamOnSeconds(lattice, options.adcHalfPeriod), passes: total.passes + plan.passes};

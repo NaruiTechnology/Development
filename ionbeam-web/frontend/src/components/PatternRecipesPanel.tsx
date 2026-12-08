@@ -8,6 +8,7 @@ import { apiUrl } from "../lib/backendUrl";
 import { readJsonResponse } from "../lib/readJsonResponse";
 import { normalizeRecipeImport, patternRecipeApi, type RecipeDocument } from "../lib/patternRecipeApi";
 import { type StairRecipeDefaults } from "../lib/stairRecipe";
+import { US_PER_MS, dwellMicroseconds } from "../lib/processingPatterns";
 import type { EquipmentRow } from "../lib/equipmentModel";
 import { useAppDispatch } from "../store";
 import { fetchProcessingPatterns } from "../store/processingSlice";
@@ -135,10 +136,11 @@ export function PatternRecipesPanel({equipment, initialEquipmentId, canManage, o
       </div>
       <fieldset disabled={blocked}><legend>{t("recipes.defaults")}</legend><div className="button-row">
         {(["dwellUS", "overlapPercent", "passes"] as const).map(field => <label key={field}>{t(`recipes.${field}`)}
-          <NumberStepperInput value={collection.stepDefaults[field]} disabled={blocked} ariaLabel={t(`recipes.${field}`)}
-            step={field === "dwellUS" ? 0.125 : 1} min={field === "dwellUS" ? 0.125 : field === "passes" ? 1 : 0}
-            max={field === "dwellUS" ? 8192 : field === "passes" ? 10000 : 99}
-            onValueChange={value => editDefault(field, Number(value))}/></label>)}
+          <NumberStepperInput value={field === "dwellUS" ? collection.stepDefaults.dwellUS / US_PER_MS : collection.stepDefaults[field]}
+            disabled={blocked} ariaLabel={t(`recipes.${field}`)}
+            step={field === "dwellUS" ? 0.125 / US_PER_MS : 1} min={field === "dwellUS" ? 0.125 / US_PER_MS : field === "passes" ? 1 : 0}
+            max={field === "dwellUS" ? 8192 / US_PER_MS : field === "passes" ? 10000 : 99}
+            onValueChange={value => editDefault(field, field === "dwellUS" ? dwellMicroseconds(Number(value)) : Number(value))}/></label>)}
         <label>{t("recipes.after")} <select className="select" value={collection.stepDefaults.after} onChange={e => editDefault("after", e.target.value)}>
           {(["none", "view", "viewPause"] as const).map(value => <option key={value} value={value}>{t(`recipes.after.${value}`)}</option>)}
         </select></label>

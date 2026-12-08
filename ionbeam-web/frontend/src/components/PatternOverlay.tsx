@@ -4,7 +4,7 @@
  * It takes over the canvas pointer while the Processing tab is open: the operator draws the ROI of the selected
  * pattern, and every pattern's ROI is painted over the image.
  *
- *   rect     drag a rectangle
+ *   rect     drag a rectangle, or click to place the first Solid Box or Profile at its configured size
  *   circle   drag from the centre to the radius; release to finish
  *   ring     drag from the centre to the outer circle; drag the inner-radius handle to adjust the hole
  *            (both circles share the centre; Esc / right-click cancels)
@@ -435,7 +435,18 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
       d.pressed = null;
     } else if (d.kind === "rect") {
       const rectangle = rectangleFromDrag(d.start, p);
+      const instance = instances[active.key];
       if (rectangle) commit(rectangle);
+      else if (instance && !instance.roi && (instance.typeKey === "solidBox" || instance.typeKey === PROFILE_PATTERN_KEY) &&
+        Math.max(Math.abs(p.x - d.start.x), Math.abs(p.y - d.start.y)) < DRAG_THRESHOLD) {
+        const {x, y} = api.toWorld(d.start);
+        const width = Number(instance.parameters.width);
+        const height = Number(instance.parameters.height);
+        const box = {x_start: x - width / 2, x_end: x + width / 2, y_start: y - height / 2, y_end: y + height / 2};
+        if (width > 0 && height > 0 && box.x_start >= Math.min(roi.x_origin, roi.x_end) &&
+          box.x_end <= Math.max(roi.x_origin, roi.x_end) && box.y_start >= Math.min(roi.y_origin, roi.y_end) &&
+          box.y_end <= Math.max(roi.y_origin, roi.y_end)) commit(box);
+      }
       draft.current = null;
     } else if (d.kind === "circle" || d.kind === "ring") {
       const moved = Math.hypot(p.x - d.centerCanvas.x, p.y - d.centerCanvas.y);

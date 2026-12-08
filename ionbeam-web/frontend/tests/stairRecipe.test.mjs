@@ -149,8 +149,9 @@ test("Stair cut card renders a per-step table and edits only the chosen step", a
     assert.ok(guided.findAllByProps({ "aria-label": "Stair cut: Workflow" }).length > 0, "workflow selector lives inside the Scan-only section");
     assert.equal(guided.props.open, false, "closed while the default workflow is selected");
     assert.equal(renderer.root.findAllByProps({ "aria-label": "Stair cut Step 2: After step" }).length > 0, true);
-    const dwell3 = () => renderer.root.findByProps({ "aria-label": "Stair cut Step 3: Dwell (µs)" });
-    await act(async () => { dwell3().props.onChange({ target: { value: "4" } }); });
+    const dwell3 = () => renderer.root.findByProps({ "aria-label": "Stair cut Step 3: Dwell (ms)" });
+    assert.equal(dwell3().props.placeholder, "0.001");
+    await act(async () => { dwell3().props.onChange({ target: { value: "0.004" } }); });
     assert.deepEqual(store.getState().processing.instances.stairs.stairSteps[2], { dwell: 4 });
     assert.deepEqual(store.getState().processing.instances.stairs.stairSteps[0], {});
     await act(async () => { dwell3().props.onChange({ target: { value: "" } }); });
