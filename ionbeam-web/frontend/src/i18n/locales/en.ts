@@ -1665,6 +1665,7 @@ export const en = {
   "processing.run.title": "Run the enabled pattern exposure lattices",
   "processing.parameters": "Parameters",
   "processing.exposureAxis": "Direction",
+  "processing.exposure.repeat": "Repeat",
   "processing.exposureAxis.x": "X",
   "processing.exposureAxis.y": "Y",
   "processing.stair.on": "On",

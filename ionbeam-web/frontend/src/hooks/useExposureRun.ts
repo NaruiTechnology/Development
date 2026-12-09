@@ -351,6 +351,8 @@ export function useExposureRun() {
   async function start({ registerMilling = false } = {}) {
     if (running.current) return;
     const snapshot = store.getState();
+    const repeatCount = Number.isSafeInteger(snapshot.exposure.repeat)
+      ? Math.min(1000, Math.max(1, snapshot.exposure.repeat)) : 1;
     const milling = snapshot.exposure.mode === "milling";
     const advancedMilling = milling && registerMilling;
     const simulationConfigured = snapshot.status.defaults?.is_production === false;
@@ -393,7 +395,7 @@ export function useExposureRun() {
         if (replayPattern && profileKey) {
           dispatch(profileRunStarted({key: profileKey, patternKey: replayPattern}));
           dispatch(exposurePrepared([]));
-          await replayProfileImages(signal, sample => dispatch(profileSampleRecorded({key: profileKey, sample})));
+          await replayProfileImages(signal, sample => dispatch(profileSampleRecorded({key: profileKey, sample})), repeatCount);
           return;
         }
       }
@@ -630,20 +632,25 @@ export function useExposureRun() {
         await captureProfile(0, 0, undefined, 0);
       }
       if (cancelled.current) return;
-      dispatch(exposurePrepared(plannedEntries.map(e => e.node)));
+      dispatch(exposurePrepared(plannedEntries.map(e => e.node.exposure
+        ? {...e.node, exposure: {...e.node.exposure,
+          plan: {...e.node.exposure.plan, passes: e.node.exposure.plan.passes * repeatCount}}}
+        : e.node)));
       // Yield so the pattern cards can render their calculated spot counts before the first lattice starts.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       if (cancelled.current) return;
       const millingSources = new Map<string, VectorRequest>();
-      const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
-      let upcoming = rounds.next();
       let pass = 0;
       let completedProfilePasses = 0;
       const timingTotals = {captureMs: 0, matchMs: 0, exposureMs: 0, otherMs: 0, cycleMs: 0};
       let timedPasses = 0;
-      while (!upcoming.done) {
+      for (let repeatCycle = 0; repeatCycle < repeatCount && !cancelled.current; repeatCycle++) {
+        const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
+        let upcoming = rounds.next();
+        while (!upcoming.done) {
         const round = upcoming.value;
         upcoming = rounds.next();
+        const processDone = upcoming.done === true && repeatCycle + 1 === repeatCount;
         if (cancelled.current) break;
         pass++;
         const cycleStarted = performance.now();
@@ -768,7 +775,9 @@ export function useExposureRun() {
         for (const {run} of queues) {
           if (!skipped.has(run.entry.node.id)) dispatch(exposurePassCompleted(run.entry.node.id));
         }
-        const finished = queues.filter(({run}) => run.final && !skipped.has(run.entry.node.id)).map(({run}) => run.entry.node);
+        const finished = processDone
+          ? queues.filter(({run}) => run.final && !skipped.has(run.entry.node.id)).map(({run}) => run.entry.node)
+          : [];
         for (const node of finished) dispatch(exposureStepCompleted(node.id));
         // Automatic View runs once after each completed exposure pass/round.
         // Parallel patterns share the View at their common round boundary.
@@ -777,19 +786,20 @@ export function useExposureRun() {
         let pauseForReview = false;
         if (automaticViewEnabled && exposedRound && !viewPending.current) {
           viewPending.current = true;
-          pauseForReview = store.getState().exposure.pauseAfterView && !upcoming.done;
+          pauseForReview = store.getState().exposure.pauseAfterView && !processDone;
           dispatch(exposureViewChanged({phase: "queued"}));
         }
         if (exposedRound && captureProfile) {
           completedProfilePasses++;
-          if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, upcoming.done === true))
+          if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, processDone))
             await captureProfile(pass, null, alignment?.correction?.dac,
               profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
         const pauseNode = finished.find(n => n.exposure?.after === "viewPause");
         // Nothing left to expose: pausing after the last step would only delay completion.
-        if (pauseNode && !upcoming.done && !cancelled.current) await waitForResume(pauseNode.id);
+        if (pauseNode && !processDone && !cancelled.current) await waitForResume(pauseNode.id);
+        }
       }
       await profileAnalysisQueue;
     } catch (e) { if (!cancelled.current) failure = e instanceof Error ? e.message : String(e); }

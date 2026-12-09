@@ -1611,6 +1611,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.run.title": "執行已啟用圖案的曝光晶格",
   "processing.parameters": "參數",
   "processing.exposureAxis": "方向",
+  "processing.exposure.repeat": "重複",
   "processing.exposureAxis.x": "X",
   "processing.exposureAxis.y": "Y",
   "processing.stair.on": "啟用",

@@ -11,11 +11,18 @@ test("profile creation is opt-in, excludes Stair Cut, and captures the final pas
   let renderer;
   try {
     const {shouldCreateProfile, shouldCaptureProfilePass} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
-    const {default: reducer, setProfileCreation, setProfileCaptureInterval, exposurePreparing} =
+    const {default: reducer, setProfileCreation, setProfileCaptureInterval, setExposureRepeat, exposurePreparing} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     let state = reducer(undefined, {type: "init"});
     assert.equal(state.profileCreation, false);
     assert.equal(state.profileCaptureInterval, 1);
+    assert.equal(state.repeat, 1);
+    state = reducer(state, setExposureRepeat(2));
+    assert.equal(state.repeat, 2);
+    state = reducer(state, setExposureRepeat(0));
+    assert.equal(state.repeat, 2);
+    state = reducer(state, setExposureRepeat(1001));
+    assert.equal(state.repeat, 2);
     assert.equal(shouldCaptureProfilePass(1, state.profileCaptureInterval, false), true);
     assert.equal(shouldCreateProfile(true, state.profileCreation, "SolidBoxModel"), false);
     state = reducer(state, setProfileCreation(true));

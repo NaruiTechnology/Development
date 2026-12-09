@@ -1606,6 +1606,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.run.title": "运行已启用图案的曝光晶格",
   "processing.parameters": "参数",
   "processing.exposureAxis": "方向",
+  "processing.exposure.repeat": "重复",
   "processing.exposureAxis.x": "X",
   "processing.exposureAxis.y": "Y",
   "processing.stair.on": "启用",

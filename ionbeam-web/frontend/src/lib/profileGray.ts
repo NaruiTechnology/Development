@@ -358,17 +358,20 @@ function waitForNextImage(signal: AbortSignal) {
   });
 }
 
-export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample) => void) {
+export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample) => void, repeat = 1) {
   const {images, depthsNM, technologyNodeNM} = await (await profileResponse("", signal)).json() as {
     images: string[]; depthsNM?: Record<string, number>; technologyNodeNM?: number;
   };
   if (!images.length) throw new Error("No PNG files found in unitest/Profile.");
   const comparison = new ProfileComparison();
-  for (const [index, name] of images.entries()) {
-    const response = await profileResponse(`/${encodeURIComponent(name)}`, signal);
-    const {gray, width, height} = await pngPixels(response, signal);
-    onMeasurement({image: name, replayIndex: index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
-      ...comparison.measure(gray, width, height)});
-    if (index + 1 < images.length) await waitForNextImage(signal);
+  const repeatCount = Number.isSafeInteger(repeat) ? Math.min(1000, Math.max(1, repeat)) : 1;
+  for (let cycle = 0; cycle < repeatCount; cycle++) {
+    for (const [index, name] of images.entries()) {
+      const response = await profileResponse(`/${encodeURIComponent(name)}`, signal);
+      const {gray, width, height} = await pngPixels(response, signal);
+      onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
+        ...comparison.measure(gray, width, height)});
+      if (index + 1 < images.length || cycle + 1 < repeatCount) await waitForNextImage(signal);
+    }
   }
 }

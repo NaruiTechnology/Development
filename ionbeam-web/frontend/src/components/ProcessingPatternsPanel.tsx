@@ -27,10 +27,10 @@ import {
   type RingRoi,
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
-import { setProfileExpanded } from "../store/exposureSlice";
+import { setExposureRepeat, setProfileExpanded } from "../store/exposureSlice";
 import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
-import { NumberStepperField } from "./NumberStepperField";
+import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
 import { PatternTableCustom, PatternTableTabs, usePatternTableTab } from "./PatternTable";
 import { DefaultPatternWedges } from "./DefaultPatternWedges";
@@ -431,6 +431,23 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
                   onChange={value => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))} />}
               </div>
             ))}
+            <label className="pattern-parameters-card__step pattern-parameters-card__step--repeat">
+              <span>{t("processing.exposure.repeat")}</span>
+              <NumberStepperInput
+                value={exposureState.repeat}
+                min={1}
+                max={1000}
+                step={1}
+                inputMode="numeric"
+                ariaLabel={t("processing.exposure.repeat")}
+                disabled={disabled || ["preparing", "running", "paused", "stopping"].includes(exposureState.phase)}
+                onValueChange={value => {
+                  const repeat = Number(value);
+                  if (Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 1000)
+                    dispatch(setExposureRepeat(repeat));
+                }}
+              />
+            </label>
             <fieldset className="pattern-axis-field pattern-card__axis pattern-parameters-card__direction" disabled={disabled}>
               <legend>{t("processing.exposureAxis")}</legend>
               {(["x", "y"] as const).map((axis) => {
