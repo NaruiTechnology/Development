@@ -1,16 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import React from "react";
+import { Provider } from "react-redux";
+import { act, create } from "react-test-renderer";
 import {createServer} from "vite";
 
 test("profile creation is opt-in, excludes Stair Cut, and captures the final pass", async () => {
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
+  let renderer;
   try {
     const {shouldCreateProfile, shouldCaptureProfilePass} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {default: reducer, setProfileCreation, setProfileCaptureInterval, exposurePreparing} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     let state = reducer(undefined, {type: "init"});
     assert.equal(state.profileCreation, false);
+    assert.equal(state.profileCaptureInterval, 1);
+    assert.equal(shouldCaptureProfilePass(1, state.profileCaptureInterval, false), true);
     assert.equal(shouldCreateProfile(true, state.profileCreation, "SolidBoxModel"), false);
     state = reducer(state, setProfileCreation(true));
     for (const model of ["SolidBoxModel", "OpenBoxModel", "LineModel", "CleaningLineModel", "CircleModel", "RingModel", "FreeHandModel"])
@@ -22,5 +28,15 @@ test("profile creation is opt-in, excludes Stair Cut, and captures the final pas
       shouldCaptureProfilePass(pass, state.profileCaptureInterval, pass === 7)), [3, 6, 7]);
     state = reducer(state, exposurePreparing());
     assert.equal(reducer(state, setProfileCreation(false)).profileCreation, true, "locked during a run");
-  } finally { await vite.close(); }
+    const {store} = await vite.ssrLoadModule("/src/store/index.ts");
+    const {PatternProfilePanel} = await vite.ssrLoadModule("/src/components/PatternProfilePanel.tsx");
+    await act(async () => {
+      renderer = create(React.createElement(Provider, {store}, React.createElement(PatternProfilePanel)));
+    });
+    await act(async () => renderer.root.findByProps({role: "switch"}).props.onChange({target: {checked: true}}));
+    assert.equal(renderer.root.findByProps({"aria-label": "Capture every N passes"}).props.value, "1");
+  } finally {
+    if (renderer) await act(async () => renderer.unmount());
+    await vite.close();
+  }
 });

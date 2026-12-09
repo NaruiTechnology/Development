@@ -13,6 +13,21 @@ test("Profile replays in simulation while other patterns expose and analyze Live
   const rawCaptureWindows = [];
   const replayRequests = [];
   const database = new Map();
+  let deferDrawing = false;
+  let nextDrawing = 0;
+  const drawings = new Map();
+  const draw = id => {
+    const callback = drawings.get(id);
+    drawings.delete(id);
+    callback?.();
+  };
+  let failNextProfileRead = false;
+  let nextProfileRead;
+  const holdProfileRead = () => {
+    let release;
+    nextProfileRead = new Promise(resolve => { release = resolve; });
+    return release;
+  };
   const materials = [
     {name: "Si", caption: "Silicon", brightness: 1, removalRateUM3PerNC: 0.27, grayValueRange: [70, 100]},
     {name: "Al", caption: "Aluminium", brightness: 1.47, removalRateUM3PerNC: 1, grayValueRange: [110, 140]},
@@ -33,6 +48,13 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     location: {hostname: "example.test", protocol: "http:", host: "example.test"},
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
     setInterval, clearInterval, setTimeout, clearTimeout,
+    requestIdleCallback(callback) {
+      const id = ++nextDrawing;
+      drawings.set(id, callback);
+      if (!deferDrawing) queueMicrotask(() => draw(id));
+      return id;
+    },
+    cancelIdleCallback: id => drawings.delete(id),
     addEventListener: browserEvents.addEventListener.bind(browserEvents),
     removeEventListener: browserEvents.removeEventListener.bind(browserEvents),
     dispatchEvent: browserEvents.dispatchEvent.bind(browserEvents),
@@ -51,6 +73,13 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       if (options.method === "PUT") {
         database.set(search, JSON.parse(options.body));
         return new Response(null, {status: 204});
+      }
+      const read = nextProfileRead;
+      nextProfileRead = undefined;
+      if (read) await read;
+      if (failNextProfileRead) {
+        failNextProfileRead = false;
+        return Response.json({error: "Database temporarily unavailable"}, {status: 503});
       }
       return Response.json({document: database.get(search) ?? null});
     }
@@ -135,10 +164,15 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     ({store} = await vite.ssrLoadModule("/src/store/index.ts"));
     ({millingSpotPositions: spotPositions} = await vite.ssrLoadModule("/src/lib/millingLiveView.ts"));
     const {nearestGrayMaterials} = await vite.ssrLoadModule("/src/lib/materialGrayLookup.ts");
-    const {ProfileComparison, profileRegionalTransition, profileTransitionEvidence} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
+    const {closestProfileMaterial, ProfileComparison, profileRegionalTransition, profileTransitionEvidence} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
     const profileTransition = (samples, index) => profileTransitionEvidence(samples, index)?.kind ?? null;
     assert.deepEqual(nearestGrayMaterials(105, materials).materials.map(material => material.name), ["Si", "Al"]);
     assert.equal(nearestGrayMaterials(90, [{name: "SiO2", grayValueRange: null}]), null);
+    assert.equal(closestProfileMaterial({grayLevel: 80}, materials, 1.47), "Si");
+    assert.equal(closestProfileMaterial({grayLevel: 80,
+      structure: {floor: 80, peak: 120, brightFraction: 0.2}}, materials, 1.47), "Al");
+    assert.equal(closestProfileMaterial({grayLevel: 80,
+      structure: {floor: 80, peak: 120, brightFraction: 0.05}}, materials, 1.47), "Si");
     const trial = lastGray => {
       const comparison = new ProfileComparison();
       return [0, 2, 0, 2, 2, 2].map((noise, pass) => {
@@ -235,6 +269,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const replayTable = grayscaleBody().findByProps({className: "profile-gray__table"});
     assert.equal(replayTable.findByType("caption").props.children, "Layer transition list");
     assert.equal(replayTable.findByProps({scope: "rowgroup"}).props.children, "2");
+    assert.deepEqual(replayTable.findAllByProps({className: "select profile-gray__material"})
+      .map(select => select.props.value), ["Si", "Al", "Al"]);
     assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
     const parametersCard = () => grayscaleBody().findByProps({className: "pattern-parameters-card"});
     const profileNode = () => renderer.root.findByProps({className: "field pattern-technical-node"}).findByType("select");
@@ -271,6 +307,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const replayQuery = `?${new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", technologyNode: "7nm"})}`;
     assert.equal(Number(database.get(replayQuery).replayDepth.first), firstOxideLayerDefaultNM("7nm"));
     assert.equal(database.get(replayQuery).samples[1].recordedDepthNM, 4);
+    assert.equal(database.get(replayQuery).samples[1].materialMatches, undefined);
     database.delete(replayQuery);
     const {LensLookup: lensLookup, Patterns: configuredPatterns} = JSON.parse(readFileSync(new URL(
       "../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
@@ -311,6 +348,9 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       ["120", " → ", "90"]);
     const list = comparison().findByType("table");
     assert.equal(list.findByType("caption").props.children, "Layer transition list");
+    assert.ok(list.findAllByType("th").some(th => th.props.title === "Material"));
+    assert.deepEqual(list.findByType("tbody").findAllByType("tr").map(row =>
+      row.findAllByType("td").at(-4).findByType("select").props.value), ["Al", "Si", "Si"]);
     assert.equal(list.parent.parent.type, "figure", "the table is visible in the figure without opening a disclosure");
     const grayLevels = table => table.findByType("tbody").findAllByType("tr")
       .map(row => row.findAllByType("td").at(-3).props.children);
@@ -355,6 +395,17 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const savedRadios = value => savedInputs().filter(input => input.props.value === value);
     const savedCheckboxes = () => savedInputs().filter(input => input.props.type === "checkbox");
     assert.equal(button("Save").props.disabled, true, "an unchanged saved plot needs no save");
+    const savedMaterialSelects = () => comparison().findByType("table").findAllByProps({className: "select profile-gray__material"});
+    await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: "Al"}}));
+    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Al", "Al", "Al"]);
+    assert.equal(button("Save").props.disabled, false);
+    await click("Save");
+    assert.deepEqual(database.get(savedQuery).samples[2].materialMatches, ["Al"]);
+    assert.equal(savedMaterialSelects()[2].findByProps({value: ""}).props.children, "Closest match");
+    await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: ""}}));
+    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Al", "Si", "Si"]);
+    await click("Save");
+    assert.equal(database.get(savedQuery).samples[2].materialMatches, undefined);
     await act(async () => savedRadios("link")[1].props.onChange());
     assert.equal(button("Save").props.disabled, false, "an Action edit enables Save without a live run");
     assert.deepEqual(savedRadios("link").map(input => input.props.checked), [false, true]);
@@ -379,9 +430,24 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(button("Load saved plot").props.disabled, true, "an empty saved record cannot be loaded");
     assert.equal(grayscaleBody().findAllByProps({className: "profile-gray"}).length, 0,
       "another SCAN region does not display or reload this run");
+    const loadingPlot = () => grayscaleBody().findByProps({"aria-label": "Loading saved plot"});
+    const releaseInitialRead = holdProfileRead();
+    failNextProfileRead = true;
     await act(async () => setSelectedEquipmentId(7, "Beijing(北京)"));
+    assert.equal(loadingPlot().findByType("img").props.width, 20);
+    await act(async () => releaseInitialRead());
+    assert.match(grayscaleBody().findByProps({role: "alert"}).props.children, /Database temporarily unavailable/);
+    assert.equal(button("Load saved plot").props.disabled, false, "a failed first load leaves retry available");
+    deferDrawing = true;
+    await click("Load saved plot");
+    assert.ok(comparison().findByType("table"));
+    assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
+      "the table renders before the deferred saved plot replaces the live plot");
+    deferDrawing = false;
+    await act(async () => { for (const id of drawings.keys()) draw(id); });
+    assert.equal(grayscaleBody().findAllByProps({role: "alert"}).length, 0);
     assert.equal(button("Unload saved plot").props["aria-pressed"], true,
-      "reopening the Profile scope loads the saved document from the database");
+      "retrying loads the saved document from the database");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
     await act(async () => {
       store.dispatch(profileSampleRecorded({key: key(), sample: {...samples().at(-1), pass: 3, contrastJump: 0}}));
@@ -391,7 +457,17 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
       "the first toggle hides the database plot");
+    const releaseManualRead = holdProfileRead();
     await click("Load saved plot");
+    const plotActions = grayscaleBody().findByProps({className: "profile-gray__actions"});
+    assert.equal(plotActions.children[0].type, "button");
+    assert.equal(plotActions.children[1].findByType("img").props.width, 20);
+    assert.equal(plotActions.children[2].type, "button");
+    assert.equal(button("Unload saved plot").props.disabled, true);
+    assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}),
+      "the last loaded plot is visible before the database refresh returns");
+    await act(async () => releaseManualRead());
+    assert.equal(grayscaleBody().findAllByProps({"aria-label": "Loading saved plot"}).length, 0);
     assert.equal(samples().length, 4, "loading a snapshot preserves the live plot in memory");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), "saved contrast is overlaid in red");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), "saved gray level is overlaid in red");
@@ -477,7 +553,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, null, null]);
     assert.deepEqual(samples().map(sample => sample.cumulativeDose), [0, plan.dosePerPass, 2 * plan.dosePerPass]);
     assert.equal(comparison().findAllByType("title").length, 0);
-    assert.ok(comparison().findByType("table").findByProps({colSpan: 7}),
+    assert.ok(comparison().findByType("table").findByProps({colSpan: 8}),
       "a plot with no detected transitions displays the empty table row");
     assert.equal(comparison().findAllByProps({className: "profile-gray__replay-depth"}).length, 0);
 

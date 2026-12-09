@@ -23,7 +23,7 @@ export function nearestGrayMaterials<T extends GrayMaterial>(gray: number | null
   return nearest.length ? {materials: nearest, distance} : null;
 }
 
-interface BrightnessMaterial extends GrayMaterial {
+export interface BrightnessMaterial extends GrayMaterial {
   /** Gray brightness relative to silicon (1.0). */
   brightness: number;
 }

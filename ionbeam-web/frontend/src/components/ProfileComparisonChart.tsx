@@ -1,12 +1,14 @@
-import { createContext, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
+  type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
+import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
-import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidence, profileRegionalTransition, profileStepResponse,
+import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidence, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
@@ -16,13 +18,29 @@ import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, 
   type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
   type ProfileTransitionSettings } from "../store/exposureSlice";
 import { Icon } from "./Icon";
+import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
 const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
-const TRANSITION_COLUMNS = ["Id", "Select", "Action", "Measurement", "GrayLevel", "ContrastJump", "Depth"] as const;
+const TRANSITION_COLUMNS = ["Id", "Select", "Action", "Measurement", "Material", "GrayLevel", "ContrastJump", "Depth"] as const;
 export const ProfileMessagesHost = createContext<HTMLDivElement | null>(null);
+
+function DeferredProfilePlot({render}: {render: () => ReactNode}) {
+  const [plot, setPlot] = useState<ReactNode>(null);
+  useEffect(() => {
+    // The table has committed by the time drawing is scheduled.
+    const draw = () => startTransition(() => setPlot(render()));
+    if (typeof window.requestIdleCallback === "function") {
+      const task = window.requestIdleCallback(draw, {timeout: 200});
+      return () => window.cancelIdleCallback(task);
+    }
+    const task = setTimeout(draw, 0);
+    return () => clearTimeout(task);
+  }, [render]);
+  return <>{plot}</>;
+}
 
 export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
@@ -42,8 +60,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
-  const [savedAvailable, setSavedAvailable] = useState(false);
+  const lastSavedSeries = useRef<ReturnType<typeof buildProfileSeries> | null>(null);
+  const manualPlotRead = useRef<AbortController | null>(null);
+  const [savedAvailable, setSavedAvailable] = useState<boolean | null>(null);
   const [liveTransitionSettings, setLiveTransitionSettings] = useState<ProfileTransitionSettings>({});
+  const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
+  const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
   const [savedTransitionSettings, setSavedTransitionSettings] = useState<ProfileTransitionSettings>({});
   const transitionSettings = savedSeries ? savedTransitionSettings : liveTransitionSettings;
   const setTransitionSettings = savedSeries ? setSavedTransitionSettings : setLiveTransitionSettings;
@@ -53,6 +75,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const hasLiveSamples = liveSamples.length > 0;
   const series = savedSeries ?? liveSeries;
   const allSamples = series?.samples ?? NO_SAMPLES;
+  const sampleIndex = useMemo(() => new Map(allSamples.map((sample, index) =>
+    [profileTransitionSampleKey(sample), index])), [allSamples]);
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
   const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
@@ -61,55 +85,55 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const enteredDepthStep = savedSeries ? savedDepthStep : liveDepthStep;
   const setDepthStep = savedSeries ? setSavedDepthStep : setLiveDepthStep;
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
   const hasScope = equipmentId !== null && region !== "" && technologyNode !== null;
+  const [loadingInitialPlot, setLoadingInitialPlot] = useState(hasScope);
+  const [profileRequest, setProfileRequest] = useState<"load" | "save" | null>(null);
+  const loadingPlot = loadingInitialPlot || profileRequest === "load";
+  const pending = loadingPlot || profileRequest === "save";
+  const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
+  useEffect(() => () => manualPlotRead.current?.abort(), []);
   useEffect(() => {
     if (!hasScope) return;
     let activeRequest: AbortController | undefined;
-    const loadSavedProfile = async () => {
+    const loadInitialPlot = async () => {
       activeRequest?.abort();
       const controller = new AbortController();
       activeRequest = controller;
+      setLoadingInitialPlot(true);
       try {
-        const response = await fetch(endpoint, {
-          cache: "no-store", headers: scanAuthHeaders(), signal: controller.signal,
-        });
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error || response.statusText || `HTTP ${response.status}`);
-        }
-        const {document: saved} = await response.json() as {document: ProfileDocument | null};
+        const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal);
         if (controller.signal.aborted) return;
-        const available = Array.isArray(saved?.samples) && saved.samples.length > 0;
-        setSavedAvailable(available);
-        if (available && saved) {
-          setSavedSeries(buildProfileSeries(saved));
-          setSavedDepthStep(saved.replayDepth?.step ?? null);
-        }
+        lastSavedSeries.current = saved;
+        setSavedAvailable(saved !== null);
+        setSavedSeries(lastSavedSeries.current);
+        setSavedDepthStep(saved?.replayDepth?.step ?? null);
       } catch (error) {
         if (!controller.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
           error: error instanceof Error ? error.message : String(error),
         }), error: true});
+      } finally {
+        if (!controller.signal.aborted) setLoadingInitialPlot(false);
       }
     };
     const checkSavedAvailability = async () => {
       try {
         const response = await fetch(`${endpoint}&available=1`, {
-          cache: "no-store", headers: scanAuthHeaders(),
+          cache: "no-store", headers: scanAuthHeaders(), signal: AbortSignal.timeout(30_000),
         });
-        const available = response.ok && (await response.json()).available === true;
+        if (!response.ok) return;
+        const available = (await response.json()).available === true;
+        if (!available) lastSavedSeries.current = null;
         setSavedAvailable(available);
       } catch {
-        setSavedAvailable(false);
+        // A failed availability check does not invalidate the last successful load.
       }
     };
     const markSaved = (event: Event) => {
       if ((event as CustomEvent<string>).detail === endpoint) setSavedAvailable(true);
     };
-    void loadSavedProfile();
+    void loadInitialPlot();
     window.addEventListener("focus", checkSavedAvailability);
     window.addEventListener(PROFILE_SAVED_EVENT, markSaved);
     return () => {
@@ -123,9 +147,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   }, [allSamples.length]);
   useEffect(() => {
     setSavedTransitionSettings(savedSeries?.transitionSettings ?? {});
+    setSavedMaterials({});
   }, [savedSeries]);
   useEffect(() => {
     setLiveTransitionSettings({});
+    setLiveMaterials({});
   }, [firstLiveSample]);
   const end = Math.min(windowEnd ?? allSamples.length, allSamples.length);
   const start = Math.max(0, end - PLOT_WINDOW);
@@ -186,8 +212,42 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const stored = storedSettings[key] ?? DEFAULT_PROFILE_TRANSITION_DECISION;
     return current.selected !== stored.selected || current.action !== stored.action;
   });
-  const canSave = hasScope && !pending && (savingSelections || (!busy && hasLiveSamples));
+  const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
+  const canSave = hasScope && !pending && (savingSelections || savingMaterials || (!busy && hasLiveSamples));
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
+  const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
+    const choice = overrides[profileTransitionSampleKey(sample)];
+    if (choice === undefined) return sample;
+    const {materialMatches: _savedChoice, ...measurement} = sample;
+    return choice ? {...measurement, materialMatches: [choice]} : measurement;
+  };
+  const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
+    const overrides = savedSeries ? savedMaterials : liveMaterials;
+    const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
+    const closest = closestProfileMaterial(sample, materials, metalRatio);
+    const savedChoice = sample?.materialMatches?.[0] ?? "";
+    const manualChoice = sample ? overrides[profileTransitionSampleKey(sample)] ?? savedChoice : "";
+    const value = manualChoice || closest;
+    const caption = materials.find(material => material.name === value)?.caption || value;
+    return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
+      aria-label={`${t("processing.customPatterns.profileMaterial")} ${rowName}`}
+      title={caption || undefined}
+      onChange={event => {
+        if (!sample) return;
+        const key = profileTransitionSampleKey(sample);
+        const nextValue = event.currentTarget.value;
+        setOverrides(current => {
+          const next = {...current};
+          if (nextValue === savedChoice) delete next[key];
+          else next[key] = nextValue;
+          return next;
+        });
+      }}>
+      <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
+      {value && !materials.some(material => material.name === value) && <option value={value}>{value}</option>}
+      {materials.map(material => <option key={material.name} value={material.name}>{material.caption || material.name}</option>)}
+    </select>;
+  };
   const metalAt = (index: number) => {
     const metal = profileMetalEvidence(allSamples, index, metalRatio);
     const previous = metal?.onset ? allSamples[metal.previousMeasuredIndex ?? -1] : undefined;
@@ -211,7 +271,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   });
   const lastPlottedSample = samples[samples.length - 1];
   const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
-  const sampleIndexByPass = new Map(allSamples.flatMap((sample, index) => "pass" in sample ? [[sample.pass, index] as const] : []));
   // A metal layer is listed even when no gray jump crossed the adaptive limit at that frame.
   const metalOnsetRows = replay ? [] : allSamples.flatMap((sample, index) => {
     if (!("pass" in sample) || candidatesByPass.has(sample.pass)) return [];
@@ -223,52 +282,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null, ...evidence}];
   });
   const transitionRows = replay ? plottedRows.filter(row => row.transition || row.metal?.onset) :
-    [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndexByPass.get(row.pass) ?? -1)})) ?? []),
+    [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
       ...metalOnsetRows].sort((a, b) => a.pass - b.pass);
-  const markerGap = Math.min(Infinity, ...markerIndices.slice(1).map((index, i) => index - markerIndices[i]));
-  // Give adjacent labels enough space at production pass counts.
-  const plotWidth = Math.max(320, 84 + 46 * (samples.length - 1) / markerGap);
-  const plotEnd = plotWidth - 42;
-  const range = Math.max(1, ...samples.map(sample =>
-    Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
-  ...savedPlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
-  ...livePlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
-  const plotX = (index: number, count: number) => count <= 1 ? (42 + plotEnd) / 2 :
-    42 + (plotEnd - 42) * index / (count - 1);
-  const x = (index: number) => plotX(index, samples.length);
-  // Stretch the current run's visible window over the same width as the saved reference.
-  const liveX = (index: number) => plotX(index, livePlotSamples.length);
-  const y = (counts: number) => 58 - 46 * counts / range;
-  const tickCount = Math.min(samples.length, 11);
-  const frameTicks = Array.from({length: tickCount}, (_, index) =>
-    Math.round(index * (samples.length - 1) / Math.max(1, tickCount - 1)));
-  const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
-    let continuous = false;
-    return samples.map((sample, index) => {
-      const value = read(sample);
-      const command = continuous ? "L" : "M";
-      continuous = value !== null;
-      return value === null ? "" : `${command}${x(index)} ${position(value)}`;
-    }).join(" ");
-  };
-  const savedTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
-    let continuous = false;
-    return savedPlotSamples.map((sample, index) => {
-      const value = read(sample);
-      const command = continuous ? "L" : "M";
-      continuous = value !== null;
-      return value === null ? "" : `${command}${plotX(index, savedPlotSamples.length)} ${position(value)}`;
-    }).join(" ");
-  };
-  const liveTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
-    let continuous = false;
-    return livePlotSamples.map((sample, index) => {
-      const value = read(sample);
-      const command = continuous ? "L" : "M";
-      continuous = value !== null;
-      return value === null ? "" : `${command}${liveX(index)} ${position(value)}`;
-    }).join(" ");
-  };
   const number = (value: number | null) => value === null ? "—" :
     fmt(Math.abs(value) < 0.05 ? 0 : value, {maximumFractionDigits: 1});
   const formatDepth = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 3});
@@ -294,106 +309,230 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       default: return t("processing.customPatterns.profileTransition");
     }
   };
-  const markerClass = (transition: ProfileTransitionKind) => transition === "regional"
-    ? "profile-gray__marker profile-gray__marker--regional" : "profile-gray__marker";
-  const evidenceLabel = ({confirmed, score}: ProfileTransitionEvidence) => t(confirmed
-    ? "processing.customPatterns.profileConfirmedScore" : "processing.customPatterns.profileProvisionalScore",
-    {score: number(score)});
-  const transitionMarkers = plottedRows.map((row, index) => {
-    const {transition, contrastJump} = row;
-    if (!transition || contrastJump === null) return null;
-    const pointY = y(contrastJump);
-    return <g key={label(row)} className={`${markerClass(transition.kind)}${savedSeries ? " profile-gray__saved-marker" : ""}`}
-      data-confirmed={transition.confirmed}>
-      <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
-        "processing.customPatterns.profileMarkerMeasurements",
-        {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
-          jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
-          depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
-      )}`}</title>
-      <path d={`M${x(index)} 12V104`} />
-      <circle cx={x(index)} cy={pointY} r={3} />
-      <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
-        textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>
-    </g>;
-  });
-  const liveMetalRows = savedSeries ? livePlotSamples.map((sample, index) => ({
-    ...sample, metal: profileMetalEvidence(liveSamples, livePlotStart + index, metalRatio),
-  })) : [];
-  type MetalRow = ProfileSample & {metal: ProfileMetalEvidence | null};
-  const metalWindow = (rows: MetalRow[], pointX: (index: number) => number, firstIndex: number) =>
-    rows.map((row, index) => {
-      if (!row.metal?.onset || row.metal.previousMeasuredIndex === null) return null;
-      const left = row.metal.previousMeasuredIndex < firstIndex ? 42 : pointX(row.metal.previousMeasuredIndex - firstIndex);
-      const right = pointX(index);
-      if (right <= left) return null;
-      return <g key={label(row)} className="profile-gray__metal-window">
-        <rect x={left} y={12} width={right - left} height={92} />
-        <line x1={left} x2={right} y1={12} y2={12} />
-      </g>;
-    });
-  const metalRail = (rows: MetalRow[], pointX: (index: number) => number, railY: number,
-    annotation?: {sample: ProfileSample; text: string}) => {
-    return rows.map((sample, index) => {
-      const {metal, structure} = sample;
-      if (!metal?.metalLike || !structure) return null;
-      const cx = pointX(index);
-      const textToRight = cx <= plotWidth / 2;
-      return <g key={label(sample)} className="profile-gray__metal" data-confirmed={metal.confirmed}>
-        <title>{`${sampleName(sample)} · ${t(metal.onset
-          ? "processing.customPatterns.profileMetalLayer" : "processing.customPatterns.profileMetalLike")}\n${t(
-          "processing.customPatterns.profileMetalMeasurements",
-          {floor: number(structure.floor), peak: number(structure.peak), ratio: number(metal.ratio)})}`}</title>
-        {rows[index + 1]?.metal?.metalLike && <line className="profile-gray__metal-span"
-          x1={cx} x2={pointX(index + 1)} y1={railY} y2={railY} />}
-        {metal.onset ? <>
-          <line className="profile-gray__metal-guide" x1={cx} x2={cx} y1={railY} y2={104} />
-          <path className="profile-gray__metal-diamond"
-            d={`M${cx} ${railY - 5}l5 5l-5 5l-5 -5Z`} />
-          {sample === annotation?.sample && <text className="profile-gray__metal-label"
-            x={cx + (textToRight ? 8 : -8)} y={railY - 7} textAnchor={textToRight ? "start" : "end"}>{annotation.text}</text>}
-        </> : <circle className="profile-gray__metal-point" cx={cx} cy={railY} r={2.5} />}
-      </g>;
-    });
-  };
   const latestMetalSpan = latestMetal?.metalBefore
     ? `${latestMetal.metalBefore.name} → ${sampleName(latestMetal)}` : null;
-  const hasMetal = plottedRows.some(row => row.metal?.metalLike) || liveMetalRows.some(row => row.metal?.metalLike);
-  const plotTop = hasMetal ? -20 : 0;
-  const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
-    const absoluteIndex = livePlotStart + index;
-    const candidate = "pass" in sample ? liveCandidatesByPass.get(sample.pass) : undefined;
-    const transition = "image" in sample
-      ? profileTransitionEvidence(liveSamples, absoluteIndex) : candidate?.transition ?? null;
-    if (!transition || sample.contrastJump === null) return [];
-    const pointX = liveX(index);
-    const pointY = y(sample.contrastJump);
-    return [<g key={`live-${label(sample)}`} className={markerClass(transition.kind)}
-      data-confirmed={transition.confirmed}>
-      <title>{`${label(sample)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
-      <path d={`M${pointX} 12V104`} />
-      <circle cx={pointX} cy={pointY} r={3.5} />
-    </g>];
-  });
+  const hasMetal = plottedRows.some(row => row.metal?.metalLike)
+    || (savedSeries !== null && livePlotSamples.some(sample => profileMetalContrast(sample, metalRatio)?.metalLike));
+  function renderPlot() {
+    const markerGap = Math.min(Infinity, ...markerIndices.slice(1).map((index, i) => index - markerIndices[i]));
+    // Give adjacent labels enough space at production pass counts.
+    const plotWidth = Math.max(320, 84 + 46 * (samples.length - 1) / markerGap);
+    const plotEnd = plotWidth - 42;
+    const range = Math.max(1, ...samples.map(sample =>
+      Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
+    ...savedPlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)),
+    ...livePlotSamples.map(sample => Math.max(Math.abs(sample.contrastJump ?? 0), sample.referenceThreshold ?? 0)));
+    const plotX = (index: number, count: number) => count <= 1 ? (42 + plotEnd) / 2 :
+      42 + (plotEnd - 42) * index / (count - 1);
+    const x = (index: number) => plotX(index, samples.length);
+    // Stretch the current run's visible window over the same width as the saved reference.
+    const liveX = (index: number) => plotX(index, livePlotSamples.length);
+    const y = (counts: number) => 58 - 46 * counts / range;
+    const tickCount = Math.min(samples.length, 11);
+    const frameTicks = Array.from({length: tickCount}, (_, index) =>
+      Math.round(index * (samples.length - 1) / Math.max(1, tickCount - 1)));
+    const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
+      let continuous = false;
+      return samples.map((sample, index) => {
+        const value = read(sample);
+        const command = continuous ? "L" : "M";
+        continuous = value !== null;
+        return value === null ? "" : `${command}${x(index)} ${position(value)}`;
+      }).join(" ");
+    };
+    const savedTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
+      let continuous = false;
+      return savedPlotSamples.map((sample, index) => {
+        const value = read(sample);
+        const command = continuous ? "L" : "M";
+        continuous = value !== null;
+        return value === null ? "" : `${command}${plotX(index, savedPlotSamples.length)} ${position(value)}`;
+      }).join(" ");
+    };
+    const liveTrace = (read: (sample: ProfileSample) => number | null, position = y) => {
+      let continuous = false;
+      return livePlotSamples.map((sample, index) => {
+        const value = read(sample);
+        const command = continuous ? "L" : "M";
+        continuous = value !== null;
+        return value === null ? "" : `${command}${liveX(index)} ${position(value)}`;
+      }).join(" ");
+    };
+    const markerClass = (transition: ProfileTransitionKind) => transition === "regional"
+      ? "profile-gray__marker profile-gray__marker--regional" : "profile-gray__marker";
+    const evidenceLabel = ({confirmed, score}: ProfileTransitionEvidence) => t(confirmed
+      ? "processing.customPatterns.profileConfirmedScore" : "processing.customPatterns.profileProvisionalScore",
+      {score: number(score)});
+    const transitionMarkers = plottedRows.map((row, index) => {
+      const {transition, contrastJump} = row;
+      if (!transition || contrastJump === null) return null;
+      const pointY = y(contrastJump);
+      return <g key={label(row)} className={`${markerClass(transition.kind)}${savedSeries ? " profile-gray__saved-marker" : ""}`}
+        data-confirmed={transition.confirmed}>
+        <title>{`${label(row)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}\n${t(
+          "processing.customPatterns.profileMarkerMeasurements",
+          {grayBefore: number(row.previousGrayLevel), grayAfter: number(row.grayLevel),
+            jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
+            depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
+        )}`}</title>
+        <path d={`M${x(index)} 12V104`} />
+        <circle cx={x(index)} cy={pointY} r={3} />
+        <text className="profile-gray__marker-values" x={x(index)} y={pointY < 27 ? pointY + 14 : pointY - 8}
+          textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>
+      </g>;
+    });
+    const liveMetalRows = savedSeries ? livePlotSamples.map((sample, index) => ({
+      ...sample, metal: profileMetalEvidence(liveSamples, livePlotStart + index, metalRatio),
+    })) : [];
+    type MetalRow = ProfileSample & {metal: ProfileMetalEvidence | null};
+    const metalWindow = (rows: MetalRow[], pointX: (index: number) => number, firstIndex: number) =>
+      rows.map((row, index) => {
+        if (!row.metal?.onset || row.metal.previousMeasuredIndex === null) return null;
+        const left = row.metal.previousMeasuredIndex < firstIndex ? 42 : pointX(row.metal.previousMeasuredIndex - firstIndex);
+        const right = pointX(index);
+        if (right <= left) return null;
+        return <g key={label(row)} className="profile-gray__metal-window">
+          <rect x={left} y={12} width={right - left} height={92} />
+          <line x1={left} x2={right} y1={12} y2={12} />
+        </g>;
+      });
+    const metalRail = (rows: MetalRow[], pointX: (index: number) => number, railY: number,
+      annotation?: {sample: ProfileSample; text: string}) => {
+      return rows.map((sample, index) => {
+        const {metal, structure} = sample;
+        if (!metal?.metalLike || !structure) return null;
+        const cx = pointX(index);
+        const textToRight = cx <= plotWidth / 2;
+        return <g key={label(sample)} className="profile-gray__metal" data-confirmed={metal.confirmed}>
+          <title>{`${sampleName(sample)} · ${t(metal.onset
+            ? "processing.customPatterns.profileMetalLayer" : "processing.customPatterns.profileMetalLike")}\n${t(
+            "processing.customPatterns.profileMetalMeasurements",
+            {floor: number(structure.floor), peak: number(structure.peak), ratio: number(metal.ratio)})}`}</title>
+          {rows[index + 1]?.metal?.metalLike && <line className="profile-gray__metal-span"
+            x1={cx} x2={pointX(index + 1)} y1={railY} y2={railY} />}
+          {metal.onset ? <>
+            <line className="profile-gray__metal-guide" x1={cx} x2={cx} y1={railY} y2={104} />
+            <path className="profile-gray__metal-diamond"
+              d={`M${cx} ${railY - 5}l5 5l-5 5l-5 -5Z`} />
+            {sample === annotation?.sample && <text className="profile-gray__metal-label"
+              x={cx + (textToRight ? 8 : -8)} y={railY - 7} textAnchor={textToRight ? "start" : "end"}>{annotation.text}</text>}
+          </> : <circle className="profile-gray__metal-point" cx={cx} cy={railY} r={2.5} />}
+        </g>;
+      });
+    };
+    const plotTop = hasMetal ? -20 : 0;
+    const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
+      const absoluteIndex = livePlotStart + index;
+      const candidate = "pass" in sample ? liveCandidatesByPass.get(sample.pass) : undefined;
+      const transition = "image" in sample
+        ? profileTransitionEvidence(liveSamples, absoluteIndex) : candidate?.transition ?? null;
+      if (!transition || sample.contrastJump === null) return [];
+      const pointX = liveX(index);
+      const pointY = y(sample.contrastJump);
+      return [<g key={`live-${label(sample)}`} className={markerClass(transition.kind)}
+        data-confirmed={transition.confirmed}>
+        <title>{`${label(sample)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
+        <path d={`M${pointX} 12V104`} />
+        <circle cx={pointX} cy={pointY} r={3.5} />
+      </g>];
+    });
+    return (
+      <div className="profile-gray__plot">
+      <svg viewBox={`0 ${plotTop} ${plotWidth} ${138 - plotTop}`} style={{minWidth: plotWidth > 320 ? plotWidth : undefined}}
+        role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
+        {metalWindow(plottedRows, x, start)}
+        {metalWindow(liveMetalRows, liveX, livePlotStart)}
+        <path className="profile-gray__grid" d={`M42 12H${plotEnd}M42 58H${plotEnd}M42 104H${plotEnd}M42 12V104`} />
+        <g className="profile-gray__ticks">
+          <text x="38" y="15" textAnchor="end">{number(range)}</text>
+          <text x="38" y="61" textAnchor="end">0</text>
+          <text x="38" y="107" textAnchor="end">{number(-range)}</text>
+          <g className="profile-gray__level-ticks">
+            <text x={plotEnd + 4} y="15">255</text>
+            <text x={plotEnd + 4} y="107">0</text>
+          </g>
+          <text x={(42 + plotEnd) / 2} y="133" textAnchor="middle">{t(replay
+            ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
+        </g>
+        <g className="profile-gray__ticks profile-gray__frame-ticks">
+          {frameTicks.map(index => {
+            const sample = samples[index];
+            const position = x(index);
+            return <g key={index}>
+              <line x1={position} x2={position} y1={104} y2={108} />
+              <text x={position} y={119} textAnchor={index === samples.length - 1 && tickCount > 1 ? "end" : "middle"}>
+                {sampleId(sample)}
+              </text>
+            </g>;
+          })}
+        </g>
+        <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
+        <path className="profile-gray__limit" d={trace(sample =>
+          sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
+        {savedSeries && <>
+          <path className="profile-gray__saved-line" d={savedTrace(sample => sample.contrastJump)} />
+          <g className="profile-gray__watermark-layer" style={{zIndex: 0}}>
+            <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+            {transitionMarkers}
+          </g>
+        </>}
+        {!savedSeries && transitionMarkers}
+        {hasLiveSamples && <g className="profile-gray__live-layer" style={{zIndex: 2}}>
+          <path className="profile-gray__level-line" d={savedSeries
+            ? liveTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)
+            : trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
+          <path className="profile-gray__line" d={savedSeries
+            ? liveTrace(sample => sample.contrastJump) : trace(sample => sample.contrastJump)} />
+          {savedSeries && liveTransitionMarkers}
+        </g>}
+        <g className={savedSeries && hasLiveSamples ? "profile-gray__metal-rail--saved" : undefined}>
+          {metalRail(plottedRows, x, savedSeries && hasLiveSamples ? 9 : 3,
+            latestMetal && latestMetalSpan ? {sample: latestMetal, text: latestMetalSpan} : undefined)}
+        </g>
+        {metalRail(liveMetalRows, liveX, -5)}
+      </svg>
+      </div>
+    );
+  }
   async function databaseProfile(save: boolean) {
     if (!hasScope || pending) return;
-    if (save ? !canSave : !savedSeries && !savedAvailable) return;
+    if (save ? !canSave : !savedSeries && savedAvailable === false) return;
     if (!save && savedSeries) {
       setSavedSeries(null);
       setWindowEnd(null);
       setMessage(null);
       return;
     }
-    setPending(true);
+    setProfileRequest(save ? "save" : "load");
     setMessage(null);
+    const controller = save ? null : new AbortController();
     try {
-      const editingSavedPlot = save && savingSelections && savedSeries;
+      if (controller) {
+        manualPlotRead.current = controller;
+        const cached = lastSavedSeries.current;
+        if (cached) {
+          setSavedSeries(cached);
+          setSavedDepthStep(cached.replayDepth?.step ?? null);
+          setWindowEnd(null);
+        }
+        const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal);
+        if (controller.signal.aborted) return;
+        lastSavedSeries.current = saved;
+        setSavedAvailable(saved !== null);
+        setSavedSeries(lastSavedSeries.current);
+        setSavedDepthStep(saved?.replayDepth?.step ?? null);
+        setWindowEnd(null);
+        setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
+        return;
+      }
+      const editingSavedPlot = (savingSelections || savingMaterials) && savedSeries;
       const document: ProfileDocument = editingSavedPlot
-        ? {samples: savedSamples, replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings}
-        : {samples: liveSamples};
-      if (save && !editingSavedPlot && Object.keys(liveTransitionSettings).length)
+        ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)),
+          replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings}
+        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials))};
+      if (!editingSavedPlot && Object.keys(liveTransitionSettings).length)
         document.transitionSettings = liveTransitionSettings;
-      if (save && !editingSavedPlot && liveReplay) {
+      if (!editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
           first: String(defaultFirstDepth),
@@ -401,44 +540,33 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         };
       }
       const response = await fetch(endpoint, {
-        method: save ? "PUT" : "GET", cache: "no-store",
-        headers: save ? {"Content-Type": "application/json", ...scanAuthHeaders()} : scanAuthHeaders(),
-        body: save ? JSON.stringify(document) : undefined,
+        method: "PUT", cache: "no-store",
+        headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
+        body: JSON.stringify(document),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(body?.error || response.statusText);
       }
-      if (save) {
-        setSavedAvailable(true);
-        window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
-        if (savedSeries) {
-          setSavedSeries(buildProfileSeries(document));
-          if (!editingSavedPlot) {
-            setSavedDepthStep(document.replayDepth?.step ?? null);
-            setWindowEnd(null);
-          }
+      setSavedAvailable(true);
+      window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
+      lastSavedSeries.current = buildProfileSeries(document);
+      if (savedSeries) {
+        setSavedSeries(lastSavedSeries.current);
+        if (!editingSavedPlot) {
+          setSavedDepthStep(document.replayDepth?.step ?? null);
+          setWindowEnd(null);
         }
-        setMessage({text: t(editingSavedPlot
-          ? "processing.customPatterns.profileSelectionsSaved" : "processing.customPatterns.profileSaved")});
-        return;
       }
-      const {document: saved} = await response.json() as {document: ProfileDocument | null};
-      if (!Array.isArray(saved?.samples) || saved.samples.length === 0) {
-        setSavedAvailable(false);
-        setMessage({text: t("processing.customPatterns.profileNoSaved")});
-        return;
-      }
-      setSavedSeries(buildProfileSeries(saved));
-      setSavedDepthStep(saved.replayDepth?.step ?? null);
-      setWindowEnd(null);
-      setMessage({text: t("processing.customPatterns.profileLoaded")});
+      setMessage({text: t(editingSavedPlot
+        ? "processing.customPatterns.profileSelectionsSaved" : "processing.customPatterns.profileSaved")});
     } catch (error) {
-      setMessage({text: t("processing.customPatterns.profileDbError", {
+      if (!controller?.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
         error: error instanceof Error ? error.message : String(error),
       }), error: true});
     } finally {
-      setPending(false);
+      if (controller) manualPlotRead.current = null;
+      setProfileRequest(null);
     }
   }
   return <>
@@ -463,7 +591,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     <div className="profile-gray__actions">
       <button type="button" className="btn btn--primary" disabled={!canSave}
         onClick={() => void databaseProfile(true)}><Icon name="database" />{t("processing.customPatterns.profileSave")}</button>
-      <button type="button" className="btn btn--primary" disabled={!hasScope || pending || (!savedSeries && !savedAvailable)}
+      {loadingPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
+        ariaLabel={t("processing.customPatterns.profileLoading")} />}
+      <button type="button" className="btn btn--primary" disabled={!hasScope || pending || (!savedSeries && savedAvailable === false)}
         aria-pressed={!!savedSeries} onClick={() => void databaseProfile(false)}>
         <Icon name={savedSeries ? "x" : "download"} />
         {t(savedSeries ? "processing.customPatterns.profileUnload" : "processing.customPatterns.profileLoad")}
@@ -471,7 +601,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     </div>
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
-    {!samples.length && !savedPlotSamples.length ? <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p> :
+    {!samples.length && !savedPlotSamples.length ? (!loadingPlot && !message?.error &&
+      <p className="profile-gray__empty">{t("processing.customPatterns.profileNoFrames")}</p>) :
     <figure className="profile-gray">
     <figcaption>
       {savedSeries && <span className="profile-gray__saved-label">{t("processing.customPatterns.profileSavedPlot")}</span>}
@@ -484,61 +615,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {lastPlottedSample && "pass" in lastPlottedSample && lastPlottedSample.cumulativeDose != null &&
         <span>{t("processing.profileCreation.nominalDose")}: {lastPlottedSample.cumulativeDose.toLocaleString(undefined, {maximumSignificantDigits: 4})} nC/µm²</span>}
     </figcaption>
-    <div className="profile-gray__plot">
-    <svg viewBox={`0 ${plotTop} ${plotWidth} ${138 - plotTop}`} style={{minWidth: plotWidth > 320 ? plotWidth : undefined}}
-      role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
-      {metalWindow(plottedRows, x, start)}
-      {metalWindow(liveMetalRows, liveX, livePlotStart)}
-      <path className="profile-gray__grid" d={`M42 12H${plotEnd}M42 58H${plotEnd}M42 104H${plotEnd}M42 12V104`} />
-      <g className="profile-gray__ticks">
-        <text x="38" y="15" textAnchor="end">{number(range)}</text>
-        <text x="38" y="61" textAnchor="end">0</text>
-        <text x="38" y="107" textAnchor="end">{number(-range)}</text>
-        <g className="profile-gray__level-ticks">
-          <text x={plotEnd + 4} y="15">255</text>
-          <text x={plotEnd + 4} y="107">0</text>
-        </g>
-        <text x={(42 + plotEnd) / 2} y="133" textAnchor="middle">{t(replay
-          ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
-      </g>
-      <g className="profile-gray__ticks profile-gray__frame-ticks">
-        {frameTicks.map(index => {
-          const sample = samples[index];
-          const position = x(index);
-          return <g key={index}>
-            <line x1={position} x2={position} y1={104} y2={108} />
-            <text x={position} y={119} textAnchor={index === samples.length - 1 && tickCount > 1 ? "end" : "middle"}>
-              {sampleId(sample)}
-            </text>
-          </g>;
-        })}
-      </g>
-      <path className="profile-gray__limit" d={trace(sample => sample.referenceThreshold)} />
-      <path className="profile-gray__limit" d={trace(sample =>
-        sample.referenceThreshold === null ? null : -sample.referenceThreshold)} />
-      {savedSeries && <>
-        <path className="profile-gray__saved-line" d={savedTrace(sample => sample.contrastJump)} />
-        <g className="profile-gray__watermark-layer" style={{zIndex: 0}}>
-          <path className="profile-gray__saved-level-line" d={savedTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
-          {transitionMarkers}
-        </g>
-      </>}
-      {!savedSeries && transitionMarkers}
-      {hasLiveSamples && <g className="profile-gray__live-layer" style={{zIndex: 2}}>
-        <path className="profile-gray__level-line" d={savedSeries
-          ? liveTrace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)
-          : trace(sample => sample.grayLevel, gray => 104 - 92 * gray / 255)} />
-        <path className="profile-gray__line" d={savedSeries
-          ? liveTrace(sample => sample.contrastJump) : trace(sample => sample.contrastJump)} />
-        {savedSeries && liveTransitionMarkers}
-      </g>}
-      <g className={savedSeries && hasLiveSamples ? "profile-gray__metal-rail--saved" : undefined}>
-        {metalRail(plottedRows, x, savedSeries && hasLiveSamples ? 9 : 3,
-          latestMetal && latestMetalSpan ? {sample: latestMetal, text: latestMetalSpan} : undefined)}
-      </g>
-      {metalRail(liveMetalRows, liveX, -5)}
-    </svg>
-    </div>
+    <DeferredProfilePlot render={renderPlot} />
     {allSamples.length > PLOT_WINDOW && <div className="profile-gray__actions">
       <button type="button" className="btn" disabled={start === 0}
         onClick={() => setWindowEnd(start)}>{t("processing.customPatterns.profileEarlier")}</button>
@@ -575,11 +652,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           })}
         </tr></thead>
         {transitionRows.length === 0 && <tbody><tr>
-          <td colSpan={7}>{t("processing.customPatterns.profileNoCandidates")}</td>
+          <td colSpan={8}>{t("processing.customPatterns.profileNoCandidates")}</td>
         </tr></tbody>}
         {transitionRows.map(row => {
           const onset = row.metal?.onset ? row.metal : null;
           const key = profileTransitionSampleKey(row);
+          const index = sampleIndex.get(key) ?? -1;
+          const currentSample = allSamples[index];
+          const previousSample = allSamples[index - 1];
           const beforeKey = `${key}:before` as const;
           const afterKey = `${key}:after` as const;
           const beforeDecision = transitionDecision(beforeKey);
@@ -607,6 +687,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 </div>
               </td>
               <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
+              <td>{materialSelect(previousSample, `${sampleName(row)} ${t("processing.customPatterns.profileBefore")}`)}</td>
               <td>{number(row.previousGrayLevel)}</td>
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
@@ -623,6 +704,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 </div>
               </td>
               <th scope="row" title={label(row)}>{t("processing.customPatterns.profileSource")}</th>
+              <td>{materialSelect(currentSample, `${sampleName(row)} ${t("processing.customPatterns.profileSource")}`)}</td>
               <td>{number(row.grayLevel)}</td>
               <td>{number(row.contrastJump)}</td>
               <td>{formatDepth(row.depth)}</td>
@@ -649,6 +731,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <th scope="row">{t("processing.customPatterns.profileAfter")}
                 {!onset && row.metal?.metalLike && <small className="profile-gray__metal-note">{metalRatioNote(row.metal)}</small>}
               </th>
+              <td>{materialSelect(currentSample, `${sampleName(row)} ${t("processing.customPatterns.profileAfter")}`)}</td>
               <td>{number(row.grayLevel)}</td>
               <td>{number(row.contrastJump)}</td>
               <td>{formatDepth(row.depth)}</td>

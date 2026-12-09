@@ -1,5 +1,6 @@
 import { scanAuthHeaders } from "./authIdentity";
 import { apiUrl } from "./backendUrl";
+import { nearestGrayMaterials, nearestMetalByRatio, type BrightnessMaterial } from "./materialGrayLookup";
 
 const MAX_ANALYSIS_SIDE = 512;
 const IMAGE_INTERVAL_MS = 1000;
@@ -40,6 +41,8 @@ export interface ProfileMeasurement extends ProfileContrast {
   regions: ProfileContrast[];
   structure?: ProfileStructure;
   alignmentUnavailable?: true;
+  /** Saved material choices. When omitted, match against the current catalogue. */
+  materialMatches?: string[];
 }
 
 export type ProfileSample = ProfileMeasurement & (
@@ -272,6 +275,13 @@ export function profileMetalContrast(sample: ProfileSample | undefined, minimumR
   const relief = structure.peak - structure.floor;
   return {ratio, relief, metalLike: ratio >= minimumRatio && relief >= MIN_METAL_RELIEF &&
     structure.brightFraction >= MIN_BRIGHT_FRACTION && structure.brightFraction <= MAX_BRIGHT_FRACTION};
+}
+
+export function closestProfileMaterial(sample: ProfileSample | undefined, materials: readonly BrightnessMaterial[],
+  minimumMetalRatio: number): string {
+  const contrast = profileMetalContrast(sample, minimumMetalRatio);
+  const metal = contrast?.metalLike ? nearestMetalByRatio(contrast.ratio, materials) : null;
+  return metal?.name ?? nearestGrayMaterials(sample?.grayLevel ?? null, materials)?.materials[0]?.name ?? "";
 }
 
 export interface ProfileMetalEvidence extends ProfileMetalContrast {

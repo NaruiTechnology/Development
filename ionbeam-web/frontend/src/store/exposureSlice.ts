@@ -2,9 +2,14 @@ import { createSelector, createSlice, type PayloadAction } from "@reduxjs/toolki
 import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
-import { profileTransitionEvidence, type ProfileSample, type ProfileTransitionEvidence } from "../lib/profileGray";
+import type { ProfileSample } from "../lib/profileGray";
+import { recordProfileSample, type ProfileSeries } from "../lib/profileSeries";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
   setStairStepField, setStairSteps, type ProcessingState } from "./processingSlice";
+
+export { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, profileTransitionSampleKey } from "../lib/profileSeries";
+export type { ProfileDocument, ProfileTransitionAction, ProfileTransitionDecision, ProfileTransitionRowKey,
+  ProfileTransitionSettings } from "../lib/profileSeries";
 
 export type ExposurePhase = "idle" | "preparing" | "running" | "paused" | "stopping" | "completed" | "stopped" | "error";
 /** "paused" still owns the beam session and keeps the recipe locked. */
@@ -35,90 +40,6 @@ export interface MillingProgress {
   recentCorrections: MillingMatchReport[];
   appliedCorrectionCount: number;
 }
-interface ProfileCandidate {
-  pass: number;
-  grayLevel: number | null;
-  previousGrayLevel: number | null;
-  contrastJump: number | null;
-  previousContrastJump: number | null;
-  referenceThreshold: number | null;
-  estimatedDepthNM: number | null;
-  previousDepthNM: number | null;
-  transition: ProfileTransitionEvidence;
-}
-
-export interface ProfileDocument {
-  samples: ProfileSample[];
-  replayDepth?: {first: string; step: string};
-  transitionSettings?: ProfileTransitionSettings & Partial<Record<ProfileTransitionSampleKey, ProfileTransitionDecision>>;
-}
-
-type ProfileTransitionSampleKey = `frame:${number}` | `pass:${number}`;
-const PROFILE_TRANSITION_SIDES = ["before", "after"] as const;
-export type ProfileTransitionRowKey = `${ProfileTransitionSampleKey}:${typeof PROFILE_TRANSITION_SIDES[number]}`;
-export type ProfileTransitionAction = "cut" | "link";
-export interface ProfileTransitionDecision {
-  selected: boolean;
-  action: ProfileTransitionAction;
-}
-
-export type ProfileTransitionSettings = Partial<Record<ProfileTransitionRowKey, ProfileTransitionDecision>>;
-
-export const DEFAULT_PROFILE_TRANSITION_DECISION: Readonly<ProfileTransitionDecision> = {
-  selected: true,
-  action: "cut",
-};
-
-interface ProfileSeries extends Omit<ProfileDocument, "transitionSettings"> {
-  candidates: ProfileCandidate[];
-  transitionSettings?: ProfileTransitionSettings;
-}
-
-export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass: number}): ProfileTransitionSampleKey {
-  return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
-}
-
-export function buildProfileSeries({samples, replayDepth, transitionSettings}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth};
-  for (const sample of samples) recordProfileSample(series, sample);
-  if (transitionSettings) {
-    const rowSettings: ProfileTransitionSettings = {};
-    for (const sample of samples) {
-      const sampleKey = profileTransitionSampleKey(sample);
-      for (const side of PROFILE_TRANSITION_SIDES) {
-        const rowKey = `${sampleKey}:${side}` as const;
-        const decision = transitionSettings[rowKey] ?? transitionSettings[sampleKey];
-        if (decision) rowSettings[rowKey] = decision;
-      }
-    }
-    series.transitionSettings = rowSettings;
-  }
-  return series;
-}
-
-function recordProfileSample(series: ProfileSeries, sample: ProfileSample) {
-  series.samples.push(sample);
-  if (!("pass" in sample)) return;
-  // The new frame can confirm the preceding candidate and mark a new jump.
-  const recent = series.samples.slice(-5);
-  for (let index = Math.max(0, recent.length - 2); index < recent.length; index++) {
-    const frame = recent[index];
-    const last = series.candidates.at(-1);
-    if (!("pass" in frame) || (last && frame.pass < last.pass)) continue;
-    const transition = profileTransitionEvidence(recent, index);
-    if (!transition) continue;
-    if (last?.pass === frame.pass) {
-      last.transition = transition;
-      continue;
-    }
-    const previous = recent[index - 1];
-    const {pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM} = frame;
-    series.candidates.push({pass, grayLevel, contrastJump, referenceThreshold, estimatedDepthNM, transition,
-      previousGrayLevel: previous?.grayLevel ?? null, previousContrastJump: previous?.contrastJump ?? null,
-      previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null});
-  }
-}
-
 export interface ExposureState {
   mode: "auto" | "milling";
   profileCreation: boolean;
@@ -151,7 +72,7 @@ export interface ExposureState {
   viewExpectedSamples: number;
 }
 const initialState: ExposureState = {
-  mode: "milling", profileCreation: false, profileCaptureInterval: 10, millingChangeThresholdPercent: 50, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
+  mode: "milling", profileCreation: false, profileCaptureInterval: 1, millingChangeThresholdPercent: 50, parallel: false, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,

@@ -18,6 +18,14 @@ test("saved plots keep the signal-window structure used for metal-like contrast"
   assert.equal("ignored" in samples[1], false);
 });
 
+test("material matches survive profile validation and reject malformed values", () => {
+  const {samples} = parseProfileDocument({samples: [sample(0), sample(1, {materialMatches: ["Si", "Al"]})]});
+  assert.equal("materialMatches" in samples[0], false);
+  assert.deepEqual((samples[1] as {materialMatches: string[]}).materialMatches, ["Si", "Al"]);
+  for (const materialMatches of [null, [""], [5], "Si", ["x".repeat(201)]])
+    assert.throws(() => parseProfileDocument({samples: [sample(0, {materialMatches})]}));
+});
+
 test("saved plots reject malformed structure", () => {
   for (const structure of [{ floor: 49, peak: 300, brightFraction: 0.4 }, { floor: -1, peak: 88, brightFraction: 0.4 },
     { floor: 49, peak: 88, brightFraction: 1.2 }, { floor: 49, peak: 88 }, { floor: "49", peak: 88, brightFraction: 0.4 },

@@ -69,7 +69,10 @@ export function parseProfileDocument(value: unknown) {
     if (typeof index !== "number" || !Number.isSafeInteger(index) || index <= lastIndex ||
       !Array.isArray(regions) || (regions.length !== 0 && regions.length !== 8)) invalidDocument();
     lastIndex = index;
-    const sample = {...contrast(fields), grayLevel: measurement(fields.grayLevel, 0, 255),
+    const matches = fields.materialMatches;
+    if (matches !== undefined && (!Array.isArray(matches) || matches.length > 100 ||
+      matches.some(name => typeof name !== "string" || !name.trim() || name.length > 200))) invalidDocument();
+    const sample = {...contrast(fields), ...(matches === undefined ? {} : {materialMatches: matches}), grayLevel: measurement(fields.grayLevel, 0, 255),
       regions: regions.map(contrast), ...(fields.structure == null ? {} : {structure: structure(fields.structure)}),
       ...(alignmentUnavailable === true ? {alignmentUnavailable: true} : {})};
     if (replay) {
