@@ -35,14 +35,15 @@ export interface PatternReadoutSpec {
 }
 
 export const PROFILE_PATTERN_KEY = "profile";
+export const PROFILE_DEFAULT_DWELL_US = 100;
 export const US_PER_MS = 1000;
 
 export function dwellMicroseconds(milliseconds: number): number {
   return Number((milliseconds * US_PER_MS).toPrecision(15));
 }
 
-const oldSolidBoxDefaults = {beamCurrent: 150, width: 1, height: 1, dwell: 1, dose: 1};
-const solidBoxDefaults = {beamCurrent: 1000, width: 5.70, height: 4.66, dwell: 500, dose: 7};
+const oldSolidBoxDefaults = {beamCurrent: 150, width: 1, height: 1, dose: 1};
+const solidBoxDefaults = {beamCurrent: 1000, width: 5.70, height: 4.66, dwell: PROFILE_DEFAULT_DWELL_US, dose: 7};
 
 export interface PatternSpec {
   key: string;
@@ -315,6 +316,8 @@ export function resolveCatalogue(patterns: PatternSpec[], backendErrors: string[
     if (!def) errors.push(`${p.key}: model ${p.model} is not implemented`);
     else if (def.roi !== p.roi) errors.push(`${p.key}: roi ${p.roi} does not match ${p.model} (${def.roi})`);
     else if (p.key === "solidBox" && p.model === "SolidBoxModel" &&
+      p.parameters.some(parameter => parameter.name === "dwell" &&
+        (parameter.default === 1 || parameter.default === solidBoxDefaults.dwell)) &&
       Object.entries(oldSolidBoxDefaults).every(([name, value]) => p.parameters.some(parameter =>
         parameter.name === name && parameter.default === value))) {
       // Catalogues already seeded in the database still carry the original stock defaults.

@@ -571,6 +571,7 @@ export function useExposureRun() {
           return encodeRegistrationFrame(placeRegistrationSamples(frame.pixels, registrationResolution, capture), mask.pixels);
         };
       }
+      let referenceAxes: ("x" | "y")[] | null = null;
       const matchReference = async (reference: string, current: string, pass: number, qualification = false): Promise<NonNullable<MillingProgress["match"]>> => {
         if (!mask || registrationResolution === undefined) throw new Error(t("processing.advanced.serviceError"));
         const pitch = registrationPitch(registrationResolution);
@@ -582,7 +583,8 @@ export function useExposureRun() {
             body: JSON.stringify({reference, current, mask: mask.encoded, pass_index: pass, resolution: registrationResolution,
               pitch_x: pitch, pitch_y: pitch,
               radius_x: registrationRadius(field, 0, registrationResolution, limitUm),
-              radius_y: registrationRadius(field, 1, registrationResolution, limitUm)}),
+              radius_y: registrationRadius(field, 1, registrationResolution, limitUm),
+              ...(!qualification && referenceAxes ? {allowed_axes: referenceAxes} : {})}),
           });
         } catch (error) {
           if (cancelled.current) throw error;
@@ -597,10 +599,15 @@ export function useExposureRun() {
         const raw: unknown = result?.offset;
         if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(Number.isFinite))
           throw new Error(qualification ? t("processing.advanced.referenceUnqualified") : t("processing.advanced.matchError", {limit: limitUm}));
-        const measured: [number, number] = [raw[0], raw[1]];
+        const trackedAxes: ("x" | "y")[] = Array.isArray(result?.tracked_axes)
+          ? result.tracked_axes.filter((axis: unknown): axis is "x" | "y" => axis === "x" || axis === "y")
+          : ["x", "y"];
+        if (!trackedAxes.length) throw new Error(qualification ? t("processing.advanced.referenceUnqualified") : t("processing.advanced.matchError", {limit: limitUm}));
+        const measured: [number, number] = [trackedAxes.includes("x") ? raw[0] : 0,
+          trackedAxes.includes("y") ? raw[1] : 0];
         const dac = millingOffset(measured, field, limitUm);
         const match = {
-          pass, drift: {dac: measured, um: millingDriftUM(measured, field)},
+          pass, trackedAxes, drift: {dac: measured, um: millingDriftUM(measured, field)},
           correction: dac ? {dac, um: millingDriftUM(dac, field), applied: false} : undefined,
           correlation: Number.isFinite(result.correlation) ? result.correlation : undefined,
           threshold: Number.isInteger(result.threshold_percent) ? result.threshold_percent : undefined,
@@ -614,7 +621,7 @@ export function useExposureRun() {
       if (cancelled.current) return;
       if (reference) {
         dispatch(millingProgressUpdated({stage: "qualifying"}));
-        await matchReference(reference, reference, 0, true);
+        referenceAxes = (await matchReference(reference, reference, 0, true)).trackedAxes;
       }
       if (cancelled.current) return;
       if (reference) dispatch(millingProgressUpdated({referenceReady: true}));

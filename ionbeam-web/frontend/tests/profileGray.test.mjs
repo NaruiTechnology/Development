@@ -242,7 +242,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await act(async () => parametersCard().findByProps({className: "pattern-parameters-card__toggle"}).props.onClick());
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, false);
     const dwell = () => parametersCard().findByProps({"aria-label": "Dwell (ms)"});
-    assert.equal(dwell().props.value, "0.001");
+    assert.equal(Number(dwell().props.value), 0.1);
     await act(async () => dwell().props.onChange({target: {value: "0.50"}}));
     assert.equal(store.getState().processing.instances.profile.parameters.dwell, 500);
     await act(async () => dwell().props.onChange({target: {value: "0.001"}}));

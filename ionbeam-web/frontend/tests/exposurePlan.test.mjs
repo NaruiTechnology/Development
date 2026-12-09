@@ -11,20 +11,20 @@ const box = { model: "SolidBoxModel", caption: "Box" };
 const circle = { model: "CircleModel", caption: "Circle" };
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} != ${b}`);
 
-test("the field-tested Solid Box settings yield 23 passes with 0.50 ms dwell", async () => {
+test("the Solid Box defaults plan exposure with 0.1 ms dwell", async () => {
   const {preparePatternExposure} = await import("../.test-dist/lib/patternExposure.js");
   const old = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect",
     parameters: Object.entries({width: 1, height: 1, dwell: 1, dose: 1, beamCurrent: 150, overlap: 50, axis: "x"})
       .map(([name, value]) => ({name, default: value}))};
   const [spec] = resolveCatalogue([old]).specs;
   const parameters = defaultParameters(spec.parameters);
-  assert.deepEqual(parameters, {width: 5.70, height: 4.66, dwell: 500, dose: 7, beamCurrent: 1000, overlap: 50, axis: "x"});
-  assert.equal(parameters.dwell / US_PER_MS, 0.5);
+  assert.deepEqual(parameters, {width: 5.70, height: 4.66, dwell: 100, dose: 7, beamCurrent: 1000, overlap: 50, axis: "x"});
+  assert.equal(parameters.dwell / US_PER_MS, 0.1);
   assert.equal(dwellMicroseconds(0.500125), 500.125);
   const roi = {x_start: 0, x_end: parameters.width, y_start: 0, y_end: parameters.height};
   const result = preparePatternExposure(spec, roi, parameters, lens, {x_origin: 0, x_end: 20, y_origin: 0, y_end: 20});
-  assert.equal(result.lattice.dwell, 3999);
-  assert.equal(result.plan.passes, 23);
+  assert.equal(result.lattice.dwell, 799);
+  assert.equal(result.plan.passes, passesForDose(7, dosePerPass(1000, 100, result.plan.spacingUM)));
   const custom = {...old, parameters: old.parameters.map(parameter =>
     parameter.name === "dwell" ? {...parameter, default: 4} : parameter)};
   assert.deepEqual(resolveCatalogue([custom]).specs, [custom]);

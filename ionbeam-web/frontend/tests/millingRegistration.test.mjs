@@ -71,6 +71,7 @@ test("Advanced Milling starts without a reference circle and registers outside t
   let capabilities = {is_production: true, exposure_cell_ranges: true, exposure_session_stream: true,
     milling_drift_registration: true, raster: {}, vector: {}};
   const matches = new Map([[0, [0, 0]], [2, [32, -64]], [3, [-96, 32]]]);
+  let axisOnly = false;
   globalThis.fetch = async (url, options) => {
     if (String(url).endsWith("/api/defaults")) return success(capabilities);
     if (String(url).endsWith("/api/admin/iobeam/custom-patterns")) return success({patterns: []});
@@ -79,7 +80,7 @@ test("Advanced Milling starts without a reference circle and registers outside t
     const request = JSON.parse(options.body);
     events.push({kind: "match", request});
     const offset = matches.get(request.pass_index);
-    return success(offset ? {offset, correlation: 0.91, threshold_percent: 91, retries: 7}
+    return success(offset ? {offset, tracked_axes: axisOnly ? ["x"] : ["x", "y"], correlation: 0.91, threshold_percent: 91, retries: 7}
       : {offset: null, reason: "low_correlation"});
   };
   const profileResolution = 256;
@@ -349,6 +350,20 @@ test("Advanced Milling starts without a reference circle and registers outside t
     assert.ok(croppedRasters.every(({request}) => request.resolution < 128 && request.roi.x_start > 0));
     const timing = store.getState().exposure.millingProgress.timing;
     assert.ok(timing.cycleMs > timing.exposureMs && timing.captureMs > 0 && timing.matchMs > 0);
+
+    events.length = 0;
+    axisOnly = true;
+    await run();
+    assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
+    const axisMatches = events.filter(event => event.kind === "match");
+    assert.deepEqual(axisMatches[0].request.allowed_axes, undefined, "reference qualification chooses the supported axes");
+    assert.ok(axisMatches.slice(1).every(({request}) => JSON.stringify(request.allowed_axes) === '["x"]'));
+    const axisCorrection = store.getState().exposure.millingProgress.match;
+    assert.deepEqual(axisCorrection.trackedAxes, ["x"]);
+    assert.equal(axisCorrection.correction.dac[1], 0, "an unvalidated Y offset is discarded");
+    const axisVectors = events.filter(event => event.kind === "vector" && event.request.lattice.dac_offset);
+    assert.ok(axisVectors.length > 0);
+    assert.ok(axisVectors.every(event => event.request.lattice.dac_offset[1] === 0));
 
     events.length = 0;
     await act(async () => { selector().props.onChange({target: {value: "1024"}}); });

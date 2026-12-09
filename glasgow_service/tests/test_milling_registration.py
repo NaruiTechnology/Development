@@ -72,6 +72,40 @@ def test_masked_registration_retries_and_translates_each_dac_chunk():
     assert failed.offset is None
 
 
+@pytest.mark.parametrize(("varying_axis", "shift", "expected"), [
+    (1, (6, 3), (3, 0)),
+    (0, (3, -6), (0, -6)),
+])
+def test_repeating_texture_registers_only_its_distinctive_axis(varying_axis, shift, expected):
+    frame_edge = 512
+    rng = np.random.default_rng(42 + varying_axis)
+    shape = (frame_edge, frame_edge)
+    profile = rng.integers(2000, 12000, frame_edge, dtype=np.uint16)
+    reference = np.broadcast_to(profile if varying_axis == 1 else profile[:, None], shape).copy()
+    mask = np.ones(shape, dtype=np.uint8)
+    mask[180:332, 180:332] = 0
+    pitch = dac_pitch_codes(0, 16383, frame_edge)
+
+    def request(current):
+        return MillingRegistrationRequest(
+            reference=base64.b64encode(reference.astype("<u2").tobytes()).decode(),
+            current=base64.b64encode(current.astype("<u2").tobytes()).decode(),
+            mask=base64.b64encode(mask.tobytes()).decode(), pitch_x=pitch, pitch_y=pitch,
+            radius_x=12, radius_y=12,
+        )
+
+    qualification = register_milling_frames(request(reference))
+    assert qualification.offset == pytest.approx((0, 0), abs=0.2)
+    assert qualification.tracked_axes == (("x",) if varying_axis == 1 else ("y",))
+
+    current = np.roll(reference, shift, axis=(0, 1))
+    match = register_milling_frames(request(current))
+    assert match.reason == "matched_axis"
+    expected_dac_offset = tuple(shift_px * pitch for shift_px in expected)
+    assert match.offset == pytest.approx(expected_dac_offset, abs=0.5)
+    assert match.tracked_axes == qualification.tracked_axes
+
+
 def test_finer_sampling_recovers_a_shift_in_fine_texture(monkeypatch):
     from glasgow_service.processing_reference_api import router
 

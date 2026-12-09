@@ -14,7 +14,11 @@ exposure segments. With further passes, this snapshot is also used for drift
 registration. The unmasked area must contain texture, and its best correlation
 peak must beat every non-local competing shift by at least 0.035.
 This rejects flat or repeating surface patterns that cannot support reliable
-drift measurement. Before each subsequent pass, including a new Stair Cut step,
+drift measurement. If the full X/Y match is ambiguous, the service tests each
+axis independently using a projected reference profile. A uniquely supported
+axis is corrected while the other component remains zero; the qualified axes
+are fixed for the run and shown in progress. If neither axis qualifies, milling
+stops before exposure. Before each subsequent pass, including a new Stair Cut step,
 image registration compares a fresh full-field frame with the initial frame.
 Each match starts at 98% correlation and retries in one percentage point
 steps down to the 75% milling minimum. Retries reuse the same pair of frames.

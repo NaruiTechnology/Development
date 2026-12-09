@@ -239,6 +239,8 @@ export function ScanControls({
   vectorGrayScaleSelection = null,
   vectorGrayScaleSkipped = null,
   onScanRunStart,
+  onRequestSignIn,
+  sessionToken,
   validatedActionsHost = null,
   firstRowContent,
   processingMode = false,
@@ -250,6 +252,8 @@ export function ScanControls({
   vectorGrayScaleSelection?: [number, number] | null;
   vectorGrayScaleSkipped?: boolean | null;
   onScanRunStart?: (scanType: ScanType) => void;
+  onRequestSignIn: () => void;
+  sessionToken?: string;
   /** When set, Run validated + Clear render here (bottom of the scan
    *  parameters card, under Validated run options) instead of inline. */
   validatedActionsHost?: HTMLElement | null;
@@ -264,6 +268,8 @@ export function ScanControls({
   const phase = useAppSelector((s) => s.scan.phase);
   const streamRestarting = useAppSelector((s) => s.scan.streamRestarting);
   const errorMessage = useAppSelector((s) => s.scan.errorMessage);
+  const [expiredSessionToken, setExpiredSessionToken] = useState<string | null>(null);
+  const sessionExpired = expiredSessionToken === (sessionToken ?? "");
   const raster = useAppSelector((s) => s.scan.raster);
   const rasterImageFrame = useAppSelector((s) => s.image.frame);
   const rasterImageResolution = useAppSelector((s) => s.image.resolution);
@@ -1670,6 +1676,7 @@ export function ScanControls({
   }
 
   async function refreshScanPrivilege(): Promise<boolean> {
+    setExpiredSessionToken(null);
     try {
       const r = await fetch(apiUrl("/api/admin/iobeam/auth/current-account"), {
         cache: "no-store",
@@ -1679,8 +1686,12 @@ export function ScanControls({
       if (!r.ok || !data?.ok) {
         throw new Error(data?.error || `current account: HTTP ${r.status}`);
       }
-      const role = typeof data.user?.role === "number" ? data.user.role : Number(data.user?.role ?? 0);
-      if (!data.registered || data.session_expired || !data.user?.is_active || role < 1) {
+      if (data.session_expired) {
+        setExpiredSessionToken(sessionToken ?? "");
+        return false;
+      }
+      const role = Number(data.user?.role);
+      if (!data.registered || !data.user?.is_active || !Number.isFinite(role) || role < 1) {
         dispatch(streamErrored(t("scan.permission.required")));
         return false;
       }
@@ -2004,10 +2015,15 @@ export function ScanControls({
       {!processingMode && (kind === "raster" || kind === "vector") && (
         <ScanTakeoverEstimate kind={kind} />
       )}
-      {visibleError && (
+      {(sessionExpired || visibleError) && (
         <div className="scan-inline-error" role="alert" aria-live="assertive">
           <Icon name="alertTriangle" tone="danger" />
-          <span>{visibleError}</span>
+          <span>{sessionExpired ? t("auth.sessionExpired") : visibleError}</span>
+          {sessionExpired && (
+            <button type="button" className="btn" onClick={onRequestSignIn}>
+              {t("auth.signIn")}
+            </button>
+          )}
         </div>
       )}
     </div>

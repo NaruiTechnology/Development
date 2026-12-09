@@ -41,7 +41,7 @@ The service rejects live Zoom/ROI/gray-rule updates during lattice exposure. Lat
 
 The web pattern and step editors display dwell in milliseconds per spot per pass. Catalogue values, stored recipes and recipe imports and exports use microseconds. The planner rounds dwell up to whole ADC conversions using the configured half-period and the 48 MHz clock, then encodes the conversion count minus one. Dose and estimated beam-on time use the rounded dwell. The default six-clock ADC period is 0.125 µs, so 0.001 ms requests eight conversions. Advanced Milling also captures and matches a drift-reference image before each pass after the first, which adds wall-clock overhead as the pass count increases.
 
-Solid Box and Profile start with a 5.70 × 4.66 µm footprint, 0.50 ms dwell, 1,000 pA beam-current reference, 50% overlap and a target dose of 7 nC/µm². Click to place the first box at the configured size or drag to choose its dimensions. At the default ADC period this footprint plans 23 passes.
+Solid Box and Profile start with a 5.70 × 4.66 µm footprint, 0.1 ms dwell, 1,000 pA beam-current reference, 50% overlap and a target dose of 7 nC/µm². Click to place the first box at the configured size or drag to choose its dimensions.
 
 ## Still open
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { fetchDefaultsMetadata, fetchStatus } from "../store/statusSlice";
 import {
@@ -52,6 +52,8 @@ const STATE_LABEL_KEYS: Record<string, TranslationKey> = {
 export function Header({
   signedInUser,
   onSignedIn,
+  authOpen,
+  setAuthOpen,
   activeView,
   onOpenReport,
   onOpenScan,
@@ -71,6 +73,8 @@ export function Header({
 }: {
   signedInUser: SignedInUser | null;
   onSignedIn: (user: SignedInUser) => void;
+  authOpen: boolean;
+  setAuthOpen: (open: boolean) => void;
   activeView: "control" | "report" | "vacuum";
   onOpenReport: () => void;
   onOpenScan: () => void;
@@ -97,7 +101,6 @@ export function Header({
   const reconnecting = useAppSelector((s) => s.settings.saving);
   const theme = useAppSelector((s) => s.theme.theme);
   const { t } = useTranslation();
-  const [authOpen, setAuthOpen] = useState(false);
   const authAutoOpenedRef = useRef(false);
   const headerActionDisabled = scanLocked || !signedInUser;
   const vacuumEnabled = status?.vacuum_enabled === true;
@@ -113,7 +116,7 @@ export function Header({
     if (signedInUser || authAutoOpenedRef.current) return;
     authAutoOpenedRef.current = true;
     setAuthOpen(true);
-  }, [activeView, scanLocked, signedInUser]);
+  }, [activeView, scanLocked, signedInUser, setAuthOpen]);
 
   useEffect(() => {
     dispatch(fetchStatus());

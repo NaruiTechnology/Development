@@ -188,7 +188,7 @@ def test_numeric_dimensions_sync_with_drawing_and_ring_edits():
         ring.set_parameter("rInner", 9)
     assert ring.roi["r_inner"] == 2 and ring.parameters["rInner"] == 2
     box = models["solidBox"]
-    assert [box.parameters[key] for key in ("width", "height", "dwell", "dose")] == [5.70, 4.66, 500, 7]
+    assert [box.parameters[key] for key in ("width", "height", "dwell", "dose")] == [5.70, 4.66, 100, 7]
     box.set_roi({"x_start":10,"x_end":20,"y_start":30,"y_end":40})
     box.set_parameter("width",20)
     assert box.roi == {"x_start":5,"x_end":25,"y_start":30,"y_end":40}

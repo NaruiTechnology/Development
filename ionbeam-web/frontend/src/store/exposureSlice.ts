@@ -12,6 +12,7 @@ export const exposureBusy = (phase: ExposurePhase) => ["preparing", "running", "
 export type ExposureViewPhase = "idle" | "queued" | "scanning" | "completed" | "stopped" | "error";
 export interface MillingMatchReport {
   pass: number;
+  trackedAxes: ("x" | "y")[];
   correlation?: number;
   threshold?: number;
   matchedFrames?: number;

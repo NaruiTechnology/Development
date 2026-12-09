@@ -47,6 +47,33 @@ test("validation, dwell conversion, centre offsets and runtime formatting",()=>{
  assert.equal(formatPatternTime(3661000),"01:01:01");assert.equal(formatPatternTime(500*3600000),"500:00:00");
 });
 
+test("Profile defaults to 0.1 ms and refreshes the previous default without losing edits", async () => {
+ const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,ws:false},
+  optimizeDeps:{noDiscovery:true,include:[]},appType:"custom"});
+ try {
+  const {default: reducer, fetchProcessingPatterns, setPatternParameter, createPatternRoi} =
+    await vite.ssrLoadModule("/src/store/processingSlice.ts");
+  const circle = {...specs.find(spec => spec.key === "circle"), key:"profile"};
+  const loaded = fetchProcessingPatterns.fulfilled({patterns:[circle]}, "profile-defaults");
+  const roi = {cx:20, cy:30, radius:4};
+  let state = reducer(undefined, loaded);
+  assert.equal(state.instances.profile.parameters.dwell, 100);
+  state = reducer(state, createPatternRoi({key:"profile", roi}));
+  const old = {...state,
+   specs: state.specs.map(spec => ({...spec, parameters: spec.parameters.map(parameter =>
+     parameter.name === "dwell" ? {...parameter, default:1} : parameter)})),
+   instances: {...state.instances, profile: {...state.instances.profile,
+    parameters:{...state.instances.profile.parameters, dwell:1}}}};
+  const refreshed = reducer(old, loaded);
+  assert.equal(refreshed.instances.profile.parameters.dwell, 100);
+  assert.deepEqual(refreshed.instances.profile.roi, roi);
+  const edited = reducer(old, setPatternParameter({key:"profile", name:"dwell", value:1}));
+  assert.equal(reducer(edited, loaded).instances.profile.parameters.dwell, 1);
+ } finally {
+  await vite.close();
+ }
+});
+
 test("click places a Solid Box at the field-tested dimensions and a drag uses the drawn dimensions", async () => {
  const originalWindow = globalThis.window;
  globalThis.window = {location:{hostname:"example.test",protocol:"http:",host:"example.test"},
@@ -75,7 +102,7 @@ test("click places a Solid Box at the field-tested dimensions and a drag uses th
   await draw([20,30],[20,30]);
   const initial = store.getState().processing.instances.solidBox;
   assert.deepEqual(initial.roi,{x_start:17.15,x_end:22.85,y_start:27.67,y_end:32.33});
-  assert.equal(initial.parameters.dwell,500);
+  assert.equal(initial.parameters.dwell,100);
   await draw([40,50],[50,65]);
   assert.deepEqual(store.getState().processing.instances.solidBox.roi,{x_start:40,x_end:50,y_start:50,y_end:65});
  } finally {

@@ -371,6 +371,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
   const patternsLayout = activeTopTab === "processing";
   const minimumLeftPanelWidth = patternsLayout ? patternsMinimumWidth : MIN_LEFT_PANEL_WIDTH;
   const [isResizing, setIsResizing] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
   const [signedInUser, setSignedInUser] = useState<SignedInUser | null>(() => {
     const raw = window.localStorage.getItem("ionbeam:adminUser");
     if (!raw) return null;
@@ -1761,6 +1762,8 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
       <Header
         signedInUser={signedInUser}
         onSignedIn={setSignedInUser}
+        authOpen={authOpen}
+        setAuthOpen={setAuthOpen}
         activeView={route}
         onOpenReport={() => navigateTo("report")}
         onOpenScan={() => navigateTo("control")}
@@ -2062,6 +2065,8 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                             </>
                           )}
                           onScanRunStart={setActiveScanType}
+                          onRequestSignIn={() => setAuthOpen(true)}
+                          sessionToken={signedInUser?.session_token}
                           validatedActionsHost={validatedActionsHost}
                         />
                           </div>

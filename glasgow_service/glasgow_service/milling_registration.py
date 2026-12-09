@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
@@ -35,6 +36,7 @@ class MillingRegistrationRequest(BaseModel):
     radius_x: int = Field(ge=3, le=MAX_SEARCH_RADIUS)
     radius_y: int = Field(ge=3, le=MAX_SEARCH_RADIUS)
     pass_index: int = Field(0, ge=0)
+    allowed_axes: tuple[Literal["x", "y"], ...] | None = None
 
     @model_validator(mode="after")
     def _check_frame_sizes(self) -> MillingRegistrationRequest:
@@ -58,6 +60,7 @@ class MillingMatch:
     retries: int
     reason: str
     peak_margin: float | None = None
+    tracked_axes: tuple[str, ...] = ()
 
 
 def _decode(encoded: str, resolution: int, dtype: str) -> np.ndarray:
@@ -73,6 +76,46 @@ def _decode(encoded: str, resolution: int, dtype: str) -> np.ndarray:
 def _peak_offset(left: float, middle: float, right: float) -> float:
     curvature = left - 2 * middle + right
     return float(np.clip(0.5 * (left - right) / curvature, -0.5, 0.5)) if curvature < 0 else 0.0
+
+
+def _projected_match(reference: np.ndarray, current: np.ndarray, mask: np.ndarray,
+                     radius: int, axis: int, selected_pixels: int) -> tuple[float, float, float] | None:
+    counts = mask.sum(axis=axis).astype(np.float64)
+    valid = counts > 0
+    reference_profile = np.divide((reference * mask).sum(axis=axis), counts,
+                                  out=np.zeros_like(counts), where=valid)
+    current_profile = np.divide((current * mask).sum(axis=axis), counts,
+                                out=np.zeros_like(counts), where=valid)
+    scores = np.full(radius * 2 + 1, -1.0)
+    for index, shift in enumerate(range(-radius, radius + 1)):
+        start, end = max(0, -shift), min(len(counts), len(counts) - shift)
+        ref_indices = np.arange(start, end)
+        current_indices = ref_indices + shift
+        weights = np.minimum(counts[ref_indices], counts[current_indices])
+        usable = weights > 0
+        if usable.sum() < 5 or weights[usable].sum() < selected_pixels * 0.35:
+            continue
+        weights = weights[usable]
+        left = reference_profile[ref_indices[usable]].copy()
+        right = current_profile[current_indices[usable]].copy()
+        left -= np.average(left, weights=weights)
+        right -= np.average(right, weights=weights)
+        denominator = np.sqrt(np.dot(weights, left * left) * np.dot(weights, right * right))
+        if denominator > 0:
+            scores[index] = np.dot(weights, left * right) / denominator
+    peak_index = int(scores.argmax())
+    peak = float(scores[peak_index])
+    if peak < MATCH_LOWER_PERCENT / 100 or peak_index in (0, len(scores) - 1):
+        return None
+    competitors = scores.copy()
+    neighborhood = max(1, len(counts) // 256)
+    competitors[max(0, peak_index - neighborhood):peak_index + neighborhood + 1] = -1
+    margin = peak - float(competitors.max())
+    if margin < MIN_UNIQUE_PEAK_MARGIN:
+        return None
+    shift = peak_index - radius
+    offset = shift + _peak_offset(scores[peak_index - 1], peak, scores[peak_index + 1])
+    return offset, peak, margin
 
 
 def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch:
@@ -124,23 +167,35 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
 
     row, col = np.unravel_index(int(scores.argmax()), scores.shape)
     peak = float(scores[row, col])
-    if peak < 0:
-        return MillingMatch(None, None, None, 0, "low_texture")
-    if row in (0, 2 * ry) or col in (0, 2 * rx):
-        return MillingMatch(None, peak, None, 0, "search_limit")
-    competitors = scores.copy()
-    neighborhood = resolution // 256
-    competitors[max(0, row - neighborhood):row + neighborhood + 1,
-                max(0, col - neighborhood):col + neighborhood + 1] = -1
-    if peak - float(competitors.max()) < MIN_UNIQUE_PEAK_MARGIN:
-        return MillingMatch(None, peak, None, 0, "ambiguous_peak",
-                            peak - float(competitors.max()))
-    threshold = next((value for value in range(MATCH_UPPER_PERCENT, MATCH_LOWER_PERCENT - 1, -1)
-                      if peak >= value / 100), None)
-    retries = MATCH_UPPER_PERCENT - threshold if threshold is not None else MATCH_UPPER_PERCENT - MATCH_LOWER_PERCENT
-    if threshold is None:
-        return MillingMatch(None, peak, None, retries, "low_correlation")
-    dx = col - rx + _peak_offset(scores[row, col - 1], peak, scores[row, col + 1])
-    dy = row - ry + _peak_offset(scores[row - 1, col], peak, scores[row + 1, col])
-    return MillingMatch((dx * request.pitch_x, dy * request.pitch_y), peak, threshold, retries, "matched",
-                        peak - float(competitors.max()))
+    if request.allowed_axes in (None, ("x", "y")) and peak >= 0 and row not in (0, 2 * ry) and col not in (0, 2 * rx):
+        competitors = scores.copy()
+        neighborhood = resolution // 256
+        competitors[max(0, row - neighborhood):row + neighborhood + 1,
+                    max(0, col - neighborhood):col + neighborhood + 1] = -1
+        peak_margin = peak - float(competitors.max())
+        if peak_margin >= MIN_UNIQUE_PEAK_MARGIN:
+            threshold = next((value for value in range(MATCH_UPPER_PERCENT, MATCH_LOWER_PERCENT - 1, -1)
+                              if peak >= value / 100), None)
+            if threshold is not None:
+                retries = MATCH_UPPER_PERCENT - threshold
+                dx = col - rx + _peak_offset(scores[row, col - 1], peak, scores[row, col + 1])
+                dy = row - ry + _peak_offset(scores[row - 1, col], peak, scores[row + 1, col])
+                return MillingMatch((dx * request.pitch_x, dy * request.pitch_y), peak, threshold, retries,
+                                    "matched", peak_margin, ("x", "y"))
+
+    allowed_axes = request.allowed_axes or ("x", "y")
+    projected_x = _projected_match(reference, current, mask, rx, 0, selected_pixels) if "x" in allowed_axes else None
+    projected_y = _projected_match(reference, current, mask, ry, 1, selected_pixels) if "y" in allowed_axes else None
+    if projected_x is not None or projected_y is not None:
+        dx = projected_x[0] * request.pitch_x if projected_x else 0.0
+        dy = projected_y[0] * request.pitch_y if projected_y else 0.0
+        accepted = [item for item in (projected_x, projected_y) if item is not None]
+        fallback_peak = min(item[1] for item in accepted)
+        threshold = next((value for value in range(MATCH_UPPER_PERCENT, MATCH_LOWER_PERCENT - 1, -1)
+                          if fallback_peak >= value / 100), MATCH_LOWER_PERCENT)
+        return MillingMatch((dx, dy), fallback_peak, threshold, MATCH_UPPER_PERCENT - threshold,
+                            "matched_axis", min(item[2] for item in accepted),
+                            tuple(axis for axis, item in (("x", projected_x), ("y", projected_y)) if item is not None))
+
+    reason = "low_texture" if peak < 0 else "ambiguous_peak"
+    return MillingMatch(None, peak if peak >= 0 else None, None, 0, reason)

@@ -31,10 +31,23 @@ test("migration seeds complete initialization metadata with three passes and pre
   const solidBox = catalogue.patterns.find(pattern => pattern.key === "solidBox");
   const file = path.resolve(__dirname, "../../../GlasgowDataIO/Json/processingPatterns.json");
   const fileBox = readProcessingPatterns(file).patterns.find(pattern => pattern.key === "solidBox");
-  for (const [name, value] of Object.entries({width: 5.70, height: 4.66, dwell: 500, beamCurrent: 1000, dose: 7, overlap: 50, axis: "x"})) {
+  for (const [name, value] of Object.entries({width: 5.70, height: 4.66, dwell: 100, beamCurrent: 1000, dose: 7, overlap: 50, axis: "x"})) {
     assert.equal(solidBox?.parameters.find(parameter => parameter.name === name)?.default, value);
     assert.equal(fileBox?.parameters.find(parameter => parameter.name === name)?.default, value);
   }
   assert.equal(document.StairReceipes, undefined);
   assert.match(sql, /ON CONFLICT \(id\) DO NOTHING/);
+});
+
+test("existing stock catalogues return 0.1 ms dwell and preserve custom dwell", async () => {
+  for (const [width, height, dwell, beamCurrent, dose, expected] of [
+    [1, 1, 1, 150, 1, 100], [5.70, 4.66, 500, 1000, 7, 100], [5.70, 4.66, 250, 1000, 7, 250],
+  ]) {
+    const parameters = Object.fromEntries(Object.entries({width, height, dwell, beamCurrent, dose})
+      .map(([name, value]) => [name, {default: value}]));
+    const document = await getProcessingCatalogueDocument(async () => JSON.stringify({
+      Patterns: [{solidBox: {model: "SolidBoxModel", roi: "rect", parameters}}],
+    }));
+    assert.equal(parseProcessingPatterns(document).patterns[0].parameters.find(p => p.name === "dwell")?.default, expected);
+  }
 });

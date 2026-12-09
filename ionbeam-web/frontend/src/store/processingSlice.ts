@@ -8,6 +8,7 @@ import { readJsonResponse } from "../lib/readJsonResponse";
 import {
   MODEL_REGISTRY,
   PROFILE_PATTERN_KEY,
+  PROFILE_DEFAULT_DWELL_US,
   editPatternGeometry,
   syncPatternGeometry,
   patternParameterError,
@@ -40,6 +41,7 @@ export interface PatternInstance {
   AvgGray: number | null;
   enabled: boolean;
   parameters: PatternParameters;
+  dwellEdited?: boolean;
   roi: PatternRoi | null;
   /** Stair cut only: sparse per-step overrides of the card-level parameters (index = step - 1). */
   stairSteps?: StairStepOverride[];
@@ -185,6 +187,7 @@ const slice = createSlice({
           }
         }
         inst.parameters[spec.name] = value;
+        if (inst.typeKey === PROFILE_PATTERN_KEY && spec.name === "dwell") inst.dwellEdited = true;
         s.workflowProgress = [];
       } catch { /* keep the last valid parameter and geometry */ }
     },
@@ -390,6 +393,7 @@ const slice = createSlice({
         }
       }
       const solidBox = specs.find(spec => spec.key === "solidBox" && spec.model === "SolidBoxModel");
+      let profileIndex = specs.findIndex(spec => spec.key === PROFILE_PATTERN_KEY);
       if (solidBox) {
         const profileSpec: PatternSpec = {
           ...solidBox,
@@ -399,10 +403,19 @@ const slice = createSlice({
           parameters: solidBox.parameters.map(parameter =>
             parameter.name === "depth" ? {...parameter, default: 1} : parameter),
         };
-        const profileIndex = specs.findIndex(spec => spec.key === PROFILE_PATTERN_KEY);
-        if (profileIndex === -1) specs.push(profileSpec);
-        else specs[profileIndex] = profileSpec;
+        if (profileIndex === -1) profileIndex = specs.length;
+        specs[profileIndex] = profileSpec;
       }
+      const profile = specs[profileIndex];
+      if (profile) {
+        specs[profileIndex] = {...profile,
+          parameters: profile.parameters.map(parameter => parameter.name === "dwell" &&
+            (parameter.type === "float" || parameter.type === "int")
+            ? {...parameter, default: coerceParameter(parameter, PROFILE_DEFAULT_DWELL_US)}
+            : parameter)};
+      }
+      const previousProfileDwell = s.specs.find(spec => spec.key === PROFILE_PATTERN_KEY)?.parameters
+        .find(parameter => parameter.name === "dwell")?.default;
       s.status = "ready";
       s.lensLookup = null;
       if (a.payload.lensLookup != null) {
@@ -427,15 +440,21 @@ const slice = createSlice({
       // keep what the operator already drew when the catalogue is reloaded
       s.instances = Object.fromEntries(runtimeSpecs.map(p => {
         const previous = previousInstances[p.key];
+        const defaults = defaultParameters(p.parameters);
+        const parameters = {...defaults, ...previous?.parameters};
+        if (previous?.typeKey === PROFILE_PATTERN_KEY && !previous.dwellEdited &&
+            defaults.dwell !== undefined && parameters.dwell === previousProfileDwell) {
+          parameters.dwell = defaults.dwell;
+        }
         return [p.key, previous ? {...previous,
           workflow: availableWorkflowNames.has(previous.workflow) ? previous.workflow : DEFAULT_WORKFLOW.name,
           typeKey: previous.typeKey ?? p.key, index: previous.index ?? 1,
           technicalNode: previous.technicalNode && previous.technicalNode in TECHNICAL_NODE_FIRST_OXIDE_NM
             ? previous.technicalNode : DEFAULT_TECHNICAL_NODE,
-          parameters: {...defaultParameters(p.parameters), ...previous.parameters}}
+          parameters}
           : {typeKey: p.key, index: 1, workflow: "default", workflowEnabled: true, material: "",
             technicalNode: DEFAULT_TECHNICAL_NODE, AvgGray: null,
-            enabled: false, parameters: defaultParameters(p.parameters), roi: null}];
+            enabled: false, parameters, roi: null}];
       }));
       for (const spec of runtimeSpecs) {
         const inst = s.instances[spec.key];

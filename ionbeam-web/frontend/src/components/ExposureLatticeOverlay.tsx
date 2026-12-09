@@ -221,6 +221,8 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
   const matchQuality = (record: MillingMatchReport) => record.correlation !== undefined && record.threshold !== undefined && record.matchedFrames !== undefined
     ? t("processing.advanced.matchQuality", {score: percent(record.correlation), threshold: percent(record.threshold / 100), matched: record.matchedFrames, frames: progress.frames})
     : t("processing.advanced.matchFound");
+  const trackingMode = (record: MillingMatchReport) => record.trackedAxes.length === 2
+    ? null : t("processing.advanced.axisOnly", {axis: record.trackedAxes[0]?.toUpperCase(), blocked: (record.trackedAxes[0] === "x" ? "Y" : "X")});
   const drift = (record: MillingMatchReport) => t("processing.advanced.driftDetected", {
     pass: fmt(record.pass), x: signed(record.drift.um[0], 6), y: signed(record.drift.um[1], 6),
     dx: signed(record.drift.dac[0], 3), dy: signed(record.drift.dac[1], 3),
@@ -246,7 +248,7 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
         match: seconds(progress.timing.matchMs), exposure: seconds(progress.timing.exposureMs),
         other: seconds(progress.timing.otherMs),
       })}</span>}
-      {match && <span>{t(match.pass ? "processing.advanced.passMatch" : "processing.advanced.referenceMatch", {pass: fmt(match.pass)})} · {matchQuality(match)}</span>}
+      {match && <span>{t(match.pass ? "processing.advanced.passMatch" : "processing.advanced.referenceMatch", {pass: fmt(match.pass)})} · {matchQuality(match)}{trackingMode(match) && ` · ${trackingMode(match)}`}</span>}
       {match && match.pass > 0 && <span className="exposure-lattice-message__data">{drift(match)}</span>}
       {match && match.pass > 0 && match.correction && <span className={match.correction.applied ? "exposure-lattice-message__correction--applied" : undefined}>{correction(match)}</span>}
     </div>
@@ -256,7 +258,7 @@ function MillingProgressMessage({ progress, phase }: {progress: MillingProgress;
         {recentCorrections.map(record => <li key={record.pass}>
           {drift(record)}<br />
           {record.correction && <span className={record.correction.applied ? "exposure-lattice-message__correction--applied" : undefined}>{correction(record)}</span>}
-          {record.correction && " · "}{matchQuality(record)}
+          {record.correction && " · "}{matchQuality(record)}{trackingMode(record) && ` · ${trackingMode(record)}`}
         </li>)}
       </ul>
     </details>}
