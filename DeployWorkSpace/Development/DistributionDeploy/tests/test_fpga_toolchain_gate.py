@@ -111,7 +111,7 @@ class CheckScriptBehaviourTest(unittest.TestCase):
         import tempfile
         header = ("class ToolchainNotFound(Exception): pass\n"
                   "class T:\n"
-                  "    def __init__(s, m): s.tools=[type('X',(),{})()]; s.m=m\n"
+                  "    def __init__(s, m): s.tools=[type('X',(),{'command':'/bin/true'})()]; s.m=m\n"
                   "    missing = property(lambda s: iter(s.m))\n"
                   "    def __str__(s): return 'stub'\n")
         cases = (

@@ -310,7 +310,8 @@ app.use((req, res, next) => {
   if (allowed) {
     res.setHeader("Access-Control-Allow-Origin", origin ?? "*");
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Iobeam-Auth");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Iobeam-Auth, If-None-Match");
+    res.setHeader("Access-Control-Expose-Headers", "ETag");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
     res.setHeader("Vary", "Origin");
   }

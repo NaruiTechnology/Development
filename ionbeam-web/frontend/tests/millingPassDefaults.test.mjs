@@ -9,7 +9,7 @@ test("selecting Milling applies database pass defaults to every card", async () 
   const patterns = ["solidBox", "openBox", "line", "cleaningLine", "circle", "ring", "polygon", "freeHand"].map(key => ({
     key, model: "CircleModel", roi: "circle", caption: key, icon: "", parameters: [
       { name: "passes", type: "int", default: 3, min: 1, max: 10000 },
-      { name: "dwell", type: "float", default: 1 },
+      { name: "dwell", type: "float", default: 100 },
     ],
   }));
   let state = reducer(undefined, fetchProcessingPatterns.fulfilled({patterns}, "test"));
@@ -17,7 +17,7 @@ test("selecting Milling applies database pass defaults to every card", async () 
   state = reducer(state, applyMillingPassDefaults());
   for (const {key} of patterns) {
     assert.equal(state.instances[key].parameters.passes, 3);
-    assert.equal(state.instances[key].parameters.dwell, 1);
+    assert.equal(state.instances[key].parameters.dwell, 100);
   }
   state = reducer(state, setPatternParameter({key: "circle", name: "passes", value: 5}));
   assert.equal(state.instances.circle.parameters.passes, 5, "passes remain editable after selecting Milling");

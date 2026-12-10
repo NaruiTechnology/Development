@@ -32,7 +32,7 @@ import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, milling
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
   placeRegistrationSamples, registrationMask, registrationPitch, registrationRadius, registrationRaster } from "../lib/millingRegistration";
 import { appendExposureViewFrame, clearExposureViewFrames, resetMillingFrame, appendMillingSamples, beginMillingPass, completeMillingPass, restoreMillingHistory, markMillingHistorySaved,
-  type MillingFrame } from "../store/imageSlice";
+  type MillingFrame, type MillingHistory } from "../store/imageSlice";
 
 /** A persisted reference is comparable only with the same pattern lattice and world mapping. */
 function millingReference(key:string,request:VectorRequest,field:unknown):string {
@@ -42,6 +42,8 @@ function millingReference(key:string,request:VectorRequest,field:unknown):string
 const FULL_DAC_ROI = { x_start: 0, x_end: 16383, y_start: 0, y_end: 16383 };
 const PROFILE_CAPTURE_MAX_RESOLUTION = 256;
 const PROFILE_CAPTURE_MAX_DWELL = 1;
+/** Two maximum-size cell-range segments, the previous worst case (8 bytes per spot, about 64 MiB). */
+const FEEDBACK_LOOKUP_CACHE_SPOTS = 2 * 4_194_304;
 
 /** Match Scan + ROI Parallel: one raster request carries each region in parallel_rois. */
 function combineRasterRegions(requests: RasterRequest[]): RasterRequest {
@@ -74,6 +76,7 @@ export function useExposureRun() {
   useEffect(()=>{void hydrateHistory();},[workspace]);
   const spotChanges = useRef(new MillingSpotChanges());
   const feedbackLookupCache = useRef(new Map<string, MillingFeedbackLookup>());
+  const historyWrites = useRef<{active: Promise<void> | null; next: MillingHistory | null}>({active: null, next: null});
   const diagnosticRun = useRef({id: "", segment: 0});
   const running = useRef(false), cancelled = useRef(false);
   const socket = useRef<ExposureStream | null>(null), auth = useRef<AbortController | null>(null);
@@ -89,13 +92,43 @@ export function useExposureRun() {
   function getFeedbackLookup(lattice: NonNullable<VectorRequest["lattice"]>, frame: MillingFrame) {
     const key = JSON.stringify([lattice.shape, lattice.pitch_x, lattice.pitch_y, lattice.axis, lattice.dwell,
       lattice.passes, lattice.cell_start, lattice.cell_end, frame.projection, frame.bounds, frame.resolution]);
-    const cached = feedbackLookupCache.current.get(key);
-    if (cached) return cached;
-    if (feedbackLookupCache.current.size >= 2) feedbackLookupCache.current.clear();
+    const cache = feedbackLookupCache.current;
+    const cached = cache.get(key);
+    if (cached) {
+      // Refresh recency: segments repeat in the same order every pass.
+      cache.delete(key);
+      cache.set(key, cached);
+      return cached;
+    }
     if (!frame.projection) throw new Error("Exposure feedback has no lattice projection");
     const lookup = millingFeedbackLookup(lattice, frame.projection, frame.bounds, frame.resolution);
-    feedbackLookupCache.current.set(key, lookup);
+    // Bound memory by spot count rather than entry count. A pass split into more than two
+    // cell-range segments used to clear the cache on every segment and recompute every spot
+    // position on the UI thread for every pass.
+    let cachedSpots = lookup.coordinates.length;
+    for (const entry of cache.values()) cachedSpots += entry.coordinates.length;
+    for (const [oldest, entry] of cache) {
+      if (cachedSpots <= FEEDBACK_LOOKUP_CACHE_SPOTS) break;
+      cache.delete(oldest);
+      cachedSpots -= entry.coordinates.length;
+    }
+    cache.set(key, lookup);
     return lookup;
+  }
+  /** One IndexedDB write in flight; later passes replace the queued snapshot instead of piling up clones. */
+  function persistMillingHistory(history: MillingHistory) {
+    const queue = historyWrites.current;
+    queue.next = history;
+    if (queue.active) return;
+    queue.active = (async () => {
+      try {
+        for (let next = queue.next; next; next = queue.next) {
+          queue.next = null;
+          const saved = await millingHistoryStorage(workspace, next);
+          dispatch(markMillingHistorySaved({referenceKey: next.referenceKey, saved: Boolean(saved)}));
+        }
+      } finally { queue.active = null; }
+    })();
   }
 
   useEffect(() => {
@@ -751,7 +784,7 @@ export function useExposureRun() {
           spotChanges.current.completePass(run.entry.node.id, store.getState().image.millingFrame?.pass ?? 1);
           dispatch(completeMillingPass(run.entry.node.id));
           const history=store.getState().image.millingHistory;
-          if(history)void millingHistoryStorage(workspace,history).then(saved=>dispatch(markMillingHistorySaved({referenceKey:history.referenceKey,saved:Boolean(saved)})));
+          if(history)persistMillingHistory(history);
         }
         if (alignment && skipped.size === 0) {
           const progress = store.getState().exposure.progress;

@@ -87,17 +87,23 @@ export function recordProfileSample(series: ProfileSeries, sample: ProfileSample
 export interface SavedProfileRequest {
   endpoint: string;
   headers: Record<string, string>;
+  /** Version of a plot the caller already holds. An unchanged plot is then not sent again. */
+  version?: string;
 }
 
-export type SavedProfileResult = {series: ProfileSeries | null} | {error: string};
+export type SavedProfileResponse = {series: ProfileSeries | null; version?: string} | {notModified: true};
+export type SavedProfileResult = SavedProfileResponse | {error: string};
 
-export async function fetchSavedProfileSeries({endpoint, headers}: SavedProfileRequest,
-  signal?: AbortSignal): Promise<ProfileSeries | null> {
-  const response = await fetch(endpoint, {cache: "no-store", headers, signal});
+export async function fetchSavedProfile({endpoint, headers, version}: SavedProfileRequest,
+  signal?: AbortSignal): Promise<SavedProfileResponse> {
+  const response = await fetch(endpoint, {cache: "no-store",
+    headers: version ? {...headers, "If-None-Match": `"${version}"`} : headers, signal});
+  if (version && response.status === 304) return {notModified: true};
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error || response.statusText || `HTTP ${response.status}`);
   }
-  const {document} = await response.json() as {document: ProfileDocument | null};
-  return Array.isArray(document?.samples) && document.samples.length > 0 ? buildProfileSeries(document) : null;
+  const {document, version: current} = await response.json() as {document: ProfileDocument | null; version?: unknown};
+  const series = Array.isArray(document?.samples) && document.samples.length > 0 ? buildProfileSeries(document) : null;
+  return series && typeof current === "string" && current ? {series, version: current} : {series};
 }

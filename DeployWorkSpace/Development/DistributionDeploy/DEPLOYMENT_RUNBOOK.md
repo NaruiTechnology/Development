@@ -49,6 +49,9 @@ Migration 017 stores Select and Action separately for the Before and After rows.
 Local deployment provisioning also runs `018_profile_numeric_precision.sql`
 to backfill active saved profiles and enforce two-decimal precision on database
 writes. The web API rounds profile documents when it saves or loads them.
+Admin schema setup and local deployment provisioning also run
+`019_pattern_dwell_defaults.sql` to set every stored pattern Dwell default,
+minimum, and step to 100 microseconds.
 Older shared settings load into both rows and can then be edited independently.
 Grayscale profiles use the Region and
 Equipment chosen in SCAN and the Technology node selected on the pattern card.

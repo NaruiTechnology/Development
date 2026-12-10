@@ -139,7 +139,10 @@
                     "editableTarget": ".",
                     "verifyImports": ["amaranth", "gpiozero", "smbus2", "serial", "httpx", "redis", "uvicorn", "numpy", "PIL.Image", "torch", "PyQt6.QtCore"],
                     "requiredExecutables": {
-                        "uvicorn": "uvicorn[standard]>=0.27"
+                        "uvicorn": "uvicorn[standard]>=0.27",
+                        "yowasp-yosys": "yowasp-yosys==0.64.0.0.post1131",
+                        "yowasp-nextpnr-ice40": "yowasp-nextpnr-ice40==0.10.0.0.post753",
+                        "yowasp-icepack": "yowasp-nextpnr-ice40==0.10.0.0.post753"
                     },
                     "stopOnError": true,
                     "useBreakSystemPackages": true

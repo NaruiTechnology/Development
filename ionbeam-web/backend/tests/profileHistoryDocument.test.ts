@@ -159,3 +159,61 @@ test("profile administration validates documents and requires authorization and 
   assert.equal((await request("delete", "", undefined, {...scope, revision})).status, 204);
   assert.deepEqual(calls.at(-1)?.payload, {...expectedScope, revision});
 });
+
+test("an unchanged saved plot answers a conditional read with 304", async () => {
+  const {registerProfileHistoryRoutes, profileVersionFromEtag} = await import("../src/profileHistoryRoutes");
+  const version = "0123456789abcdef0123456789abcdef";
+  assert.equal(profileVersionFromEtag(`"${version}"`), version);
+  assert.equal(profileVersionFromEtag(`W/"${version}"`), version, "a proxy may weaken the tag");
+  for (const header of [undefined, "*", version, `"${version.toUpperCase()}"`, `"${version}0"`])
+    assert.equal(profileVersionFromEtag(header), undefined);
+
+  const handlers = new Map<string, (req: Request, res: Response) => Promise<void>>();
+  const app = {
+    get: (path: string, _authorize: unknown, handler: never) => handlers.set(`get ${path}`, handler),
+    put: (path: string, _authorize: unknown, handler: never) => handlers.set(`put ${path}`, handler),
+  } as unknown as Express;
+  const calls: {sql: string; payload: Record<string, unknown>}[] = [];
+  let stored: {version: string; document: unknown} | null = null;
+  registerProfileHistoryRoutes(app, (() => undefined) as never, (res, error) => res.status(500).json({error}),
+    async (sql, payload) => {
+      calls.push({sql, payload: payload as Record<string, unknown>});
+      if (!stored) return "";
+      const known = (payload as {version?: string}).version;
+      return JSON.stringify({version: stored.version, document: known === stored.version ? null : stored.document});
+    });
+  const read = async (ifNoneMatch?: string) => {
+    let status = 200, body: unknown;
+    const headers: Record<string, string> = {};
+    const res = {
+      set(name: string, value?: string) { if (value !== undefined) headers[name] = value; return this; },
+      status(code: number) { status = code; return this; },
+      json(value: unknown) { body = value; return this; },
+      end() { return this; },
+    } as unknown as Response;
+    const query = {equipmentId: "3", region: "Glasgow", technologyNode: "7nm"};
+    await handlers.get("get /api/processing/profile-history")!(
+      {query, get: (name: string) => name === "If-None-Match" ? ifNoneMatch : undefined} as unknown as Request, res);
+    return {status, body, headers};
+  };
+
+  assert.deepEqual((await read()).body, {document: null}, "no saved plot");
+  stored = {version, document: {samples: [sample(0, {grayLevel: 63.456})]}};
+  const full = await read();
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.ETag, `"${version}"`);
+  assert.equal((full.body as {version: string}).version, version);
+  assert.equal((full.body as {document: {samples: {grayLevel: number}[]}}).document.samples[0].grayLevel, 63.46,
+    "full reads keep the stored precision");
+  assert.equal("version" in calls.at(-1)!.payload, false);
+
+  const unchanged = await read(`"${version}"`);
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.body, undefined);
+  assert.equal(calls.at(-1)!.payload.version, version, "the known version reaches the query");
+
+  stored = {version: "fedcba9876543210fedcba9876543210", document: {samples: [sample(0)]}};
+  const changed = await read(`"${version}"`);
+  assert.equal(changed.status, 200);
+  assert.equal(changed.headers.ETag, `"${stored.version}"`);
+});

@@ -1,4 +1,4 @@
-import { createContext, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
+import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { apiUrl } from "../lib/backendUrl";
@@ -8,7 +8,7 @@ import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
-import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidence, profileRegionalTransition, profileStepResponse,
+import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
@@ -29,26 +29,41 @@ export const ProfileMessagesHost = createContext<HTMLDivElement | null>(null);
 
 function DeferredProfilePlot({render}: {render: () => ReactNode}) {
   const [plot, setPlot] = useState<ReactNode>(null);
+  const latest = useRef(render);
+  const cancelPending = useRef<(() => void) | null>(null);
   useEffect(() => {
+    latest.current = render;
+    // A draw that is already scheduled picks up the newest renderer. Cancelling and rescheduling on every
+    // commit starved the plot while samples kept arriving faster than the idle timeout.
+    if (cancelPending.current) return;
     // The table has committed by the time drawing is scheduled.
-    const draw = () => startTransition(() => setPlot(render()));
+    const draw = () => {
+      cancelPending.current = null;
+      startTransition(() => setPlot(latest.current()));
+    };
     if (typeof window.requestIdleCallback === "function") {
       const task = window.requestIdleCallback(draw, {timeout: 200});
-      return () => window.cancelIdleCallback(task);
+      cancelPending.current = () => window.cancelIdleCallback(task);
+    } else {
+      const task = setTimeout(draw, 0);
+      cancelPending.current = () => clearTimeout(task);
     }
-    const task = setTimeout(draw, 0);
-    return () => clearTimeout(task);
   }, [render]);
+  useEffect(() => () => {
+    cancelPending.current?.();
+    cancelPending.current = null;
+  }, []);
   return <>{plot}</>;
 }
 
-export function ProfileComparisonChart({patternKey}: {patternKey: string}) {
+/** Memoized: the pattern card re-renders for exposure progress that does not change this plot. */
+export const ProfileComparisonChart = memo(function ProfileComparisonChart({patternKey}: {patternKey: string}) {
   const equipmentId = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentId);
   const region = useSyncExternalStore(subscribeProfileEquipment, selectedEquipmentRegion);
   const technologyNode = useAppSelector(s => profileTechnologyNode(s.processing.instances[patternKey]));
   const scopeKey = profileSeriesKey(patternKey, technologyNode, region, equipmentId);
   return <ProfileChart key={scopeKey} {...{patternKey, equipmentId, region, technologyNode, scopeKey}} />;
-}
+});
 
 function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey}: {
   patternKey: string; equipmentId: number | null; region: string; technologyNode: string | null; scopeKey: string;
@@ -79,7 +94,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     [profileTransitionSampleKey(sample), index])), [allSamples]);
   const candidates = series?.candidates;
   const candidatesByPass = useMemo(() => new Map(candidates?.map(candidate => [candidate.pass, candidate])), [candidates]);
-  const {instances, materials, lensLookup} = useAppSelector(s => s.processing);
+  const profile = useAppSelector(s => s.processing.instances[patternKey]);
+  const materials = useAppSelector(s => s.processing.materials);
+  const lensLookup = useAppSelector(s => s.processing.lensLookup);
   const [liveDepthStep, setLiveDepthStep] = useState<string | null>(liveSeries?.replayDepth?.step ?? null);
   const [savedDepthStep, setSavedDepthStep] = useState<string | null>(null);
   const enteredDepthStep = savedSeries ? savedDepthStep : liveDepthStep;
@@ -165,7 +182,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const liveCandidatesByPass = useMemo(() => new Map(liveSeries?.candidates?.map(candidate =>
     [candidate.pass, candidate])), [liveSeries?.candidates]);
   const replay = allSamples.length > 0 && "image" in allSamples[0];
-  const profile = instances[patternKey];
   const defaultFirstDepth = firstOxideLayerDefaultNM(technologyNode ?? undefined);
   const liveReplay = hasLiveSamples && "image" in liveSamples[0];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
@@ -248,8 +264,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {materials.map(material => <option key={material.name} value={material.name}>{material.caption || material.name}</option>)}
     </select>;
   };
+  const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
+  const liveMetalEvidence = useMemo(() => savedSeries ? profileMetalEvidenceSeries(liveSamples, metalRatio) : [],
+    [savedSeries, liveSamples, metalRatio]);
   const metalAt = (index: number) => {
-    const metal = profileMetalEvidence(allSamples, index, metalRatio);
+    const metal = metalEvidence[index] ?? null;
     const previous = metal?.onset ? allSamples[metal.previousMeasuredIndex ?? -1] : undefined;
     return {metal, metalBefore: previous ? {
       name: sampleName(previous), contrast: profileMetalContrast(previous, metalRatio), depth: depthNM(previous),
@@ -382,7 +401,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </g>;
     });
     const liveMetalRows = savedSeries ? livePlotSamples.map((sample, index) => ({
-      ...sample, metal: profileMetalEvidence(liveSamples, livePlotStart + index, metalRatio),
+      ...sample, metal: liveMetalEvidence[livePlotStart + index] ?? null,
     })) : [];
     type MetalRow = ProfileSample & {metal: ProfileMetalEvidence | null};
     const metalWindow = (rows: MetalRow[], pointX: (index: number) => number, firstIndex: number) =>

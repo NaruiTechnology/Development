@@ -233,6 +233,7 @@ REQUIRED_DIST_FILES = (
     'Development/IobeamAdmin/Sql/016_profile_technology_node.sql',
     'Development/IobeamAdmin/Sql/017_profile_transition_settings.sql',
     'Development/IobeamAdmin/Sql/018_profile_numeric_precision.sql',
+    'Development/IobeamAdmin/Sql/019_pattern_dwell_defaults.sql',
     'Development/glasgow_service/requirements.txt',
     'Development/glasgow_service/scripts/vacuum_excursion_test.py',
     'Development/requirements.txt',

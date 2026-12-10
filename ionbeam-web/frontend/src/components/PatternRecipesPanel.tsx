@@ -13,10 +13,12 @@ import type { EquipmentRow } from "../lib/equipmentModel";
 import { useAppDispatch } from "../store";
 import { fetchProcessingPatterns } from "../store/processingSlice";
 
+const DEFAULT_PATTERN_DWELL_US = dwellMicroseconds(0.1);
+
 const newStep = (index: number): StairRecipeDefaults => ({enabled: true, depthUM: (index + 1) * 0.2,
-  material: "Si", removalRateUM3PerNC: 0, dwellUS: 1, overlapPercent: 50, passes: 1, after: "none"});
+  material: "Si", removalRateUM3PerNC: 0, dwellUS: DEFAULT_PATTERN_DWELL_US, overlapPercent: 50, passes: 1, after: "none"});
 const newDocument = (): RecipeDocument => [{SMProcess: {model: "StairRecipeDefaults", caption: "",
-  stepDefaults: {dwellUS: 1, overlapPercent: 50, passes: 1, after: "none"}, nodes: [{name: "Default", steps: [newStep(0), newStep(1)]}]}}];
+  stepDefaults: {dwellUS: DEFAULT_PATTERN_DWELL_US, overlapPercent: 50, passes: 1, after: "none"}, nodes: [{name: "Default", steps: [newStep(0), newStep(1)]}]}}];
 
 export function PatternRecipesPanel({equipment, initialEquipmentId, canManage, onSaved}: {
   equipment: EquipmentRow[]; initialEquipmentId: number | null; canManage: boolean; onSaved: () => void;

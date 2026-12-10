@@ -131,9 +131,20 @@ const filter = `region = p->>'region' AND equipment_id = (p->>'equipment')::inte
   AND technology_node = p->>'technologyNode'
   AND CASE WHEN jsonb_typeof(document->'samples') = 'array'
     THEN jsonb_array_length(document->'samples') > 0 ELSE false END`;
-export const LOAD_PROFILE_SQL = `SELECT document || jsonb_build_object('transitionSettings', transition_settings) AS document
-  FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
+/**
+ * The version is a content hash, so edits from the Profile data grid change it as well as saves from the plot.
+ * When the caller already holds that version the document is not sent again.
+ */
+export const LOAD_PROFILE_SQL = `SELECT jsonb_build_object('version', version, 'document', CASE WHEN version = p->>'version'
+    THEN NULL ELSE document || jsonb_build_object('transitionSettings', transition_settings) END)
+  FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input,
+    LATERAL (SELECT md5(document::text || transition_settings::text) AS version) AS hashed
   WHERE ${filter};`;
+
+/** Accepts the strong or proxy-weakened form of an ETag this route issued. */
+export function profileVersionFromEtag(header: string | undefined): string | undefined {
+  return header?.trim().match(/^(?:W\/)?"([0-9a-f]{32})"$/)?.[1];
+}
 const PROFILE_AVAILABLE_SQL = `SELECT EXISTS (
   SELECT 1 FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input
   WHERE ${filter}
@@ -150,24 +161,37 @@ export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved 
 ) SELECT count(*) FROM saved;`;
 
 export function registerProfileHistoryRoutes(app: Express, authorize: RequestHandler,
-  sendError: (res: Response, error: unknown) => void) {
+  sendError: (res: Response, error: unknown) => void, query = queryAdminStoredStrict) {
   app.get(path, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.query);
       if (req.query.available === "1") {
-        const result = await queryAdminStoredStrict(PROFILE_AVAILABLE_SQL, scope);
+        const result = await query(PROFILE_AVAILABLE_SQL, scope);
         res.set("Cache-Control", "no-store").json({available: result === "t"});
         return;
       }
-      const result = await queryAdminStoredStrict(LOAD_PROFILE_SQL, scope);
-      res.set("Cache-Control", "no-store").json({document: result ? roundProfileDocument(JSON.parse(result)) : null});
+      const known = profileVersionFromEtag(req.get("If-None-Match"));
+      const result = await query(LOAD_PROFILE_SQL, known ? {...scope, version: known} : scope);
+      res.set("Cache-Control", "no-store");
+      if (!result) {
+        res.json({document: null});
+        return;
+      }
+      const {version, document} = JSON.parse(result) as {version: string; document: unknown};
+      res.set("ETag", `"${version}"`);
+      // A reload of an unchanged plot skips the transfer, the rounding and the client rebuild.
+      if (document === null) {
+        res.status(304).end();
+        return;
+      }
+      res.json({document: roundProfileDocument(document), version});
     } catch (error) { sendError(res, error); }
   });
   app.put(path, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.query);
       const {transitionSettings, ...document} = parseProfileDocument(req.body);
-      const result = await queryAdminStoredStrict(SAVE_PROFILE_SQL, {...scope, document: roundProfileDocument(document), transitionSettings});
+      const result = await query(SAVE_PROFILE_SQL, {...scope, document: roundProfileDocument(document), transitionSettings});
       if (result !== "1") throw new ConfigError("Equipment was not found in the selected region.", 404);
       res.sendStatus(204);
     } catch (error) { sendError(res, error); }

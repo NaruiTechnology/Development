@@ -315,7 +315,11 @@ export function resolveCatalogue(patterns: PatternSpec[], backendErrors: string[
     const def = MODEL_REGISTRY[p.model];
     if (!def) errors.push(`${p.key}: model ${p.model} is not implemented`);
     else if (def.roi !== p.roi) errors.push(`${p.key}: roi ${p.roi} does not match ${p.model} (${def.roi})`);
-    else if (p.key === "solidBox" && p.model === "SolidBoxModel" &&
+    else if (p.parameters.some(parameter => parameter.name === "dwell" &&
+      (parameter.default === 1 || parameter.default === 500))) {
+      specs.push({...p, parameters: p.parameters.map(parameter =>
+        parameter.name === "dwell" ? {...parameter, default: PROFILE_DEFAULT_DWELL_US} : parameter)});
+    } else if (p.key === "solidBox" && p.model === "SolidBoxModel" &&
       p.parameters.some(parameter => parameter.name === "dwell" &&
         (parameter.default === 1 || parameter.default === solidBoxDefaults.dwell)) &&
       Object.entries(oldSolidBoxDefaults).every(([name, value]) => p.parameters.some(parameter =>

@@ -81,7 +81,14 @@ export type AllowedHost = (typeof ALLOWED_HOSTS)[number];
 `;
 
   await fs.mkdir(path.dirname(GENERATED_ALLOWED_HOSTS_PATH), { recursive: true });
-  await fs.writeFile(GENERATED_ALLOWED_HOSTS_PATH, content, "utf8");
+  const tempPath = `${GENERATED_ALLOWED_HOSTS_PATH}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fs.writeFile(tempPath, content, "utf8");
+    await fs.rename(tempPath, GENERATED_ALLOWED_HOSTS_PATH);
+  } catch (err) {
+    await fs.unlink(tempPath).catch(() => undefined);
+    throw err;
+  }
 }
 
 function isValidAllowedHost(host: string): boolean {

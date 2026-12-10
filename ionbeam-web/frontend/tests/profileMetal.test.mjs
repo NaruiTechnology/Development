@@ -174,3 +174,31 @@ test("metal brightness helpers come from the Materials table", async () => {
     await vite.close();
   }
 });
+
+test("metal evidence for a whole plot matches per-frame evidence, including gaps and older frames", async () => {
+  const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
+    optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
+  try {
+    const {profileMetalEvidence, profileMetalEvidenceSeries} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
+    let seed = 7;
+    const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let run = 0; run < 40; run++) {
+      const samples = Array.from({length: Math.floor(random() * 60)}, (_, pass) => {
+        const base = {pass, estimatedDepthNM: null, grayLevel: 80, contrastJump: null, referenceRelativeGray: null,
+          referenceThreshold: null, regions: []};
+        // Some frames have no measurement (alignment gaps, plots saved before metal detection).
+        if (random() < 0.3) return base;
+        const floor = 20 + random() * 60;
+        return {...base, structure: {floor, peak: floor * (1 + random()), brightFraction: random()}};
+      });
+      for (const ratio of [1.2, 1.47, 2]) {
+        const series = profileMetalEvidenceSeries(samples, ratio);
+        assert.equal(series.length, samples.length);
+        samples.forEach((_, index) =>
+          assert.deepEqual(series[index], profileMetalEvidence(samples, index, ratio), `run ${run} frame ${index}`));
+      }
+    }
+  } finally {
+    await vite.close();
+  }
+});

@@ -172,9 +172,13 @@ const slice = createSlice({
       const pattern = s.specs.find(p => p.key === a.payload.key);
       const spec = pattern?.parameters.find(q => q.name === a.payload.name);
       const inst = s.instances[a.payload.key];
-      if (!pattern || !spec || !inst || patternParameterError(spec, a.payload.value, pattern, inst.roi)) return;
+      const profileDwellEdit = inst?.typeKey === PROFILE_PATTERN_KEY && spec?.name === "dwell";
+      if (!pattern || !spec || !inst || (!profileDwellEdit && patternParameterError(spec, a.payload.value, pattern, inst.roi))) return;
       try {
-        const value = coerceParameter(spec, a.payload.value);
+        const value = inst.typeKey === PROFILE_PATTERN_KEY && spec.name === "dwell"
+          ? Number(a.payload.value)
+          : coerceParameter(spec, a.payload.value);
+        if (!Number.isFinite(value) || typeof value !== "number") return;
         if (inst.roi && typeof value === "number") {
           const previous = inst.roi;
           const next = editPatternGeometry(pattern, previous, spec.name, value);
@@ -442,6 +446,10 @@ const slice = createSlice({
         const previous = previousInstances[p.key];
         const defaults = defaultParameters(p.parameters);
         const parameters = {...defaults, ...previous?.parameters};
+        const dwellSpec = p.parameters.find(parameter => parameter.name === "dwell");
+        if (!previous?.dwellEdited && dwellSpec?.min != null && typeof parameters.dwell === "number" && parameters.dwell < dwellSpec.min) {
+          parameters.dwell = defaults.dwell;
+        }
         if (previous?.typeKey === PROFILE_PATTERN_KEY && !previous.dwellEdited &&
             defaults.dwell !== undefined && parameters.dwell === previousProfileDwell) {
           parameters.dwell = defaults.dwell;

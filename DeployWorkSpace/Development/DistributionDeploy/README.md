@@ -397,7 +397,10 @@ The default workflow now runs in this order:
    virtual environments, logs, settings, and old `.pyc` files. The installer
    and incoming archive must reside outside this directory.
 3. Extract the selected archive once. Set up the virtual environment, GPIO
-   runtime, Python dependencies, FPGA toolchain, and Glasgow USB access.
+   runtime, Python dependencies, FPGA toolchain, and Glasgow USB access. The
+   dependency step materializes the Yosys, nextpnr, and icepack launchers inside
+   that virtual environment, then checks that each command can run before
+   Glasgow starts.
 4. Run the extracted `Development/Scripts/program-fpga-ram.py` using the new
    virtual environment. It builds the configured scan design using the
    connected device revision and forces a download to FPGA RAM, even if the

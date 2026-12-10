@@ -9,6 +9,12 @@ export async function getProcessingCatalogueDocument(query = queryAdminStoredStr
   const document = JSON.parse(raw) as Record<string, unknown>;
   const parsed = parseProcessingPatterns(document);
   if (parsed.errors.length) throw new ConfigError(`Invalid database processing catalogue: ${parsed.errors.join("; ")}`, 500);
+  for (const entry of document.Patterns as Record<string, {parameters?: Record<string, {default?: unknown}>}>[]) {
+    for (const pattern of Object.values(entry)) {
+      const dwell = pattern?.parameters?.dwell;
+      if (dwell?.default === 1 || dwell?.default === 500) dwell.default = 100;
+    }
+  }
   const box = (document.Patterns as {solidBox?: {model: string; parameters?: Record<string, {default?: unknown}>}}[])
     .find(entry => entry.solidBox?.model === "SolidBoxModel")?.solidBox?.parameters;
   if (box) {

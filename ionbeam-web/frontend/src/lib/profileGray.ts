@@ -313,6 +313,33 @@ export function profileMetalEvidence(samples: readonly ProfileSample[], index: n
     confirmed: contrast.metalLike && (next === null || next.metalLike)};
 }
 
+/**
+ * profileMetalEvidence for every frame in one linear pass. Each frame's contrast is computed once and the
+ * nearest measured neighbours are carried forward and backward, instead of rescanning per frame on each render.
+ */
+export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
+  minimumRatio = DEFAULT_METAL_RATIO): (ProfileMetalEvidence | null)[] {
+  const contrasts = samples.map(sample => profileMetalContrast(sample, minimumRatio));
+  const nextMeasured: (ProfileMetalContrast | null)[] = new Array(samples.length);
+  let next: ProfileMetalContrast | null = null;
+  for (let index = samples.length - 1; index >= 0; index--) {
+    nextMeasured[index] = next;
+    next = contrasts[index] ?? next;
+  }
+  let previous: ProfileMetalContrast | null = null;
+  let previousMeasuredIndex: number | null = null;
+  return contrasts.map((contrast, index) => {
+    if (!contrast) return null;
+    const following = nextMeasured[index];
+    const evidence: ProfileMetalEvidence = {...contrast, previousMeasuredIndex,
+      onset: contrast.metalLike && previous?.metalLike === false,
+      confirmed: contrast.metalLike && (following === null || following.metalLike)};
+    previous = contrast;
+    previousMeasuredIndex = index;
+    return evidence;
+  });
+}
+
 async function profileResponse(path: string, signal: AbortSignal) {
   const response = await fetch(apiUrl(`/api/processing/profile-images${path}`), {
     cache: "no-store", headers: scanAuthHeaders(), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -336,10 +363,10 @@ async function pngPixels(response: Response, signal: AbortSignal) {
     if (!context) throw new Error("Could not read Profile image pixels.");
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
-    const gray = Float64Array.from({length: data.length / 4}, (_, index) => {
-      const offset = index * 4;
-      return (0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2]) * data[offset + 3] / 255;
-    });
+    // Plain loop: Float64Array.from with a mapping callback made one function call per pixel.
+    const gray = new Float64Array(data.length / 4);
+    for (let index = 0, offset = 0; index < gray.length; index++, offset += 4)
+      gray[index] = (0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2]) * data[offset + 3] / 255;
     return {gray, width: canvas.width, height: canvas.height};
   } finally {
     bitmap.close();
@@ -365,13 +392,30 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
   if (!images.length) throw new Error("No PNG files found in unitest/Profile.");
   const comparison = new ProfileComparison();
   const repeatCount = Number.isSafeInteger(repeat) ? Math.min(1000, Math.max(1, repeat)) : 1;
+  // Repeated cycles reuse decoded frames instead of downloading and decoding every PNG again.
+  // Measurements are still taken per cycle because the comparison carries state between frames.
+  const decoded = repeatCount > 1 ? new Map<number, ReturnType<typeof pngPixels>>() : null;
+  const frame = (index: number) => {
+    const cached = decoded?.get(index);
+    if (cached) return cached;
+    const loading = profileResponse(`/${encodeURIComponent(images[index])}`, signal)
+      .then(response => pngPixels(response, signal));
+    // A prefetched frame can fail after Stop; the awaiting loop reports errors, not the prefetch.
+    loading.catch(() => {});
+    decoded?.set(index, loading);
+    return loading;
+  };
+  let next = frame(0);
   for (let cycle = 0; cycle < repeatCount; cycle++) {
     for (const [index, name] of images.entries()) {
-      const response = await profileResponse(`/${encodeURIComponent(name)}`, signal);
-      const {gray, width, height} = await pngPixels(response, signal);
+      const {gray, width, height} = await next;
       onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
         ...comparison.measure(gray, width, height)});
-      if (index + 1 < images.length || cycle + 1 < repeatCount) await waitForNextImage(signal);
+      if (index + 1 < images.length || cycle + 1 < repeatCount) {
+        // Fetch and decode the next frame while the replay interval elapses.
+        next = frame((index + 1) % images.length);
+        await waitForNextImage(signal);
+      }
     }
   }
 }

@@ -113,7 +113,7 @@ class WasmTool(Tool):
         raise NotImplementedError(f"Python package for tool {self.name} is not known")
 
     @property
-    def available(self):
+    def package_available(self):
         try:
             importlib.metadata.metadata(self.python_package)
             return True
@@ -122,13 +122,27 @@ class WasmTool(Tool):
 
     @property
     def command(self):
-        if self.available:
-            basename = self.PREFIX + self.name
-            # We cannot assume that the command is on PATH and accessible by its basename. This
-            # will not be true when Glasgow is running from a pipx virtual environment (which isn't
-            # activated when the `glasgow` script is run). Also, our build environment does not
-            # even *have* PATH.
-            return os.path.join(sysconfig.get_path('scripts'), basename)
+        if not self.package_available:
+            return None
+
+        basename = self.PREFIX + self.name
+        # Prefer the active environment, then the Python user install. A venv
+        # with system-site-packages can see user-site metadata even when pip put
+        # the executable wrapper in ~/.local/bin instead of the venv's scripts
+        # directory.
+        candidates = [
+            os.path.join(sysconfig.get_path('scripts'), basename),
+            os.path.join(sysconfig.get_config_var('userbase') or
+                         os.path.expanduser('~/.local'), 'bin', basename),
+            shutil.which(basename),
+        ]
+        for candidate in candidates:
+            if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+
+    @property
+    def available(self):
+        return self.command is not None
 
     @property
     def version(self):

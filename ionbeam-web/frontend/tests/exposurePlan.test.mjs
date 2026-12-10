@@ -11,6 +11,23 @@ const box = { model: "SolidBoxModel", caption: "Box" };
 const circle = { model: "CircleModel", caption: "Circle" };
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} != ${b}`);
 
+test("all pattern dwell specs align to 0.1 ms", () => {
+  const catalogue = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
+  let checked = 0;
+  for (const row of catalogue.Patterns) {
+    for (const [key, pattern] of Object.entries(row)) {
+      const dwell = pattern.parameters?.dwell;
+      if (!dwell) continue;
+      assert.equal(dwell.default, 100, `${key} dwell default`);
+      assert.equal(dwell.min, 100, `${key} dwell minimum`);
+      assert.equal(dwell.step, 100, `${key} dwell step`);
+      assert.equal(dwell.default / US_PER_MS, 0.1, `${key} dwell in ms`);
+      checked++;
+    }
+  }
+  assert.equal(checked, 9, "all catalogued pattern dwell fields");
+});
+
 test("the Solid Box defaults plan exposure with 0.1 ms dwell", async () => {
   const {preparePatternExposure} = await import("../.test-dist/lib/patternExposure.js");
   const old = {key: "solidBox", caption: "Solid Box", model: "SolidBoxModel", roi: "rect",

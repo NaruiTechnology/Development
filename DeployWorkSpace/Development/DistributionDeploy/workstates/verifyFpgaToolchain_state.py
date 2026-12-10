@@ -31,6 +31,7 @@ DEFAULT_TOOLS = ("yosys", "nextpnr-ice40", "icepack")
 # is present but cannot report a version (missing or crashing).
 CHECK_SCRIPT = r'''
 import sys
+import os
 from GlasgowDataIO.IobeamControl.glasgowLib.glasgow.hardware.toolchain import (
     find_toolchain, ToolchainNotFound)
 tools = tuple(sys.argv[1:])
@@ -40,8 +41,14 @@ except ToolchainNotFound as exc:
     print("FPGA toolchain NOT FOUND: %s" % exc)
     sys.exit(2)
 missing = list(toolchain.missing)
-if missing:
-    print("FPGA toolchain incomplete, cannot run: %s" % ", ".join(missing))
+missing_executables = [
+    "%s (%s)" % (tool.name, tool.command or "no executable path")
+    for tool in toolchain.tools
+    if not tool.command or not os.path.isfile(tool.command) or not os.access(tool.command, os.X_OK)
+]
+if missing or missing_executables:
+    details = missing + missing_executables
+    print("FPGA toolchain incomplete, cannot run: %s" % ", ".join(details))
     sys.exit(3)
 print("FPGA toolchain OK (%s): %s" % (type(toolchain.tools[0]).__name__, toolchain))
 '''

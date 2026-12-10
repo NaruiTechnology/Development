@@ -27,7 +27,7 @@ import {
   type RingRoi,
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
-import { setExposureRepeat, setProfileExpanded } from "../store/exposureSlice";
+import { setExposureRepeat, setProfileExpanded, type ExposureState } from "../store/exposureSlice";
 import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
@@ -50,6 +50,18 @@ import { profileReplayPatternKey } from "../lib/profileScope";
 import { PatternProfilePanel } from "./PatternProfilePanel";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
+
+/** The step being exposed, or during a View the most recently completed step. */
+function activeExposureNodeId({progress, viewPhase}: Pick<ExposureState, "progress" | "viewPhase">): string | undefined {
+  const current = progress.find(node => node.status === "current");
+  if (current || (viewPhase !== "queued" && viewPhase !== "scanning")) return current?.id;
+  let latest: (typeof progress)[number] | undefined;
+  for (const node of progress) {
+    if (node.status === "completed" && node.finishedAt !== undefined && (!latest || node.finishedAt > (latest.finishedAt ?? 0)))
+      latest = node;
+  }
+  return latest?.id;
+}
 
 /** Translation with the JSON's English text as fallback for keys the locale tables do not know. */
 function useTr() {
@@ -164,8 +176,9 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
-  const exposure = useAppSelector(s => s.exposure);
-  const viewLocked = exposure.viewPhase === "queued" || exposure.viewPhase === "scanning" || exposure.phase === "paused";
+  // Primitive selector: sample/progress updates during exposure must not re-render every card.
+  const viewLocked = useAppSelector(s => s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning" ||
+    s.exposure.phase === "paused");
   const { t, fmt, tr } = useTr();
   const [limitMessage, setLimitMessage] = useState("");
   const selectedSpotCount = useMemo(() => {
@@ -290,22 +303,21 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const lensLookup = useAppSelector(s => s.processing.lensLookup);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
-  const exposureState = useAppSelector(s => s.exposure);
+  // Select primitives only. The exposure slice changes every sample flush (about 20 times a second)
+  // while a pattern is exposed; subscribing to the whole slice re-rendered every card and its profile plot.
+  const exposurePhase = useAppSelector(s => s.exposure.phase);
+  const viewBusy = useAppSelector(s => s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning");
+  const exposureRepeat = useAppSelector(s => s.exposure.repeat);
+  const analysisExpanded = useAppSelector(s => s.exposure.profileExpandedKey === spec.key);
+  const exposing = useAppSelector(s => s.exposure.activeStepIds.some(id => id.startsWith(`${spec.key}:`)));
+  const isActiveExposurePattern = useAppSelector(s => activeExposureNodeId(s.exposure)?.startsWith(`${spec.key}:`) ?? false);
   const [parametersOpen, setParametersOpen] = useState(false);
   useEffect(() => {
-    if (exposureState.phase === "preparing") setParametersOpen(false);
-  }, [exposureState.phase]);
-  const viewBusy = exposureState.viewPhase === "queued" || exposureState.viewPhase === "scanning";
-  const exposing = exposureState.activeStepIds.some(id => id.startsWith(`${spec.key}:`));
-  const activeExposureNode = exposureState.progress.find(node => node.status === "current")
-    ?? (viewBusy ? [...exposureState.progress]
-      .filter(node => node.status === "completed" && node.finishedAt !== undefined)
-      .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0] : undefined);
-  const isActiveExposurePattern = activeExposureNode?.id.startsWith(`${spec.key}:`) ?? false;
+    if (exposurePhase === "preparing") setParametersOpen(false);
+  }, [exposurePhase]);
   const typeCaption = tr(`processing.pattern.${instance?.typeKey ?? spec.key}`, spec.caption);
   const caption = indexed ? `${typeCaption} - ${instance?.index}` : typeCaption;
   const profile = instance?.typeKey === PROFILE_PATTERN_KEY;
-  const analysisExpanded = exposureState.profileExpandedKey === spec.key;
   const expanded = active || analysisExpanded;
   const label = expanded ? t("processing.collapse") : t("processing.expand");
   const activeMaterialName = instance?.material || materials[0]?.name;
@@ -434,13 +446,13 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             <label className="pattern-parameters-card__step pattern-parameters-card__step--repeat">
               <span>{t("processing.exposure.repeat")}</span>
               <NumberStepperInput
-                value={exposureState.repeat}
+                value={exposureRepeat}
                 min={1}
                 max={1000}
                 step={1}
                 inputMode="numeric"
                 ariaLabel={t("processing.exposure.repeat")}
-                disabled={disabled || ["preparing", "running", "paused", "stopping"].includes(exposureState.phase)}
+                disabled={disabled || ["preparing", "running", "paused", "stopping"].includes(exposurePhase)}
                 onValueChange={value => {
                   const repeat = Number(value);
                   if (Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 1000)
@@ -537,8 +549,8 @@ function ParameterField({
   const dwell = spec.name === "dwell" && (spec.type === "float" || spec.type === "int");
   const displayValue = dwell ? Number(value) / US_PER_MS : value;
   const displayUnit = dwell ? "ms" : unit;
-  const displaySpec: ParameterSpec = dwell ? {...spec, type: "float", step: spec.step / US_PER_MS,
-    min: spec.min == null ? null : spec.min / US_PER_MS,
+  const displaySpec: ParameterSpec = dwell ? {...spec, type: "float", step: 0.1,
+    min: 0.1,
     max: spec.max == null ? null : spec.max / US_PER_MS} : spec;
   const [text, setText] = useState(String(displayValue));
   // follow external changes (reload, another view of the same instance) without fighting half-typed input
