@@ -199,7 +199,14 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
         sqlFiles = [schemaFile, seedFile] + [
             self._resolveSqlFile("Development/IobeamAdmin/Sql/" + name)
             for name in (
+                "007_pattern_recipes.sql",
+                "008_pattern_recipe_editing.sql",
+                "009_pattern_recipe_history.sql",
+                "010_restore_technology_nodes.sql",
+                "011_processing_catalogue.sql",
+                "012_custom_patterns.sql",
                 "013_pattern_gray_profiles.sql",
+                "014_technology_node_45nm.sql",
                 "015_profile_region_text.sql",
                 "016_profile_technology_node.sql",
                 "017_profile_transition_settings.sql",
