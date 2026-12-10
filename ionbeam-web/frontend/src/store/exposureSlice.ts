@@ -3,7 +3,8 @@ import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
 import type { ProfileSample } from "../lib/profileGray";
-import { recordProfileSample, type ProfileSeries } from "../lib/profileSeries";
+import { recordProfileSample, type ProfileSeries, type ProfileTransitionRowKey } from "../lib/profileSeries";
+import type { ProfileGateState } from "../lib/profileScope";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
   setStairStepField, setStairSteps, type ProcessingState } from "./processingSlice";
 
@@ -63,6 +64,14 @@ export interface ExposureState {
   millingProgress: MillingProgress | null;
   profileSeries: Record<string, ProfileSeries | undefined>;
   profileExpandedKey: string | null;
+  /** Saved gray layer profile availability and Select rows, published by each mounted Profile card per scope key. */
+  profileGates: Record<string, ProfileGateState | undefined>;
+  /**
+   * Layer transition list rows that Start accepted for this exposure (scope key from profileSeriesKey).
+   * tracking turns on when this run starts recording its own profile samples, so samples left over from
+   * an earlier run never count as crossed points.
+   */
+  profileHighlight: {key: string; rows: ProfileTransitionRowKey[]; tracking: boolean} | null;
   /** Id of the step after which the run is waiting for Resume. */
   pausedAfterId: string | null;
   viewPhase: ExposureViewPhase;
@@ -77,7 +86,7 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSeries: {}, profileExpandedKey: null,
+  profileSeries: {}, profileExpandedKey: null, profileGates: {}, profileHighlight: null,
 };
 
 type ExposurePreviewState = {exposure: ExposureState; processing: Pick<ProcessingState, "instances">};
@@ -133,13 +142,21 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   },
   exposurePreparing(s) {
     s.phase = "preparing"; s.error = null; s.activeStepIds = []; s.pausedAfterId = null;
-    s.millingProgress = null;
+    s.millingProgress = null; s.profileHighlight = null;
     s.viewPhase = "idle"; s.viewError = null;
   },
   setProfileExpanded(s, a: PayloadAction<string | null>) { s.profileExpandedKey = a.payload; },
+  profileGatePublished(s, a: PayloadAction<{key: string; gate: ProfileGateState | null}>) {
+    if (a.payload.gate) s.profileGates[a.payload.key] = a.payload.gate;
+    else delete s.profileGates[a.payload.key];
+  },
+  profileHighlightSet(s, a: PayloadAction<{key: string; rows: ProfileTransitionRowKey[]} | null>) {
+    s.profileHighlight = a.payload ? {...a.payload, tracking: false} : null;
+  },
   profileRunStarted(s, a: PayloadAction<{key: string; patternKey: string}>) {
     s.profileSeries[a.payload.key] = {samples: [], candidates: []};
     s.profileExpandedKey = a.payload.patternKey;
+    if (s.profileHighlight?.key === a.payload.key) s.profileHighlight.tracking = true;
   },
   profileSampleRecorded(s, a: PayloadAction<{key: string; sample: ProfileSample}>) {
     const series = s.profileSeries[a.payload.key];
@@ -271,5 +288,5 @@ export const { setProfileCreation, setProfileCaptureInterval, setMillingChangeTh
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  setProfileExpanded, profileRunStarted, profileSampleRecorded } = slice.actions;
+  setProfileExpanded, profileGatePublished, profileHighlightSet, profileRunStarted, profileSampleRecorded } = slice.actions;
 export default slice.reducer;

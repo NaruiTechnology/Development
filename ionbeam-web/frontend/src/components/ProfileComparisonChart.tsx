@@ -12,9 +12,9 @@ import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, prof
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
-import { profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment } from "../lib/profileScope";
-import { useAppSelector } from "../store";
-import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, profileTransitionSampleKey,
+import { profilePointReached, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
+import { useAppDispatch, useAppSelector } from "../store";
+import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, profileGatePublished, profileTransitionSampleKey,
   type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
   type ProfileTransitionSettings } from "../store/exposureSlice";
 import { Icon } from "./Icon";
@@ -71,6 +71,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const chartId = useId();
   const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
+  const dispatch = useAppDispatch();
+  const highlight = useAppSelector(s => s.exposure.profileHighlight?.key === scopeKey ? s.exposure.profileHighlight : null);
+  const acceptedRows = useMemo(() => new Set<string>(highlight?.rows ?? []), [highlight?.rows]);
+  const tableWrap = useRef<HTMLDivElement | null>(null);
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
@@ -303,6 +307,34 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const transitionRows = replay ? plottedRows.filter(row => row.transition || row.metal?.onset) :
     [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
       ...metalOnsetRows].sort((a, b) => a.pass - b.pass);
+  // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
+  const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
+    : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
+  const selectedRowsSignature = transitionRows.flatMap(row => {
+    const key = profileTransitionSampleKey(row);
+    return ([`${key}:before`, `${key}:after`] as const).filter(rowKey => transitionDecision(rowKey).selected);
+  }).join(" ");
+  useEffect(() => {
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus,
+      selectedRows: selectedRowsSignature ? selectedRowsSignature.split(" ") as ProfileTransitionRowKey[] : []}}));
+  }, [dispatch, scopeKey, gateStatus, selectedRowsSignature]);
+  useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
+  // An item whose Before or After Select was accepted at Start lights its raw data (Source) row once the
+  // running exposure reaches the item's transition sample in the plot.
+  const reachedSignature = highlight?.tracking ? transitionRows.flatMap(row => {
+    const key = profileTransitionSampleKey(row);
+    if (!acceptedRows.has(`${key}:before`) && !acceptedRows.has(`${key}:after`)) return [];
+    const index = sampleIndex.get(key) ?? -1;
+    const reached = savedSeries ? profilePointReached(liveSamples, allSamples[index], index) : index >= 0;
+    return reached ? [key] : [];
+  }).join(" ") : "";
+  const highlighted = useMemo(() => new Set(reachedSignature ? reachedSignature.split(" ") : []), [reachedSignature]);
+  const reachedCount = highlighted.size;
+  useEffect(() => {
+    if (!reachedCount) return;
+    const rows = tableWrap.current?.querySelectorAll(".profile-gray__row--highlight");
+    rows?.[rows.length - 1]?.scrollIntoView({block: "nearest"});
+  }, [reachedCount]);
   const number = (value: number | null) => value === null ? "—" :
     fmt(Math.abs(value) < 0.05 ? 0 : value, {maximumFractionDigits: 1});
   const formatDepth = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 3});
@@ -660,7 +692,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")}</span>
       </>}
     </div>
-    <div className="profile-gray__table-wrap" role="region"
+    <div ref={tableWrap} className="profile-gray__table-wrap" role="region"
       aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
       <table className="profile-gray__table">
         <caption id={`${chartId}-transition-caption`}>{t("processing.customPatterns.profileTable")}</caption>
@@ -711,7 +743,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
             </tr>
-            <tr className="profile-gray__source-row">
+            <tr className={`profile-gray__source-row${highlighted.has(key) ? " profile-gray__row--highlight" : ""}`}>
               <td />
               <td className="profile-gray__action-cell">
                 <div className="profile-gray__action-group" role="radiogroup"

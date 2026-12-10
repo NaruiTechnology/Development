@@ -225,6 +225,8 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileAfter": "变化后",
   "processing.customPatterns.profileNoCandidates": "尚未检测到候选层界面。",
   "processing.customPatterns.profileModeChanged": "运行模式已更改。请检查设置并再次点击“开始”。",
+  "processing.customPatterns.profileSelectRequired": "已开启“创建剖面”，且该技术节点已有保存的灰度层剖面。请在层界面列表中至少勾选一项“选择”，然后再次点击开始。",
+  "processing.customPatterns.profileGateUnverified": "无法确认该技术节点是否有保存的灰度层剖面。请打开剖面卡片，等待已保存的曲线加载完成，然后再次点击开始。",
   "processing.customPatterns.profilePass": "第 {pass} 遍",
   "processing.profileCreation.nominalDose": "标称累计剂量",
   "processing.profileCreation.label": "创建剖面",

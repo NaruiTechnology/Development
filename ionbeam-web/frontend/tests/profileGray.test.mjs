@@ -255,7 +255,9 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(grayscaleBody().props.hidden, true);
     assert.equal(startButton().props.disabled, true, "Start requires a selected target");
     await act(async () => grayscaleToggle().props.onClick());
-    assert.equal(store.getState().exposure.profileCreation, false, "PNG replay works with live profile creation off");
+    assert.equal(store.getState().exposure.profileCreation, false);
+    assert.doesNotMatch(startButton().props.title ?? "", /Replay Profile PNGs/, "no PNG replay (plot redraw) with Create profile off");
+    await act(async () => store.dispatch(setProfileCreation(true)));
     assert.match(startButton().props.title, /Replay Profile PNGs/);
     await run();
     assert.deepEqual(requests, [], "Profile replay starts without raster or exposure requests");

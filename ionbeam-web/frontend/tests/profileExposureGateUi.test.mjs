@@ -1,0 +1,198 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import React from "react";
+import { Provider } from "react-redux";
+import { act, create } from "react-test-renderer";
+import { createServer } from "vite";
+
+async function harness({replay = false} = {}) {
+  const storage = new Map([
+    ["ionbeam:selectedEquipmentId", "7"],
+    ["ionbeam:selectedEquipmentRegion", JSON.stringify({ id: 7, region: "Test region" })],
+  ]);
+  const samples = [
+    { pass: 0, grayLevel: 100, referenceRelativeGray: 0, contrastJump: null, peak: 55 },
+    { pass: 1, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 8, peak: 96 },
+    { pass: 2, grayLevel: 108, referenceRelativeGray: 8, contrastJump: 0, peak: 99 },
+  ].map(({peak, ...sample}) => ({
+    ...sample, regions: [], referenceThreshold: 4, estimatedDepthNM: null,
+    structure: {floor: 50, peak, brightFraction: 0.4},
+  }));
+  const calls = { profile: 0, replay: 0 };
+  globalThis.window = {
+    location: { hostname: "example.test", protocol: "http:", host: "example.test" },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem() {} },
+    addEventListener() {}, removeEventListener() {},
+    setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id),
+  };
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.includes("/api/processing/profile-history?")) {
+      calls.profile++;
+      return url.includes("available=1") ? Response.json({ available: true }) : Response.json({ document: { samples } });
+    }
+    if (url.includes("/api/processing/profile-images")) {
+      calls.replay++;
+      return Response.json({ images: [] });
+    }
+    if (url.includes("current-account")) return replay
+      ? Response.json({ ok: true, registered: true, user: { is_active: true, role: 1 } })
+      : Response.json({ ok: false, error: "stop after gate" });
+    if (url.includes("/api/defaults")) return Response.json({ is_production: false });
+    return Response.json({ patterns: [] });
+  };
+  const vite = await createServer({ server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom" });
+  const { store } = await vite.ssrLoadModule("/src/store/index.ts");
+  const { fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternEnabled } = await vite.ssrLoadModule("/src/store/processingSlice.ts");
+  const { previewConfigDefaults } = await vite.ssrLoadModule("/src/store/statusSlice.ts");
+  const { setProfileCreation, setExposureMode, setAdvancedMillingContext, profileRunStarted, profileSampleRecorded } = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+  const { ProcessingPatternCards, ProcessingPatternsPanel } = await vite.ssrLoadModule("/src/components/ProcessingPatternsPanel.tsx");
+  const { useExposureRun } = await vite.ssrLoadModule("/src/hooks/useExposureRun.ts");
+  const { LensLookup: lensLookup } = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url)));
+  const parameters = [
+    { name: "depth", label: "Depth", default: 1, min: 0.001, max: 1000, step: 0.1, unit: "um" },
+    { name: "beamCurrent", label: "Beam current", default: 150, min: 0, step: 1, unit: "pA" },
+    { name: "dwell", label: "Dwell", default: 1, min: 0.125, step: 0.125, unit: "us" },
+    { name: "overlap", label: "Overlap", default: 50, min: 0, max: 99.9, step: 1, unit: "%" },
+    ...["width", "height"].map(name => ({ name, label: name, default: 1, min: 0.001, step: 0.1, unit: "world" })),
+  ].map(parameter => ({ type: "float", ...parameter }));
+  const solidBox = { key: "solidBox", caption: "Solid box", model: "SolidBoxModel", roi: "rect", icon: "patternSolidBox", parameters };
+  const materials = [{ name: "Si", brightness: 1, removalRateUM3PerNC: 0.27 },
+    { name: "Cu", caption: "Copper", brightness: 1.88, grayValueRange: [140, 180], removalRateUM3PerNC: 1 }];
+  store.dispatch(fetchProcessingPatterns.fulfilled({ patterns: [solidBox], materials, lensLookup }, "gate"));
+  store.dispatch(createPatternRoi({ key: "solidBox", roi: { x_start: 90, x_end: 105, y_start: 95, y_end: 105 } }));
+  store.dispatch(setPatternEnabled({ key: "solidBox", enabled: true }));
+  store.dispatch(selectPattern("solidBox"));
+  store.dispatch(previewConfigDefaults({ is_production: false }));
+  store.dispatch(setExposureMode("milling"));
+  if (replay) {
+    store.dispatch(setAdvancedMillingContext(true));
+    store.dispatch(selectPattern("profile"));
+  }
+  let run;
+  function Runner() { run = useExposureRun(); return null; }
+  let renderer;
+  await act(async () => {
+    renderer = create(React.createElement(Provider, { store },
+      React.createElement(ProcessingPatternsPanel, { disabled: false, imageAvailable: true }),
+      React.createElement(ProcessingPatternCards, { disabled: false }), React.createElement(Runner)));
+  });
+  if (replay) {
+    await act(async () => renderer.root.findByProps({ id: "pattern-table-tab-custom" }).props.onClick());
+    await act(async () => { store.dispatch(selectPattern("profile")); });
+  }
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+  const record = (key, sample) => act(async () => { store.dispatch(profileSampleRecorded({ key, sample })); });
+  const runStarted = (key, patternKey) => act(async () => { store.dispatch(profileRunStarted({ key, patternKey })); });
+  return { store, renderer, vite, calls, samples, record, runStarted, setProfileCreation, start: () => run.start({ registerMilling: replay }),
+    rows: () => renderer.root.findAll(node => typeof node.type === "string" && node.type === "tr"
+      && String(node.props.className ?? "").split(" ").includes("profile-gray__row--highlight"))
+      .map(row => row.findByProps({ scope: "row" }).children.find(child => typeof child === "string")) };
+}
+
+test("Create profile ON: the raw data row lights when the exposure reaches its point", async () => {
+  const h = await harness();
+  try {
+    await act(async () => { h.store.dispatch(h.setProfileCreation(true)); });
+    await act(async () => { await h.start(); });
+    const { exposure } = h.store.getState();
+    console.log("gates", JSON.stringify(exposure.profileGates), "highlight", JSON.stringify(exposure.profileHighlight), "error", exposure.error);
+    assert.deepEqual(exposure.profileHighlight?.rows, ["pass:1:before", "pass:1:after"], "Start accepted the Select rows");
+    assert.deepEqual(h.rows(), [], "nothing is lit before the exposure reaches a point");
+    // The pass 1 transition: its raw data (Source) row lights when the run reaches pass 1.
+    const key = exposure.profileHighlight.key;
+    await h.record(key, h.samples[0]);
+    assert.deepEqual(h.rows(), [], "samples from an earlier run (before this run starts) never count");
+    await h.runStarted(key, "solidBox");
+    assert.deepEqual(h.rows(), []);
+    await h.record(key, h.samples[0]);
+    assert.deepEqual(h.rows(), [], "pass 0 is before the transition point");
+    await h.record(key, h.samples[1]);
+    assert.deepEqual(h.rows(), ["Source"], "crossing pass 1 lights the raw data row");
+    await h.record(key, h.samples[2]);
+    assert.deepEqual(h.rows(), ["Source"], "it stays lit for the rest of the run");
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});
+
+test("Create profile OFF: Start does not reload or redraw the Profile plot", async () => {
+  const h = await harness();
+  try {
+    const before = h.calls.profile;
+    const plot = () => h.renderer.root.findByProps({ className: "profile-gray__plot" });
+    const svgBefore = plot().findByType("svg");
+    await act(async () => { await h.start(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    console.log("profile fetches", before, "->", h.calls.profile, "error", h.store.getState().exposure.error);
+    assert.equal(h.calls.profile, before, "no saved-profile reload");
+    assert.equal(plot().findByType("svg"), svgBefore, "plot element not rebuilt");
+    assert.equal(h.store.getState().exposure.profileHighlight, null);
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});
+
+test("Profile PNG replay: Create profile OFF does not replay or redraw the plot", async () => {
+  const h = await harness({ replay: true });
+  try {
+    const before = h.calls.profile;
+    await act(async () => { await h.start(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    console.log("replay OFF: replay requests", h.calls.replay, "profile fetches", before, "->", h.calls.profile,
+      "error", h.store.getState().exposure.error);
+    assert.equal(h.calls.replay, 0, "no PNG replay with the switch off");
+    assert.equal(h.store.getState().exposure.profileHighlight, null);
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});
+
+test("Profile PNG replay: Create profile ON lights the raw data row when the replay reaches it", async () => {
+  const h = await harness({ replay: true });
+  try {
+    await act(async () => { h.store.dispatch(h.setProfileCreation(true)); });
+    await act(async () => { await h.start(); });
+    const { exposure } = h.store.getState();
+    console.log("replay ON: replay requests", h.calls.replay, "highlight", JSON.stringify(exposure.profileHighlight), "error", exposure.error);
+    assert.ok(h.calls.replay > 0, "replay runs with the switch on");
+    assert.deepEqual(exposure.profileHighlight?.rows, ["pass:1:before", "pass:1:after"], "Start accepted the Select rows");
+    assert.equal(exposure.profileHighlight.tracking, true, "the replay run started recording");
+    assert.deepEqual(h.rows(), [], "nothing is lit before the replay reaches a point");
+    // Replay frames against a pass-based saved plot are matched by plot order.
+    const key = exposure.profileHighlight.key;
+    const frame = index => ({ ...h.samples[index], image: `${index + 1}.png`, replayIndex: index, recordedDepthNM: null });
+    await h.record(key, frame(0));
+    assert.deepEqual(h.rows(), []);
+    await h.record(key, frame(1));
+    assert.deepEqual(h.rows(), ["Source"], "frame 2 reaches the transition point and lights the raw data row");
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});
+
+test("Create profile ON with every Select unchecked: Start bails out of the exposure", async () => {
+  const h = await harness();
+  try {
+    await act(async () => { h.store.dispatch(h.setProfileCreation(true)); });
+    const boxes = h.renderer.root.findAll(node => node.type === "input" && node.props.type === "checkbox"
+      && String(node.props["aria-label"] ?? "").startsWith("Select "));
+    assert.ok(boxes.length > 0);
+    for (const box of boxes) await act(async () => box.props.onChange({ currentTarget: { checked: false } }));
+    await act(async () => { await h.start(); });
+    const { exposure } = h.store.getState();
+    assert.equal(exposure.phase, "error");
+    assert.match(exposure.error, /Check Select for at least one item in the Layer transition list/);
+    assert.equal(exposure.profileHighlight, null);
+    assert.equal(h.rows().length, 0);
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});

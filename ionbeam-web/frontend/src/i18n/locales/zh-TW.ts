@@ -233,6 +233,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileAfter": "變化後",
   "processing.customPatterns.profileNoCandidates": "尚未偵測到候選層界面。",
   "processing.customPatterns.profileModeChanged": "運作模式已變更。請檢查設定並再次點選「開始」。",
+  "processing.customPatterns.profileSelectRequired": "已開啟「建立剖面」，且此技術節點已有儲存的灰階層剖面。請在層界面清單中至少勾選一項「選取」，然後再次點擊開始。",
+  "processing.customPatterns.profileGateUnverified": "無法確認此技術節點是否有儲存的灰階層剖面。請開啟剖面卡片，等待已儲存的曲線載入完成，然後再次點擊開始。",
   "processing.customPatterns.profilePass": "第 {pass} 遍",
   "processing.profileCreation.nominalDose": "標稱累計劑量",
   "processing.profileCreation.label": "建立剖面",

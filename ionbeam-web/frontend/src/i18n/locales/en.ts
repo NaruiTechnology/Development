@@ -1721,6 +1721,8 @@ export const en = {
   "processing.customPatterns.profileAfter": "After",
   "processing.customPatterns.profileNoCandidates": "No layer boundary candidates yet.",
   "processing.customPatterns.profileModeChanged": "The operating mode changed. Check the settings and click Start again.",
+  "processing.customPatterns.profileSelectRequired": "Create profile is on and a saved gray layer profile exists for this Tech node. Check Select for at least one item in the Layer transition list, then click Start again.",
+  "processing.customPatterns.profileGateUnverified": "Could not confirm whether a saved gray layer profile exists for this Tech node. Open the Profile card, wait for the saved plot to load, then click Start again.",
   "processing.customPatterns.profilePass": "Pass {pass}",
   "processing.customPatterns.profileFrame": "Frame {frame}",
   "processing.profileCreation.nominalDose": "Nominal cumulative dose",

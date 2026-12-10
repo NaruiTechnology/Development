@@ -9000,6 +9000,10 @@ body {
 .profile-gray__metal-transition :is(th, td) { background: color-mix(in srgb, var(--profile-metal) 9%, transparent); }
 .profile-gray__metal-transition:target :is(th, td) { background: color-mix(in srgb, var(--profile-metal) 17%, transparent); }
 .profile-gray__metal-transition th[scope="rowgroup"] { border-inline-start: 2px solid var(--profile-metal); }
+/* Raw data (Source) row of an accepted item once the running exposure reaches it (gray layer profile gate). */
+.profile-gray__table .profile-gray__row--highlight { color: var(--c-text); }
+.profile-gray__table .profile-gray__row--highlight :is(th, td) { background: color-mix(in srgb, var(--c-accent) 20%, transparent); }
+.profile-gray__table .profile-gray__row--highlight > :first-child { box-shadow: inset 3px 0 0 var(--c-accent); }
 .profile-gray__source-row { color: var(--c-text-muted); }
 .profile-gray__source-row .profile-gray__action-group label { cursor: default; }
 .profile-gray__metal-note { contain: inline-size; }

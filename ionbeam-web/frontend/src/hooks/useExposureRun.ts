@@ -9,7 +9,8 @@ import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
-import { profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, shouldCreateProfile, shouldCaptureProfilePass } from "../lib/profileScope";
+import { profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
+  shouldCreateProfile, shouldCaptureProfilePass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
@@ -18,7 +19,7 @@ import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
   exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  profileRunStarted, profileSampleRecorded, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
+  profileHighlightSet, profileRunStarted, profileSampleRecorded, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
 import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
 import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
@@ -42,6 +43,9 @@ function millingReference(key:string,request:VectorRequest,field:unknown):string
 const FULL_DAC_ROI = { x_start: 0, x_end: 16383, y_start: 0, y_end: 16383 };
 const PROFILE_CAPTURE_MAX_RESOLUTION = 256;
 const PROFILE_CAPTURE_MAX_DWELL = 1;
+/** Opening the Profile card loads the saved plot from the database; allow time for a large plot. */
+const PROFILE_GATE_WAIT_MS = 30_000;
+const PROFILE_GATE_POLL_MS = 100;
 /** Two maximum-size cell-range segments, the previous worst case (8 bytes per spot, about 64 MiB). */
 const FEEDBACK_LOOKUP_CACHE_SPOTS = 2 * 4_194_304;
 
@@ -400,6 +404,15 @@ export function useExposureRun() {
     const profilePattern = replayPattern ?? (createProfile ? selected : null);
     const profileKey = profilePattern
       ? profileSeriesKey(profilePattern, profileTechnologyNode(snapshot.processing.instances[profilePattern])) : null;
+    // Gray layer profile gate (IsProduction === false only): with Create profile on and a saved profile
+    // for the selected Tech node, Start needs at least one Select row in the Layer transition list.
+    // Replay runs on the Profile card it draws into; live exposure on the selected pattern.
+    const gatePattern = replayPattern ?? selected;
+    const gateNode = gatePattern ? profileTechnologyNode(snapshot.processing.instances[gatePattern]) : null;
+    const gateKey = gatePattern && profileExposureGateApplies({
+      isProduction: snapshot.status.defaults?.is_production, profileSwitchOn: snapshot.exposure.profileCreation,
+      model: snapshot.processing.specs.find(spec => spec.key === gatePattern)?.model, technologyNode: gateNode,
+    }) ? profileSeriesKey(gatePattern, gateNode) : null;
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
     if (!release) return;
@@ -414,6 +427,19 @@ export function useExposureRun() {
     let profileCaptureTotalMs = 0, profileCaptureCount = 0;
     let failure: string | null = null;
     try {
+      if (gatePattern && gateKey) {
+        // The Profile card owns the table rows and the saved-profile lookup; open it and wait for its report.
+        dispatch(setProfileExpanded(gatePattern));
+        const deadline = Date.now() + PROFILE_GATE_WAIT_MS;
+        const gateState = () => store.getState().exposure.profileGates[gateKey];
+        while (!cancelled.current && Date.now() < deadline && (gateState()?.status ?? "loading") === "loading")
+          await new Promise(resolve => window.setTimeout(resolve, PROFILE_GATE_POLL_MS));
+        if (cancelled.current) return;
+        const decision = profileExposureGateDecision(gateState());
+        if (decision.kind === "bail") throw new Error(t(decision.reason === "noSelection"
+          ? "processing.customPatterns.profileSelectRequired" : "processing.customPatterns.profileGateUnverified"));
+        if (decision.kind === "highlight") dispatch(profileHighlightSet({key: gateKey, rows: decision.rows}));
+      }
       let capabilities: ServerDefaults | undefined;
       const signal = await checkAccount();
       if (cancelled.current) return;
