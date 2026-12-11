@@ -680,17 +680,19 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
       </section>;
     }), messagesHost)}
-    <fieldset className="profile-gray__actions profile-gray__controller">
-      <legend>Saved profile controller · offline simulation</legend>
+    <fieldset className="profile-gray__layer-profile">
+      <legend>{t("processing.customPatterns.profileGrayAnalysis")}</legend>
+      <fieldset className="profile-gray__actions profile-gray__controller">
+      <legend>{t("processing.customPatterns.profileController")}</legend>
       {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
-        <label>Target gray boundary <select className="select" aria-label="Target gray boundary" disabled={playing}
+        <label>{t("processing.customPatterns.profileTargetBoundary")} <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={playing}
           value={Math.min(playTarget, playback.data.reference.boundaries.length - 1)}
           onChange={event => { setPlayTarget(Number(event.target.value)); setPlayIndex(0); }}>
           {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
-            M {index + 1} · pass {boundary.pass} · dose {boundary.dose.toPrecision(4)}
+            {t("processing.customPatterns.profileBoundaryOption", {boundary: index + 1, pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
           </option>)}
         </select></label>
-        <label>Dose tolerance (%) <NumberStepperInput className="profile-gray__tolerance" ariaLabel="Dose tolerance (%)"
+        <label>{t("processing.customPatterns.profileDoseTolerance")} <NumberStepperInput className="profile-gray__tolerance" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
           value={playTolerance} disabled={playing} min={0} max={100}
           onValueChange={value => {
             const parsed = Number(value);
@@ -700,32 +702,39 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }} /></label>
         <button type="button" className="btn" onClick={() => { if (playing) setPlaying(false); else { if (playIndex >= playback.data.samples.length || playbackResult?.result !== "tracking") setPlayIndex(0); setPlaying(true); } }}>
           <Icon name={playing ? "pause" : "play"} />
-          {playing ? "Pause playback" : playIndex ? "Play / replay" : "Play profile"}
+          {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
         </button>
         <button type="button" className="btn" onClick={() => { setPlaying(false); setPlayIndex(0); }}>
-          <Icon name="refresh" />Reset
+          <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
         </button>
-        <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>Sample {playIndex} / {playback.data.samples.length} · {playbackResult?.result ?? "tracking"}
-          {playbackResult?.reason ? `: ${playbackResult.reason}` : ""} · matched {playbackResult?.next ?? 0} boundary(s)</span>
-        <small>{playback.data.syntheticDose ? "Sample index is used as simulated dose because this plot has no usable dose." : "Uses the saved cumulative dose."} Playback is offline and does not control the beam. Metal and Link rules are excluded.</small>
-        {savedSeries && savedSeries.patternKey !== patternKey && <small>Pattern provenance is missing or differs; this plot is usable for preview only.</small>}
+        <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>{t("processing.customPatterns.profileStatus", {
+          sample: playIndex,
+          total: playback.data.samples.length,
+          result: playbackResult?.result === "tracking" ? t("processing.customPatterns.profileTracking") : playbackResult?.result ?? t("processing.customPatterns.profileTracking"),
+          reason: playbackResult?.reason ? `: ${playbackResult.reason}` : "",
+          matched: playbackResult?.next ?? 0,
+        })}</span>
+        <small>{t(playback.data.syntheticDose ? "processing.customPatterns.profileSyntheticDose" : "processing.customPatterns.profileSavedDose")} {t("processing.customPatterns.profilePlaybackOffline")}</small>
+        {savedSeries && savedSeries.patternKey !== patternKey && <small>{t("processing.customPatterns.profileProvenance")}</small>}
       </>}
+      </fieldset>
     </fieldset>
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
-      <legend>Simulation: layer endpoint</legend>
-      <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> Enable virtual specimen</label>
-      <label><span>Target fixture frame</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Target fixture frame"
-        value={simulationEndpoint.targetFrame} min={2} max={11} step={1}
-        onValueChange={value => dispatch(setSimulationEndpoint({targetFrame: Number(value)}))} /></label>
-      <label><span>Passes per frame</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Passes per frame"
-        value={simulationEndpoint.passesPerFrame} min={1} max={100} step={1}
-        onValueChange={value => dispatch(setSimulationEndpoint({passesPerFrame: Number(value)}))} /></label>
-      <label><span>Passes after confirmation</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Passes after confirmation"
-        value={simulationEndpoint.extraPasses} min={0} max={100} step={1}
-        onValueChange={value => dispatch(setSimulationEndpoint({extraPasses: Number(value)}))} /></label>
-      <small>Fixture frame window and gray evidence only; metal and Link rules are not used. Simulation only.</small>
+      <legend>{t("processing.customPatterns.profileEndpoint")}</legend>
+      <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> {t("processing.customPatterns.profileVirtualSpecimen")}</label>
+      <div className="profile-gray__endpoint-fields">
+        <label><span>{t("processing.customPatterns.profileFixtureFrame")}</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel={t("processing.customPatterns.profileFixtureFrame")}
+          value={simulationEndpoint.targetFrame} min={2} max={11} step={1}
+          onValueChange={value => dispatch(setSimulationEndpoint({targetFrame: Number(value)}))} /></label>
+        <label><span>{t("processing.customPatterns.profilePassesFrame")}</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel={t("processing.customPatterns.profilePassesFrame")}
+          value={simulationEndpoint.passesPerFrame} min={1} max={100} step={1}
+          onValueChange={value => dispatch(setSimulationEndpoint({passesPerFrame: Number(value)}))} /></label>
+        <label><span>{t("processing.customPatterns.profileExtraPasses")}</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel={t("processing.customPatterns.profileExtraPasses")}
+          value={simulationEndpoint.extraPasses} min={0} max={100} step={1}
+          onValueChange={value => dispatch(setSimulationEndpoint({extraPasses: Number(value)}))} /></label>
+      </div>
+      <small>{t("processing.customPatterns.profileEndpointHelp")}</small>
     </fieldset>}
-    {simulationEndpoint.status && <p role="status">{simulationEndpoint.status}</p>}
     {(showProfileDetails || !savedSeries) && <>
     <div className="profile-gray__actions">
       <button type="button" className="btn btn--primary" disabled={!canSave}

@@ -8952,6 +8952,23 @@ body {
 .profile-gray__help a:hover { text-decoration-thickness: 2px; }
 .profile-gray__help a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .profile-gray__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.profile-gray__layer-profile {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 5px 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--c-accent) 48%, var(--c-border));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-bg-elev) 86%, var(--c-accent) 14%);
+}
+.profile-gray__layer-profile > legend { padding-inline: 4px; color: var(--c-text); font-size: 11px; font-weight: 700; }
+.profile-gray__layer-profile > .profile-gray__controller {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.profile-gray__layer-profile > .profile-gray__controller > legend { padding-inline: 0; }
 .profile-gray__controller {
   align-items: center;
   gap: 6px 8px;
@@ -8972,8 +8989,8 @@ body {
 .profile-gray__tolerance .number-stepper__input { height: 26px; padding-inline: 3px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; }
 .profile-gray__tolerance .number-stepper__buttons { width: 16px; }
 .profile-gray__endpoint {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   margin-block: 8px;
   border-color: color-mix(in srgb, var(--c-accent) 35%, var(--c-border));
   background: color-mix(in srgb, var(--c-bg-elev-2) 24%, transparent);
@@ -8988,12 +9005,20 @@ body {
   gap: 6px;
   margin-bottom: 2px;
 }
+.profile-gray__endpoint-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(62px, 1fr));
+  align-items: start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
 .profile-gray__endpoint-enable input[type="checkbox"] {
   flex: 0 0 auto;
   margin: 0;
   accent-color: var(--c-accent);
 }
-.profile-gray__endpoint > label:not(.profile-gray__endpoint-enable) {
+.profile-gray__endpoint-fields > label {
   display: grid;
   grid-template-rows: 16px 26px;
   align-items: center;

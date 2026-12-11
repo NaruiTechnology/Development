@@ -419,7 +419,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
         {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance}
           disabled={disabled} nodeDisabled={locked} />}
         {expanded && spec.model !== "StairCutModel" && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
-          <h3>{t("processing.customPatterns.profileGrayAnalysis")}</h3>
           <ProfileComparisonChart patternKey={spec.key} />
         </section>}
         <section className="pattern-parameters-card">
