@@ -100,6 +100,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const setTransitionSettings = savedSeries ? setSavedTransitionSettings : setLiveTransitionSettings;
   const [playTarget, setPlayTarget] = useState(0);
   const [playTolerance, setPlayTolerance] = useState(35);
+  const [playExtraPasses, setPlayExtraPasses] = useState(0);
+  const [playDoseGuard, setPlayDoseGuard] = useState("");
+  const [controllerEdited, setControllerEdited] = useState(false);
   const [playIndex, setPlayIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const playback = useMemo(() => {
@@ -110,7 +113,22 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       return {kind: "error", error: error instanceof Error ? error.message : String(error)} as const;
     }
   }, [savedSeries, savedTransitionSettings, patternKey]);
-  useEffect(() => { setPlaying(false); setPlayIndex(0); setPlayTarget(0); }, [playback]);
+  useEffect(() => { setPlaying(false); setPlayIndex(0); }, [playback]);
+  useEffect(() => {
+    setPlaying(false); setPlayIndex(0); setControllerEdited(!!savedSeries && !savedSeries.controller);
+    setPlayTolerance((savedSeries?.controller?.tolerance ?? .35) * 100);
+    setPlayExtraPasses(savedSeries?.controller?.extraPasses ?? 0);
+    setPlayDoseGuard(savedSeries?.controller?.doseGuard == null ? "" : String(savedSeries.controller.doseGuard));
+    setPlayTarget(0);
+  }, [savedSeries]);
+  useEffect(() => {
+    const target = savedSeries?.controller?.target;
+    if (!target || playback.kind !== "ready") return;
+    const sample = savedSeries.samples.find(item => profileTransitionSampleKey(item) === target);
+    const pass = sample && ("pass" in sample ? sample.pass : sample.replayIndex);
+    const index = playback.data.reference.boundaries.findIndex(boundary => boundary.pass === pass);
+    if (index >= 0) setPlayTarget(index);
+  }, [savedSeries, playback]);
   useEffect(() => {
     if (!playing || playback.kind !== "ready") return;
     const length = playback.data.samples.length;
@@ -122,9 +140,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     let state: GrayEndpointProgress = {next: 0, lastEventPass: -1, result: "tracking"};
     const target = Math.min(playTarget, playback.data.reference.boundaries.length - 1);
     for (let count = 1; count <= playIndex && state.result === "tracking"; count++)
-      state = grayEndpointStep(playback.data.reference, target, playTolerance / 100, state, playback.data.samples.slice(0, count));
+      state = grayEndpointStep(playback.data.reference, target, playTolerance / 100, state, playback.data.samples.slice(0, count), playExtraPasses, playDoseGuard.trim() ? Number(playDoseGuard) : null);
     return state;
-  }, [playback, playIndex, playTarget, playTolerance]);
+  }, [playback, playIndex, playTarget, playTolerance, playExtraPasses, playDoseGuard]);
   useEffect(() => {
     if (playing && (playbackResult?.result !== "tracking" || (playback.kind === "ready" && playIndex >= playback.data.samples.length)))
       setPlaying(false);
@@ -274,7 +292,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return current.selected !== stored.selected || current.action !== stored.action;
   });
   const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
-  const canSave = hasScope && !pending && (savingSelections || savingMaterials || (!busy && hasLiveSamples));
+  const savingController = savedSeries !== null && controllerEdited && playback.kind === "ready";
+  const guardValid = !playDoseGuard.trim() || (Number.isFinite(Number(playDoseGuard)) && Number(playDoseGuard) > 0);
+  const canSave = hasScope && !pending && !busy && guardValid && (savingController || savingSelections || savingMaterials || hasLiveSamples);
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
     const choice = overrides[profileTransitionSampleKey(sample)];
@@ -617,10 +637,16 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
         return;
       }
-      const editingSavedPlot = (savingSelections || savingMaterials) && savedSeries;
+      const editingSavedPlot = (savingController || savingSelections || savingMaterials) && savedSeries;
+      const selectedBoundary = playback.kind === "ready" ? playback.data.reference.boundaries[playTarget] : undefined;
+      const targetSample = selectedBoundary && savedSamples.find(sample =>
+        ("pass" in sample ? sample.pass : sample.replayIndex) === selectedBoundary.pass);
+      if (savingController && !targetSample) throw new Error("The selected controller target is no longer available.");
+      const controllerConfig = savingController && targetSample ? {target: profileTransitionSampleKey(targetSample),
+        tolerance: playTolerance / 100, extraPasses: playExtraPasses, doseGuard: playDoseGuard.trim() ? Number(playDoseGuard) : null} : savedSeries?.controller;
       const document: ProfileDocument = editingSavedPlot
         ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
-          replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings}
+          replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings, controller: controllerConfig}
         : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey};
       if (!editingSavedPlot && Object.keys(liveTransitionSettings).length)
         document.transitionSettings = liveTransitionSettings;
@@ -641,6 +667,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         throw new Error(body?.error || response.statusText);
       }
       setSavedAvailable(true);
+      setControllerEdited(false);
       window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
       lastSavedSeries.current = buildProfileSeries(document);
       if (savedSeries) {
@@ -685,28 +712,44 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <fieldset className="profile-gray__actions profile-gray__controller">
       <legend>{t("processing.customPatterns.profileController")}</legend>
       {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
-        <label>{t("processing.customPatterns.profileTargetBoundary")} <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={playing}
+        <label className="profile-gray__target"><span>{t("processing.customPatterns.profileTargetBoundary")}</span> <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={playing || busy}
           value={Math.min(playTarget, playback.data.reference.boundaries.length - 1)}
-          onChange={event => { setPlayTarget(Number(event.target.value)); setPlayIndex(0); }}>
+          onChange={event => { setPlayTarget(Number(event.target.value)); setPlayIndex(0); setControllerEdited(true); }}>
           {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
             {t("processing.customPatterns.profileBoundaryOption", {boundary: index + 1, pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
           </option>)}
         </select></label>
-        <label>{t("processing.customPatterns.profileDoseTolerance")} <NumberStepperInput className="profile-gray__tolerance" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
-          value={playTolerance} disabled={playing} min={0} max={100}
+        <div className="profile-gray__controller-fields">
+        <label><span>{t("processing.customPatterns.profileDoseTolerance")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
+          value={playTolerance} disabled={playing || busy} min={0} max={100}
           onValueChange={value => {
             const parsed = Number(value);
             if (!value.trim() || !Number.isFinite(parsed)) return;
             setPlayTolerance(Math.max(0, Math.min(100, parsed)));
-            setPlayIndex(0);
+            setPlayIndex(0); setControllerEdited(true);
           }} /></label>
-        <button type="button" className="btn" onClick={() => { if (playing) setPlaying(false); else { if (playIndex >= playback.data.samples.length || playbackResult?.result !== "tracking") setPlayIndex(0); setPlaying(true); } }}>
-          <Icon name={playing ? "pause" : "play"} />
-          {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
-        </button>
-        <button type="button" className="btn" onClick={() => { setPlaying(false); setPlayIndex(0); }}>
-          <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
-        </button>
+        <label><span>{t("processing.customPatterns.profileControllerExtraPasses")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileControllerExtraPasses")}
+          value={playExtraPasses} disabled={playing || busy} min={0} max={1000} step={1}
+          onValueChange={value => { const parsed = Number(value); if (value.trim() && Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 1000) { setPlayExtraPasses(parsed); setPlayIndex(0); setControllerEdited(true); } }} /></label>
+        <label><span>{t("processing.customPatterns.profileControllerGuard")}</span> <NumberStepperInput className="profile-gray__controller-spinner"
+          value={playDoseGuard} disabled={playing || busy} min={0} step={0.01} invalid={!guardValid}
+          ariaLabel={t("processing.customPatterns.profileControllerGuard")} onValueChange={value => { setPlayDoseGuard(value); setPlayIndex(0); setControllerEdited(true); }} /></label>
+        </div>
+        {!guardValid && <small role="alert">{t("processing.customPatterns.profileControllerGuardInvalid")}</small>}
+        <fieldset className="profile-gray__controller-buttons">
+          <legend>{t("processing.customPatterns.profileControllerGroup")}</legend>
+          <div>
+            <button type="button" className="btn" disabled={!savingController || !canSave || playing} onClick={() => void databaseProfile(true)}><Icon name="save" />{t("processing.customPatterns.profileControllerSave")}</button>
+            <button type="button" className="btn" disabled={!guardValid} onClick={() => { if (playing) setPlaying(false); else { if (playIndex >= playback.data.samples.length || playbackResult?.result !== "tracking") setPlayIndex(0); setPlaying(true); } }}>
+              <Icon name={playing ? "pause" : "play"} />
+              {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
+            </button>
+            <button type="button" className="btn" onClick={() => { setPlaying(false); setPlayIndex(0); }}>
+              <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
+            </button>
+          </div>
+        </fieldset>
+        <small>{t(controllerEdited ? "processing.customPatterns.profileControllerUnsaved" : savedSeries?.controller ? "processing.customPatterns.profileControllerSaved" : "processing.customPatterns.profileControllerDraft")}</small>
         <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>{t("processing.customPatterns.profileStatus", {
           sample: playIndex,
           total: playback.data.samples.length,

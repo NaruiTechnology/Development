@@ -13,7 +13,7 @@ export function roundProfileDocument(value: unknown, replayDepth = false, preser
   if (Array.isArray(value)) return value.map(item => roundProfileDocument(item));
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step")), key === "cumulativeDose"),
+      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step")), (key === "cumulativeDose" || key === "doseGuard" || key === "tolerance")),
     ]));
   }
   if (replayDepth && typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
@@ -58,7 +58,7 @@ function structure(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth, transitionSettings, patternKey} = object(value);
+  const {samples, replayDepth, transitionSettings, patternKey, controller} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
@@ -104,7 +104,20 @@ export function parseProfileDocument(value: unknown) {
     }
   }
   const normalizedSettings = {...legacySettings, ...rowSettings};
-  const result = {samples: normalized, ...(patternKey === undefined ? {} : {patternKey}), ...(Object.keys(normalizedSettings).length
+  let normalizedController: {target: string; tolerance: number; extraPasses: number; doseGuard: number | null} | undefined;
+  if (controller !== undefined) {
+    const fields = object(controller);
+    const {target, tolerance, extraPasses, doseGuard} = fields;
+    if (typeof target !== "string" || !validKeys.has(target) || typeof tolerance !== "number" ||
+        !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1 ||
+        !Number.isSafeInteger(extraPasses) || (extraPasses as number) < 0 || (extraPasses as number) > 1000 ||
+        (doseGuard !== null && (typeof doseGuard !== "number" || !Number.isFinite(doseGuard) || doseGuard <= 0))) invalidDocument();
+    const before = normalizedSettings[`${target}:before`];
+    const after = normalizedSettings[`${target}:after`];
+    if (before?.action === "link" || after?.action === "link" || after?.selected === false) invalidDocument();
+    normalizedController = {target, tolerance, extraPasses: extraPasses as number, doseGuard: doseGuard as number | null};
+  }
+  const result = {samples: normalized, ...(normalizedController ? {controller: normalizedController} : {}), ...(patternKey === undefined ? {} : {patternKey}), ...(Object.keys(normalizedSettings).length
     ? {transitionSettings: normalizedSettings} : {})};
   if (replayDepth === undefined) return result;
   const {first, step} = object(replayDepth);

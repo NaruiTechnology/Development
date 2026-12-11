@@ -226,3 +226,16 @@ test("profile references preserve pattern provenance and precise cumulative dose
   assert.equal((roundProfileDocument(parsed) as typeof parsed).samples[0].cumulativeDose, live.cumulativeDose);
   assert.throws(() => parseProfileDocument({patternKey: "", samples: [live]}));
 });
+
+test("profile controller round-trips precise limits and rejects ambiguous targets", async () => {
+  const {roundProfileDocument} = await import("../src/profileHistoryRoutes");
+  const controller = {target: "frame:1", tolerance: .123456, extraPasses: 2, doseGuard: .000012345};
+  const parsed = parseProfileDocument({samples: [sample(0), sample(1)], controller});
+  assert.deepEqual(parsed.controller, controller);
+  assert.deepEqual((roundProfileDocument(parsed) as typeof parsed).controller, controller);
+  for (const bad of [{...controller, target: "frame:9"}, {...controller, tolerance: 1.1},
+    {...controller, extraPasses: -1}, {...controller, doseGuard: 0}])
+    assert.throws(() => parseProfileDocument({samples: [sample(0), sample(1)], controller: bad}));
+  assert.throws(() => parseProfileDocument({samples: [sample(0), sample(1)], controller,
+    transitionSettings: {"frame:1:before": {selected: true, action: "link"}}}));
+});

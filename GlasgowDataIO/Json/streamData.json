@@ -209,7 +209,7 @@
     ],
     "LogName": "PatternScan",
     "Verbose": true,
-    "IsProduction": false,
+    "IsProduction": true,
     "allowExternalTakeover": false,
     "DumpData": true,
     "AdcTest": false,
@@ -218,5 +218,5 @@
         "yflip": false,
         "rotate90": false
     },
-    "EnableProfileTest": true
+    "EnableProfileTest": false
 }

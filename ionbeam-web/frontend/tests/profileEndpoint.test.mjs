@@ -60,3 +60,24 @@ test("saved replay profiles can be played with explicit simulated dose", async (
     assert.equal(state.result, "target");
   } finally { await vite.close(); }
 });
+
+test("saved controller keeps extra passes and applies the dose guard after confirmation", async () => {
+  const vite = await createServer({server: {middlewareMode: true}, appType: "custom", logLevel: "silent"});
+  try {
+    const {buildProfileSeries} = await vite.ssrLoadModule("/src/lib/profileSeries.ts");
+    const {grayEndpointStep} = await vite.ssrLoadModule("/src/lib/profileEndpoint.ts");
+    const sample = (pass, gray, jump) => ({pass, estimatedDepthNM: null, cumulativeDose: pass, grayLevel: gray,
+      referenceRelativeGray: gray, contrastJump: jump, referenceThreshold: 5, regions: []});
+    const samples = [sample(0, 10, null), sample(1, 10, 0), sample(4, 30, 20), sample(5, 30, 0)];
+    const controller = {target: "pass:4", tolerance: .9, extraPasses: 2, doseGuard: 7};
+    assert.deepEqual(buildProfileSeries({samples, controller}).controller, controller);
+    const ref = {patternKey: "box", boundaries: [{pass: 4, dose: 4, direction: 1}]};
+    let state = grayEndpointStep(ref, 0, .9, {next: 0, lastEventPass: -1, result: "tracking"}, samples, 2, 7);
+    assert.equal(state.result, "tracking");
+    assert.equal(state.confirmedPass, 5);
+    state = grayEndpointStep(ref, 0, .9, state, [...samples, sample(6, 30, 0)], 2, 7);
+    assert.equal(state.result, "tracking");
+    assert.equal(grayEndpointStep(ref, 0, .9, state, [...samples, sample(7, 30, 0)], 2, 7).result, "target");
+    assert.equal(grayEndpointStep(ref, 0, .9, state, [...samples, sample(8, 30, 0)], 2, 7).reason, "Dose guard");
+  } finally { await vite.close(); }
+});

@@ -27,7 +27,7 @@ export function simulationEndpointStep(config: SimulationEndpointConfig, state: 
  * This deliberately has no metal or Link interpretation. */
 export interface GrayBoundary {pass: number; dose: number; direction: number}
 export interface GrayEndpointReference {patternKey: string; boundaries: GrayBoundary[]}
-export interface GrayEndpointProgress {next: number; lastEventPass: number; result: "tracking" | "target" | "hold"; reason?: string}
+export interface GrayEndpointProgress {next: number; lastEventPass: number; confirmedPass?: number; result: "tracking" | "target" | "hold"; reason?: string}
 
 /** Reject legacy, replay, incomplete or ambiguous references instead of guessing. */
 export function buildGrayEndpointReference(document: import("./profileSeries").ProfileDocument,
@@ -61,18 +61,21 @@ export function buildGrayEndpointReference(document: import("./profileSeries").P
 
 /** Pure decision core. A hold is terminal until an explicit re-anchoring design exists. */
 export function grayEndpointStep(reference: GrayEndpointReference, target: number, tolerance: number,
-  state: GrayEndpointProgress, samples: readonly ProfileSample[]): GrayEndpointProgress {
+  state: GrayEndpointProgress, samples: readonly ProfileSample[], extraPasses = 0, doseGuard: number | null = null): GrayEndpointProgress {
   if (state.result !== "tracking") return state;
   if (!Number.isInteger(target) || target < 0 || target >= reference.boundaries.length ||
-      !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1)
+      !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1 || !Number.isSafeInteger(extraPasses) || extraPasses < 0 ||
+      (doseGuard !== null && (!Number.isFinite(doseGuard) || doseGuard <= 0)))
     return {...state, result: "hold", reason: "Invalid target or tolerance"};
   const latest = samples.at(-1);
   if (!latest || !("pass" in latest) || latest.cumulativeDose == null || !Number.isFinite(latest.cumulativeDose))
     return {...state, result: "hold", reason: "Dose unavailable"};
   if (latest.alignmentUnavailable) return {...state, result: "hold", reason: "Alignment unavailable"};
   const expected = reference.boundaries[state.next];
-  const ceiling = reference.boundaries[target].dose * (1 + tolerance);
+  const ceiling = Math.min(reference.boundaries[target].dose * (1 + tolerance), doseGuard ?? Infinity);
   if (latest.cumulativeDose > ceiling) return {...state, result: "hold", reason: "Dose guard"};
+  if (state.confirmedPass !== undefined) return latest.pass - state.confirmedPass >= extraPasses
+    ? {...state, result: "target"} : state;
   if (!expected) return {...state, result: "hold", reason: "No expected boundary"};
   const index = samples.length - 2;
   const candidate = samples[index];
@@ -84,7 +87,9 @@ export function grayEndpointStep(reference: GrayEndpointReference, target: numbe
         dose > expected.dose * (1 + tolerance))
       return {...state, result: "hold", reason: "Unexpected boundary"};
     const next = state.next + 1;
-    return {next, lastEventPass: candidate.pass, result: state.next === target ? "target" : "tracking"};
+    if (state.next === target) return {next, lastEventPass: candidate.pass, confirmedPass: latest.pass,
+      result: extraPasses === 0 ? "target" : "tracking"};
+    return {next, lastEventPass: candidate.pass, result: "tracking"};
   }
   if (latest.cumulativeDose > expected.dose * (1 + tolerance))
     return {...state, result: "hold", reason: "Expected boundary missing"};

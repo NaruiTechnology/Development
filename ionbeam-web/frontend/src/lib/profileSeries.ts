@@ -12,10 +12,19 @@ interface ProfileCandidate {
   transition: ProfileTransitionEvidence;
 }
 
+export interface ProfileControllerConfig {
+  target: `frame:${number}` | `pass:${number}`;
+  tolerance: number;
+  extraPasses: number;
+  /** Null means use the tolerance-derived guard; units follow the saved profile. */
+  doseGuard: number | null;
+}
+
 export interface ProfileDocument {
   /** Pattern which produced the reference; absent on legacy plots. */
   patternKey?: string;
   samples: ProfileSample[];
+  controller?: ProfileControllerConfig;
   replayDepth?: {first: string; step: string};
   transitionSettings?: ProfileTransitionSettings & Partial<Record<ProfileTransitionSampleKey, ProfileTransitionDecision>>;
 }
@@ -45,8 +54,8 @@ export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, transitionSettings, patternKey}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey};
+export function buildProfileSeries({samples, replayDepth, transitionSettings, patternKey, controller}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller};
   for (const sample of samples) recordProfileSample(series, sample);
   if (transitionSettings) {
     const rowSettings: ProfileTransitionSettings = {};
