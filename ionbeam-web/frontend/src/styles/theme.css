@@ -1272,7 +1272,7 @@ body {
   grid-template-areas:
     "first column second"
     "row row row"
-    "third third third";
+    "third . .";
 }
 
 .image-panel-grid.image-panel-grid--4 {
@@ -8479,6 +8479,9 @@ body {
 
 .image-panel-grid:not(.image-panel-grid--1) .canvas-stage,
 #processing-image-panel-grid:not(.image-panel-grid--1) .roi-canvas-stage {
+  --split-wedge-space: calc(clamp(48px, 27cqw, 96px) + 10px);
+  /* Edge of the square canvas; the contrast/sharpness wedge uses it as its height. */
+  --split-canvas-size: max(0px, min(calc(100cqw - var(--split-wedge-space)), 100cqh));
   display: flex;
   flex: 1 1 0;
   min-height: 0;
@@ -8490,9 +8493,8 @@ body {
 }
 
 .image-panel-grid:not(.image-panel-grid--1) .canvas-stage > :is(.canvas-frame, .roi-canvas-frame) {
-  --split-wedge-space: calc(clamp(48px, 27cqw, 96px) + 10px);
   flex: 0 0 auto;
-  width: max(0px, min(calc(100cqw - var(--split-wedge-space)), 100cqh));
+  width: var(--split-canvas-size);
   height: auto;
   margin: 0;
   align-self: center;
@@ -8503,18 +8505,44 @@ body {
   --wedge-w: clamp(48px, 27cqw, 96px);
   flex: 0 0 var(--wedge-w);
   width: var(--wedge-w);
+  /* Match the square canvas exactly (top and bottom edges) instead of the full tile. */
+  height: var(--split-canvas-size);
+  align-self: center;
   overflow: auto;
 }
 
-.image-panel-grid:not(.image-panel-grid--1) .canvas-stage .level-wedge__plot { min-height: 80px; }
+.image-panel-grid:not(.image-panel-grid--1) .canvas-stage .level-wedge__plot { min-height: 32px; }
+
+/* In split layouts the contrast/sharpness panel is exactly as tall as its canvas, which can
+   be short. Query the panel's own height and compact its chrome so nothing is clipped. */
+.image-panel-grid:not(.image-panel-grid--1) .canvas-stage > :is(.level-wedge, .roi-contrast-single, .milling-contrast-split) {
+  container: wedge-host / size;
+}
+
+@container wedge-host (max-height: 300px) {
+  .level-wedge { padding: 3px; gap: 3px; }
+  .level-wedge__readout { font-size: 10px; }
+  .level-wedge__scope { display: none; }
+  .level-wedge__auto { padding: 1px 5px; }
+  .level-wedge .live-sharpen-control__label { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .level-wedge .live-sharpen-control .patterns-exposure__pause-slider { height: 24px; }
+  .level-wedge .live-sharpen-control .patterns-exposure__pause-ticks { height: 10px; }
+  .level-wedge .live-sharpen-control .patterns-exposure__pause-ticks i { display: none; }
+}
+
+@container wedge-host (max-height: 210px) {
+  /* Too short for readable axis numbers: keep the tick marks, drop the digits. */
+  .level-wedge__plot { grid-template-columns: 6px minmax(0, 1fr); }
+  .level-wedge__tick { font-size: 0; }
+}
 
 #processing-image-panel-grid:not(.image-panel-grid--1) .roi-canvas-stage > .roi-canvas-frame {
   flex: 0 0 auto;
-  width: max(0px, min(calc(100cqw - var(--split-wedge-space)), 100cqh));
+  width: var(--split-canvas-size);
   height: auto;
 }
 
-#processing-image-panel-grid:not(.image-panel-grid--1) .roi-canvas-stage--view > .roi-canvas-frame {
+#processing-image-panel-grid:not(.image-panel-grid--1) .roi-canvas-stage--view {
   --split-wedge-space: 0px;
 }
 
