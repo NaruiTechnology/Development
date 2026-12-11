@@ -118,7 +118,7 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
       <div className="stair-steps__scroll">
         <table className="stair-steps__table">
           <thead><tr>
-            <th>#</th><th>{tr("processing.stair.on", "On")}</th><th>{tr("processing.stair.depth", "Depth (µm)")}</th>
+            <th>{t("processing.stair.index")}</th><th>{tr("processing.stair.on", "On")}</th><th>{tr("processing.stair.depth", "Depth (µm)")}</th>
             <th>{t("processing.stair.dwell")}</th><th>{tr("processing.stair.overlap", "Overlap (%)")}</th>
             <th>{tr("processing.stair.passes", "Passes")}</th>
             <th>{tr("processing.stair.after", "After step")}</th>
@@ -135,7 +135,7 @@ export function StepRecipe({ patternKey, caption, instance, disabled }: {
                 <td>{num(i, "overlap", tr("processing.stair.overlap", "Overlap (%)"))}</td>
             <td><output className="stair-steps__pass-readout"
               aria-label={`${caption} ${tr("processing.stair.step", "Step")} ${i + 1}: ${tr("processing.stair.passes", "Passes")}`}
-              title="Planned passes from the step depth, material removal rate, and exposure parameters.">
+              title={t("processing.stair.passesHelp")}>
               {passCounts.get(i + 1)?.toLocaleString() ?? "—"}
             </output></td>
                 <td><select className="select stair-steps__after" value={step.after} disabled={disabled}

@@ -8,7 +8,7 @@ import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivi
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
-import { useTranslation } from "../i18n";
+import { useTranslation, type TranslationKey } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
@@ -301,7 +301,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const savedChoice = sample?.materialMatches?.[0] ?? "";
     const manualChoice = sample ? overrides[profileTransitionSampleKey(sample)] ?? savedChoice : "";
     const value = manualChoice || closest;
-    const caption = materials.find(material => material.name === value)?.caption || value;
+    const selectedMaterial = materials.find(material => material.name === value);
+    const selectedKey = selectedMaterial ? `processing.material.${selectedMaterial.name}` : "";
+    const selectedCaption = selectedMaterial && selectedKey
+      ? (() => { const localized = t(selectedKey as TranslationKey); return localized === selectedKey ? (selectedMaterial.caption || selectedMaterial.name) : localized; })()
+      : value;
+    const materialCaption = (material: (typeof materials)[number]) => {
+      const key = `processing.material.${material.name}`;
+      const localized = t(key as TranslationKey);
+      return localized === key ? (material.caption || material.name) : localized;
+    };
+    const caption = selectedCaption;
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
       aria-label={`${t("processing.customPatterns.profileMaterial")} ${rowName}`}
       title={caption || undefined}
@@ -318,7 +328,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       }}>
       <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
       {value && !materials.some(material => material.name === value) && <option value={value}>{value}</option>}
-      {materials.map(material => <option key={material.name} value={material.name}>{material.caption || material.name}</option>)}
+      {materials.map(material => <option key={material.name} value={material.name}>{materialCaption(material)}</option>)}
     </select>;
   };
   const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);

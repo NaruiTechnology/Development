@@ -433,7 +433,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
               <div className={p.name === "direction" ? "pattern-parameters-card__choice" : `pattern-parameters-card__step${p.name === "loops" ? " pattern-parameters-card__step--loops" : ""}`} key={p.name}>
                 {p.name === "passes" ? <div className="field pattern-parameters-card__pass-readout">
                   <label>{tr(`processing.param.common.${p.name}`, tr(`processing.param.${spec.key}.${p.name}`, p.label))}</label>
-                  <output aria-label={`${caption}: ${p.label}`} title={planned.error || "Planned passes from the current pattern and calibrated depth settings."}>
+                  <output aria-label={`${caption}: ${p.label}`} title={planned.error || t("processing.plannedPassesHelp")}>
                     {plannedPasses === null ? "—" : plannedPasses.toLocaleString()}
                   </output>
                 </div> : <ParameterField spec={p} label={tr(`processing.param.common.${p.name}`, tr(`processing.param.${spec.key}.${p.name}`, p.label))}
@@ -509,7 +509,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             <PatternRuntimeReadouts spec={spec} roi={instance.roi} parameters={instance.parameters}
               stairSteps={instance.stairSteps}
               defaultMaterial={spec.model === "StairCutModel" ? materials[0]?.name : activeMaterialName} simulation={simulation} />
-            <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\nAvgGray: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
+            <p className="pattern-card__readout">{roiReadout(spec, instance.roi, unit)}{`\n${t("processing.avgGray")}: ${instance.AvgGray == null ? "—" : instance.AvgGray.toFixed(2)}`}</p>
           </div>
         </section>
       </div>
@@ -592,10 +592,10 @@ function ParameterField({
       inputMode={spec.type === "int" ? "numeric" : "decimal"}
       invalid={error !== null}
       warning={error}
-      title={spec.name === "beamCurrent" ? "Used to look up the exposure spot size; this field does not set the instrument beam current."
-        : spec.name === "depth" ? "Requested depth stored in the recipe; current workflows do not control physical milling depth."
-        : spec.name === "overlap" ? "Applied to exposure-lattice spacing; image Scan keeps its own Controls settings."
-        : spec.name === "dwell" ? "Used by pattern exposure Run. Image Scan uses the Controls dwell." : undefined}
+      title={spec.name === "beamCurrent" ? tr("processing.parameterHelp.beamCurrent", "Used to look up the exposure spot size; this field does not set the instrument beam current.")
+        : spec.name === "depth" ? tr("processing.parameterHelp.depth", "Requested depth stored in the recipe; current workflows do not control physical milling depth.")
+        : spec.name === "overlap" ? tr("processing.parameterHelp.overlap", "Applied to exposure-lattice spacing; image Scan keeps its own Controls settings.")
+        : spec.name === "dwell" ? tr("processing.parameterHelp.dwell", "Used by pattern exposure Run. Image Scan uses the Controls dwell.") : undefined}
       ariaLabel={withUnit}
       onValueChange={(v) => {
         setText(v);

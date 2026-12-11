@@ -9143,9 +9143,8 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.profile-gray__table :is(th, td) { padding: 3px; border-bottom: 1px solid var(--c-border); text-align: right; }
+.profile-gray__table :is(th, td) { padding: 3px; border-bottom: 1px solid var(--c-border); text-align: center; }
 .profile-gray__table td:not([colspan]) { white-space: nowrap; }
-.profile-gray__table th { text-align: left; }
 .profile-gray__material {
   width: 9ch;
   min-width: 4ch;
