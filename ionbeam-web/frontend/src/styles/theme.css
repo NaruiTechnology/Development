@@ -9031,7 +9031,7 @@ body {
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
 }
-.profile-gray__controller-buttons > div { display: flex; flex-wrap: nowrap; gap: 6px; }
+.profile-gray__controller-buttons > div { display: flex; flex-wrap: nowrap; justify-content: space-evenly; gap: 6px; }
 .profile-gray__controller-buttons .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 .profile-gray__endpoint {
   display: flex;
