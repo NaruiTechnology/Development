@@ -8461,7 +8461,7 @@ body {
 .pattern-parameters-card { min-width: 0; margin: 0 0 12px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: color-mix(in srgb, var(--c-bg-elev) 74%, transparent); }
 .pattern-parameters-card__header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 38px; padding: 5px 8px; cursor: pointer; }
 .pattern-parameters-card__title { flex: 0 0 auto; color: var(--c-text); font-size: 0.75rem; font-weight: 600; }
-.pattern-parameters-card__controls { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.pattern-parameters-card__controls { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: space-evenly; gap: 6px; min-width: 0; }
 .pattern-parameters-card__toggle { display: inline-flex; flex: 0 0 24px; align-items: center; justify-content: center; width: 24px; height: 26px; margin-left: auto; padding: 0; border: 0; color: var(--c-text-muted); background: transparent; cursor: pointer; }
 .pattern-parameters-card__chevron { display: inline-flex; color: var(--c-text-muted); transition: transform .15s ease; }
 .pattern-parameters-card__chevron .icon { width: 14px; height: 14px; }
