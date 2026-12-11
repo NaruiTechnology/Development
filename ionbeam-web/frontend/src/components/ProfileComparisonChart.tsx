@@ -21,6 +21,7 @@ import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, 
   setSimulationEndpoint, type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
   type ProfileTransitionSettings } from "../store/exposureSlice";
 import { Icon } from "./Icon";
+import { HelpPopover } from "./HelpPopover";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
 
@@ -731,9 +732,26 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <label><span>{t("processing.customPatterns.profileControllerExtraPasses")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileControllerExtraPasses")}
           value={playExtraPasses} disabled={playing || busy} min={0} max={1000} step={1}
           onValueChange={value => { const parsed = Number(value); if (value.trim() && Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 1000) { setPlayExtraPasses(parsed); setPlayIndex(0); setControllerEdited(true); } }} /></label>
-        <label><span>{t("processing.customPatterns.profileControllerGuard")}</span> <NumberStepperInput className="profile-gray__controller-spinner"
-          value={playDoseGuard} disabled={playing || busy} min={0} step={0.01} invalid={!guardValid}
-          ariaLabel={t("processing.customPatterns.profileControllerGuard")} onValueChange={value => { setPlayDoseGuard(value); setPlayIndex(0); setControllerEdited(true); }} /></label>
+        <div className="profile-gray__guard-field">
+          <div className="profile-gray__guard-heading"><span>{t("processing.customPatterns.profileControllerGuard")}</span>
+            <HelpPopover title={t("processing.customPatterns.profileControllerGuard")} ariaLabel={t("processing.customPatterns.profileGuardHelpAria")} size="fit">
+              <p>{t("processing.customPatterns.profileGuardHelpIntro")}</p>
+              <p>{t("processing.customPatterns.profileGuardHelpFormula")}</p>
+              <div className="dwell-help__table-wrap"><table className="dwell-help__table">
+                <caption>{t("processing.customPatterns.profileGuardHelpExample")}</caption>
+                <thead><tr><th scope="col">{t("processing.customPatterns.profileGuardHelpEntry")}</th><th scope="col">{t("processing.customPatterns.profileGuardHelpLimit")}</th></tr></thead>
+                <tbody><tr><td>{t("processing.customPatterns.profileGuardHelpBlank")}</td><td>13.5</td></tr>
+                  <tr><td>12</td><td>12</td></tr><tr><td>16</td><td>13.5</td></tr></tbody>
+              </table></div>
+              <p>{t("processing.customPatterns.profileGuardHelpBehavior")}</p>
+              <p>{t("processing.customPatterns.profileGuardHelpUnits")}</p>
+              <p>{t("processing.customPatterns.profileGuardHelpScope")}</p>
+            </HelpPopover>
+          </div>
+          <NumberStepperInput className="profile-gray__controller-spinner"
+            value={playDoseGuard} disabled={playing || busy} min={0} step={0.01} invalid={!guardValid}
+            ariaLabel={t("processing.customPatterns.profileControllerGuard")} onValueChange={value => { setPlayDoseGuard(value); setPlayIndex(0); setControllerEdited(true); }} />
+        </div>
         </div>
         {!guardValid && <small role="alert">{t("processing.customPatterns.profileControllerGuardInvalid")}</small>}
         <fieldset className="profile-gray__controller-buttons">
