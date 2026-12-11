@@ -208,6 +208,8 @@ export const en = {
   "card.adcTest": "ADC test",
   "card.rasterImage": "Raster image",
   "canvas.layout.cycle": "Change image layout (currently {count} panels)",
+  "canvas.layout.resizeColumns": "Resize image columns",
+  "canvas.layout.resizeRows": "Resize image rows",
   "canvas.layout.recycle": "Clear window {number} for reuse",
   "canvas.layout.splitScreen": "Split",
   "canvas.layout.lock": "Lock",

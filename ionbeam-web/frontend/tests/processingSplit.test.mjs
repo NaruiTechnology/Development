@@ -29,11 +29,21 @@ test("Processing Split freezes snapshots, retains live canvas, and shares pane a
     await act(async () => { renderer = create(React.createElement(Provider, { store },
       React.createElement(ProcessingImagePanel, { headerHost: null, capture }, React.createElement(Live))),
       { createNodeMock: () => ({}) }); });
-    const grid = () => renderer.root.findByProps({ id: "processing-image-panel-grid" });
+    const grid = () => renderer.root.find(node => node.type === "div" && node.props.id === "processing-image-panel-grid");
     const split = () => renderer.root.findByProps({ className: "btn btn--primary image-panel-card__layout-button" });
     assert.equal(grid().props.className, "image-panel-grid image-panel-grid--1");
     await act(async () => { split().props.onClick(); });
     assert.equal(grid().props.className, "image-panel-grid image-panel-grid--2");
+    const divider = orientation => renderer.root.findByProps({role: "separator", "aria-orientation": orientation});
+    const columnDivider = () => divider("vertical");
+    const handle = {parentElement: {clientWidth: 808}, offsetWidth: 8, setPointerCapture() {}};
+    await act(async () => {
+      columnDivider().props.onPointerDown({currentTarget: handle, button: 0, pointerId: 1, clientX: 400});
+      columnDivider().props.onPointerMove({pointerId: 1, clientX: 600});
+      columnDivider().props.onLostPointerCapture({pointerId: 1});
+    });
+    assert.equal(columnDivider().props["aria-valuenow"], 75);
+    assert.match(grid().props.style["--image-panel-columns"], /0\.75fr.*0\.25fr/);
     assert.equal(renderer.root.findByType("img").props.src, "data:image/png;base64,frozen-1");
     assert.equal(store.getState().scan.phase, "running", "Split does not stop acquisition");
     assert.equal(mounted, 1);
@@ -42,6 +52,9 @@ test("Processing Split freezes snapshots, retains live canvas, and shares pane a
     await act(async () => { store.dispatch(scan.streamCompleted()); });
     assert.equal(grid().props.className, "image-panel-grid image-panel-grid--3");
     assert.equal(renderer.root.findAllByType("img").length, 2);
+    assert.equal(columnDivider().props["aria-valuenow"], 75, "opening another pane preserves the column split");
+    await act(async () => divider("horizontal").props.onKeyDown({key: "ArrowUp", preventDefault() {}}));
+    assert.equal(divider("horizontal").props["aria-valuenow"], 45);
     const lock = renderer.root.findByProps({ className: "checkbox vacuum-switch app-switch image-panel-card__layout-lock" }).findByType("input");
     await act(async () => { lock.props.onChange({ target: { checked: false } }); });
     assert.equal(grid().props.className, "image-panel-grid image-panel-grid--1");

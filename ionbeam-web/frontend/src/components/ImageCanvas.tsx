@@ -38,6 +38,7 @@ import type { ROIRequest, VectorScanPath } from "../types/api";
 import { useTranslation, type TranslationKey } from "../i18n";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { markScanPerformanceCanvasReady } from "../lib/scanPerformance";
+import { ImagePanelGrid } from "./ImagePanelGrid";
 import { clampImagePane } from "../lib/imagePanelLayout";
 import { drawScanParamChip, exportScaleFactor, type ScanParamItem } from "../lib/scanParamChip";
 import { apiUrl } from "../lib/backendUrl";
@@ -1791,7 +1792,7 @@ export function ImageCanvas({
   ) : null;
 
   return (
-    <div>
+    <div className="image-canvas-panel">
       {workspaceActive && !showModeToggle && editorToolbarVisible && (toolbarHost && toolbar ? createPortal(<>{toolbar}</>, toolbarHost) : toolbar)}
 
       {workspaceActive && mergeConfirmOpen && createPortal(
@@ -1871,7 +1872,7 @@ export function ImageCanvas({
         </div>
       )}
 
-      <div id="image-panel-grid" className={`image-panel-grid image-panel-grid--${imageLayout}`}>
+      <ImagePanelGrid id="image-panel-grid" layout={imageLayout}>
       {Array.from({ length: imageLayout }, (_, index) => index)
         .filter((index) => index !== scanTargetPane)
         .map((index) => {
@@ -1881,7 +1882,7 @@ export function ImageCanvas({
             className="image-panel-grid__tile"
             data-selected={selectedPane === index ? "true" : "false"}
             key={`history-${index}`}
-            style={{ order: index }}
+            data-pane={index}
             onClick={() => selectPane(index)}
           >
             <div className="image-panel-grid__label">
@@ -1929,7 +1930,7 @@ export function ImageCanvas({
       <div
         className={`image-panel-grid__target${imageLayout === 1 ? " image-panel-grid__target--single" : " image-panel-grid__target--active"}`}
         data-selected={selectedPane === scanTargetPane ? "true" : "false"}
-        style={{ order: scanTargetPane }}
+        data-pane={scanTargetPane}
         onClick={() => selectPane(scanTargetPane)}
         onPointerMove={handleTargetGrayPointerMove}
         onPointerLeave={() => setGrayTooltip(null)}
@@ -2249,7 +2250,7 @@ export function ImageCanvas({
           </div>
           )}
       </div>
-      </div>
+      </ImagePanelGrid>
 
       {showServerFigure && !serverFigureUrl && !mergedFigureUrl && (
         <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>

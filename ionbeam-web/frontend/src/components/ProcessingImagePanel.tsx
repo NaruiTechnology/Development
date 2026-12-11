@@ -4,6 +4,7 @@ import { useAppSelector } from "../store";
 import { useTranslation } from "../i18n";
 import { placeCompletedScan, type ImagePanelLayout } from "../lib/imagePanelLayout";
 import { Icon } from "./Icon";
+import { ImagePanelGrid } from "./ImagePanelGrid";
 import { ImagePanelLayoutControls } from "./ImagePanelLayoutControls";
 
 /** Freeze the displayed pixels and pattern shapes without touching acquisition. */
@@ -130,10 +131,10 @@ export function ProcessingImagePanel({ children, headerHost, capture = capturePr
   return <>
     {headerHost ? createPortal(controls, headerHost) : controls}
     {error && <p className="scan-inline-error" role="alert">{error}</p>}
-    <div id="processing-image-panel-grid" className={`image-panel-grid image-panel-grid--${layout}`}>
+    <ImagePanelGrid id="processing-image-panel-grid" layout={layout}>
       {Array.from({ length: layout }, (_, index) => index).filter((index) => index !== target).map((index) =>
         <div key={index} className="image-panel-grid__tile" data-selected={selected === index ? "true" : "false"}
-          style={{ order: index }} onClick={() => setSelected(index)}>
+          data-pane={index} onClick={() => setSelected(index)}>
           <div className="image-panel-grid__label"><span>{t("canvas.layout.previous", { number: index + 1 })}</span>
             <button type="button" className="btn btn--ghost image-panel-grid__recycle"
               title={t("canvas.layout.recycle", { number: index + 1 })}
@@ -146,11 +147,11 @@ export function ProcessingImagePanel({ children, headerHost, capture = capturePr
             alt={t("canvas.layout.previous", { number: index + 1 })} />
             : <div className="image-panel-grid__empty">{t("canvas.layout.empty", { number: index + 1 })}</div>}
         </div>)}
-      <div key="live" ref={live} className={`image-panel-grid__target${layout === 1 ? " image-panel-grid__target--single" : ""}`} style={{ order: target }}
+      <div key="live" ref={live} className={`image-panel-grid__target${layout === 1 ? " image-panel-grid__target--single" : ""}`} data-pane={target}
         data-selected={selected === target ? "true" : "false"} onClick={() => setSelected(target)}>
         {layout > 1 && <div className="image-panel-grid__label">{t("canvas.layout.target")}</div>}
         {children}
       </div>
-    </div>
+    </ImagePanelGrid>
   </>;
 }
