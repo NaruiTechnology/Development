@@ -7,7 +7,9 @@ import { claimWorkspaceRun } from "./useScanWorkspace";
 import { useTranslation } from "../i18n";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
-import { ProfileComparison, replayProfileImages } from "../lib/profileGray";
+import { ProfileComparison, replayProfileImages, loadVirtualProfileSpecimen } from "../lib/profileGray";
+import { simulationEndpointStep, type SimulationEndpointState } from "../lib/profileEndpoint";
+import { profileTestEnabled } from "../lib/profileTestSetting";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
   shouldCreateProfile, shouldCaptureProfilePass } from "../lib/profileScope";
@@ -19,7 +21,7 @@ import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
   exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  profileHighlightSet, profileRunStarted, profileSampleRecorded, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
+  profileHighlightSet, profileRunStarted, profileSampleRecorded, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
 import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
 import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
@@ -426,6 +428,10 @@ export function useExposureRun() {
     let profileAnalysisQueue = Promise.resolve();
     let profileCaptureTotalMs = 0, profileCaptureCount = 0;
     let failure: string | null = null;
+    const endpointConfig = snapshot.exposure.simulationEndpoint;
+    let endpointState: SimulationEndpointState = {confirmedPass: null, result: "tracking"};
+    let virtualSpecimen: Awaited<ReturnType<typeof loadVirtualProfileSpecimen>> | null = null;
+    if (endpointConfig.enabled) dispatch(simulationEndpointStatus("Preparing simulation endpoint…"));
     try {
       if (gatePattern && gateKey) {
         // The Profile card owns the table rows and the saved-profile lookup; open it and wait for its report.
@@ -457,6 +463,15 @@ export function useExposureRun() {
           await replayProfileImages(signal, sample => dispatch(profileSampleRecorded({key: profileKey, sample})), repeatCount);
           return;
         }
+      }
+      if (endpointConfig.enabled) {
+        if (!simulationConfigured || scansUseHardware(snapshot.status.defaults?.is_production, snapshot.status.sessionSimulation) ||
+            !profileTestEnabled(snapshot.settings.draft ?? snapshot.settings.source, snapshot.status.defaults?.is_production) ||
+            !createProfile || !profileKey || replayPattern)
+          throw new Error("Simulation endpoint requires simulation, Enable profile test, and a milling pattern with Create profile.");
+        virtualSpecimen = await loadVirtualProfileSpecimen(signal);
+        if (endpointConfig.targetFrame > virtualSpecimen.count) throw new Error("Target frame is outside the virtual specimen.");
+        dispatch(simulationEndpointStatus("Simulation endpoint tracking gray boundary."));
       }
       const referenceSelection = snapshot.exposure.millingReferenceSelection;
       const field = snapshot.scan.roi;
@@ -564,6 +579,8 @@ export function useExposureRun() {
       const profileExposure = captureProfile && plannedEntries.length === 1 ? plannedEntries[0].node.exposure : undefined;
       // Unknown stack: no assumed Sr or technology-node depth. Record nominal exposure only.
       const profileDosePerPass = profileExposure?.plan.dosePerPass ?? null;
+      if (virtualSpecimen && (!profileExposure || profileDosePerPass === null || !Number.isFinite(profileDosePerPass) || profileDosePerPass <= 0))
+        throw new Error("Simulation endpoint requires one footprint with a known positive dose per pass.");
       const millingConfig = new Map<string, {geometry: ReturnType<typeof millingPreviewGeometry>; referenceKey:string; aggregate:boolean; lattices:LatticeRequest[]; resolution:number}>();
       if (milling) {
         const field={x:snapshot.scan.roi.x_origin,xEnd:snapshot.scan.roi.x_end,y:snapshot.scan.roi.y_origin,yEnd:snapshot.scan.roi.y_end,
@@ -688,7 +705,13 @@ export function useExposureRun() {
       if (reference) dispatch(millingProgressUpdated({referenceReady: true}));
       if (captureProfile && profileKey && selected) {
         dispatch(profileRunStarted({key: profileKey, patternKey: selected}));
-        await captureProfile(0, 0, undefined, 0);
+        if (virtualSpecimen) {
+          for (let i = 0; i < 3; i++) {
+            const {measurement} = virtualSpecimen.measure(0, endpointConfig.passesPerFrame);
+            // Settle the analyzer three times, but persist only one pass-zero sample.
+            if (i === 2) dispatch(profileSampleRecorded({key: profileKey, sample: {pass: 0, estimatedDepthNM: 0, cumulativeDose: 0, ...measurement}}));
+          }
+        } else await captureProfile(0, 0, undefined, 0);
       }
       if (cancelled.current) return;
       dispatch(exposurePrepared(plannedEntries.map(e => e.node.exposure
@@ -703,7 +726,7 @@ export function useExposureRun() {
       let completedProfilePasses = 0;
       const timingTotals = {captureMs: 0, matchMs: 0, exposureMs: 0, otherMs: 0, cycleMs: 0};
       let timedPasses = 0;
-      for (let repeatCycle = 0; repeatCycle < repeatCount && !cancelled.current; repeatCycle++) {
+      exposureCycles: for (let repeatCycle = 0; repeatCycle < repeatCount && !cancelled.current; repeatCycle++) {
         const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
         let upcoming = rounds.next();
         while (!upcoming.done) {
@@ -850,7 +873,16 @@ export function useExposureRun() {
         }
         if (exposedRound && captureProfile) {
           completedProfilePasses++;
-          if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, processDone))
+          if (virtualSpecimen && profileKey) {
+            const {measurement, frame} = virtualSpecimen.measure(completedProfilePasses, endpointConfig.passesPerFrame);
+            dispatch(profileSampleRecorded({key: profileKey, sample: {pass: completedProfilePasses, estimatedDepthNM: null,
+              cumulativeDose: completedProfilePasses * profileDosePerPass!, ...measurement}}));
+            const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
+            endpointState = simulationEndpointStep(endpointConfig, endpointState, samples, completedProfilePasses);
+            dispatch(simulationEndpointStatus(`Simulation frame ${frame}; pass ${completedProfilePasses}; ${endpointState.result}.`));
+            if (endpointState.result === "target") break exposureCycles;
+            if (endpointState.result === "guard") throw new Error("Simulation endpoint dose guard reached without a confirmed gray boundary.");
+          } else if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, processDone))
             await captureProfile(pass, null, alignment?.correction?.dac,
               profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
         }
@@ -861,8 +893,16 @@ export function useExposureRun() {
         }
       }
       await profileAnalysisQueue;
-    } catch (e) { if (!cancelled.current) failure = e instanceof Error ? e.message : String(e); }
+      if (virtualSpecimen && endpointState.result === "tracking" && !cancelled.current)
+        dispatch(simulationEndpointStatus("Simulation ended before the target was confirmed."));
+    } catch (e) {
+      if (!cancelled.current) {
+        failure = e instanceof Error ? e.message : String(e);
+        if (endpointConfig.enabled) dispatch(simulationEndpointStatus(`Simulation endpoint error: ${failure}`));
+      }
+    }
     finally {
+      if (endpointConfig.enabled && cancelled.current) dispatch(simulationEndpointStatus("Simulation stopped by operator."));
       profileAnalyzer?.terminate();
       await pendingStop.current;
       failure ??= stopError.current;

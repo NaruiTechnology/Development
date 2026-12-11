@@ -60,6 +60,7 @@ export function NumberStepperField({
 }
 
 export function NumberStepperInput({
+  className,
   value,
   onValueChange,
   disabled = false,
@@ -100,7 +101,7 @@ export function NumberStepperInput({
   }
 
   return (
-    <div className="number-stepper" title={title}>
+    <div className={`number-stepper${className ? ` ${className}` : ""}`} title={title}>
       <input
         className={`input number-stepper__input${invalid ? " input--invalid" : ""}`}
         type="text"

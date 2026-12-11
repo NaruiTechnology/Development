@@ -13,6 +13,8 @@ interface ProfileCandidate {
 }
 
 export interface ProfileDocument {
+  /** Pattern which produced the reference; absent on legacy plots. */
+  patternKey?: string;
   samples: ProfileSample[];
   replayDepth?: {first: string; step: string};
   transitionSettings?: ProfileTransitionSettings & Partial<Record<ProfileTransitionSampleKey, ProfileTransitionDecision>>;
@@ -43,8 +45,8 @@ export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, transitionSettings}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth};
+export function buildProfileSeries({samples, replayDepth, transitionSettings, patternKey}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey};
   for (const sample of samples) recordProfileSample(series, sample);
   if (transitionSettings) {
     const rowSettings: ProfileTransitionSettings = {};

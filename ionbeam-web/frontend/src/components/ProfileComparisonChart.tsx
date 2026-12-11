@@ -1,9 +1,12 @@
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { grayEndpointStep, prepareProfilePlayback, type GrayEndpointProgress } from "../lib/profileEndpoint";
+import { profileTestEnabled } from "../lib/profileTestSetting";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
+import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
@@ -15,7 +18,7 @@ import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLooku
 import { profilePointReached, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, exposureBusy, profileGatePublished, profileTransitionSampleKey,
-  type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
+  setSimulationEndpoint, type ProfileDocument, type ProfileTransitionDecision, type ProfileTransitionRowKey,
   type ProfileTransitionSettings } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { LoadingSpinner } from "./LoadingSpinner";
@@ -76,6 +79,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const acceptedRows = useMemo(() => new Set<string>(highlight?.rows ?? []), [highlight?.rows]);
   const tableWrap = useRef<HTMLDivElement | null>(null);
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
+  const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
+  const profileCreation = useAppSelector(s => s.exposure.profileCreation);
+  const isProfileCard = useAppSelector(s => s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
+  const showProfileDetails = isProfileCard || profileCreation;
+  const endpointAvailable = useAppSelector(s => s.status.defaults?.is_production === false &&
+    profileTestEnabled(s.settings.draft ?? s.settings.source, s.status.defaults?.is_production) &&
+    s.exposure.mode === "milling" && s.exposure.profileCreation);
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
@@ -88,6 +98,37 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedTransitionSettings, setSavedTransitionSettings] = useState<ProfileTransitionSettings>({});
   const transitionSettings = savedSeries ? savedTransitionSettings : liveTransitionSettings;
   const setTransitionSettings = savedSeries ? setSavedTransitionSettings : setLiveTransitionSettings;
+  const [playTarget, setPlayTarget] = useState(0);
+  const [playTolerance, setPlayTolerance] = useState(35);
+  const [playIndex, setPlayIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const playback = useMemo(() => {
+    if (!savedSeries) return {kind: "error", error: "Load a saved profile to configure and play the controller."} as const;
+    try {
+      return {kind: "ready", data: prepareProfilePlayback({...savedSeries, transitionSettings: savedTransitionSettings}, patternKey)} as const;
+    } catch (error) {
+      return {kind: "error", error: error instanceof Error ? error.message : String(error)} as const;
+    }
+  }, [savedSeries, savedTransitionSettings, patternKey]);
+  useEffect(() => { setPlaying(false); setPlayIndex(0); setPlayTarget(0); }, [playback]);
+  useEffect(() => {
+    if (!playing || playback.kind !== "ready") return;
+    const length = playback.data.samples.length;
+    const timer = window.setInterval(() => setPlayIndex(current => Math.min(current + 1, length)), 600);
+    return () => window.clearInterval(timer);
+  }, [playing, playback]);
+  const playbackResult = useMemo(() => {
+    if (playback.kind !== "ready") return null;
+    let state: GrayEndpointProgress = {next: 0, lastEventPass: -1, result: "tracking"};
+    const target = Math.min(playTarget, playback.data.reference.boundaries.length - 1);
+    for (let count = 1; count <= playIndex && state.result === "tracking"; count++)
+      state = grayEndpointStep(playback.data.reference, target, playTolerance / 100, state, playback.data.samples.slice(0, count));
+    return state;
+  }, [playback, playIndex, playTarget, playTolerance]);
+  useEffect(() => {
+    if (playing && (playbackResult?.result !== "tracking" || (playback.kind === "ready" && playIndex >= playback.data.samples.length)))
+      setPlaying(false);
+  }, [playing, playback, playIndex, playbackResult]);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
   const firstLiveSample = liveSamples[0];
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
@@ -578,9 +619,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       }
       const editingSavedPlot = (savingSelections || savingMaterials) && savedSeries;
       const document: ProfileDocument = editingSavedPlot
-        ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)),
+        ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
           replayDepth: editingSavedPlot.replayDepth, transitionSettings: savedTransitionSettings}
-        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials))};
+        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey};
       if (!editingSavedPlot && Object.keys(liveTransitionSettings).length)
         document.transitionSettings = liveTransitionSettings;
       if (!editingSavedPlot && liveReplay) {
@@ -621,7 +662,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }
   }
   return <>
-    {messagesHost && createPortal(transitionRows.map(row => {
+    {messagesHost && showProfileDetails && createPortal(transitionRows.map(row => {
       const onset = row.metal?.onset ? row.metal : null;
       if (!onset) return null;
       const before = row.metalBefore;
@@ -639,6 +680,53 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
       </section>;
     }), messagesHost)}
+    <fieldset className="profile-gray__actions profile-gray__controller">
+      <legend>Saved profile controller · offline simulation</legend>
+      {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
+        <label>Target gray boundary <select className="select" aria-label="Target gray boundary" disabled={playing}
+          value={Math.min(playTarget, playback.data.reference.boundaries.length - 1)}
+          onChange={event => { setPlayTarget(Number(event.target.value)); setPlayIndex(0); }}>
+          {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
+            M {index + 1} · pass {boundary.pass} · dose {boundary.dose.toPrecision(4)}
+          </option>)}
+        </select></label>
+        <label>Dose tolerance (%) <NumberStepperInput className="profile-gray__tolerance" ariaLabel="Dose tolerance (%)"
+          value={playTolerance} disabled={playing} min={0} max={100}
+          onValueChange={value => {
+            const parsed = Number(value);
+            if (!value.trim() || !Number.isFinite(parsed)) return;
+            setPlayTolerance(Math.max(0, Math.min(100, parsed)));
+            setPlayIndex(0);
+          }} /></label>
+        <button type="button" className="btn" onClick={() => { if (playing) setPlaying(false); else { if (playIndex >= playback.data.samples.length || playbackResult?.result !== "tracking") setPlayIndex(0); setPlaying(true); } }}>
+          <Icon name={playing ? "pause" : "play"} />
+          {playing ? "Pause playback" : playIndex ? "Play / replay" : "Play profile"}
+        </button>
+        <button type="button" className="btn" onClick={() => { setPlaying(false); setPlayIndex(0); }}>
+          <Icon name="refresh" />Reset
+        </button>
+        <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>Sample {playIndex} / {playback.data.samples.length} · {playbackResult?.result ?? "tracking"}
+          {playbackResult?.reason ? `: ${playbackResult.reason}` : ""} · matched {playbackResult?.next ?? 0} boundary(s)</span>
+        <small>{playback.data.syntheticDose ? "Sample index is used as simulated dose because this plot has no usable dose." : "Uses the saved cumulative dose."} Playback is offline and does not control the beam. Metal and Link rules are excluded.</small>
+        {savedSeries && savedSeries.patternKey !== patternKey && <small>Pattern provenance is missing or differs; this plot is usable for preview only.</small>}
+      </>}
+    </fieldset>
+    {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
+      <legend>Simulation: layer endpoint</legend>
+      <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> Enable virtual specimen</label>
+      <label><span>Target fixture frame</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Target fixture frame"
+        value={simulationEndpoint.targetFrame} min={2} max={11} step={1}
+        onValueChange={value => dispatch(setSimulationEndpoint({targetFrame: Number(value)}))} /></label>
+      <label><span>Passes per frame</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Passes per frame"
+        value={simulationEndpoint.passesPerFrame} min={1} max={100} step={1}
+        onValueChange={value => dispatch(setSimulationEndpoint({passesPerFrame: Number(value)}))} /></label>
+      <label><span>Passes after confirmation</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel="Passes after confirmation"
+        value={simulationEndpoint.extraPasses} min={0} max={100} step={1}
+        onValueChange={value => dispatch(setSimulationEndpoint({extraPasses: Number(value)}))} /></label>
+      <small>Fixture frame window and gray evidence only; metal and Link rules are not used. Simulation only.</small>
+    </fieldset>}
+    {simulationEndpoint.status && <p role="status">{simulationEndpoint.status}</p>}
+    {(showProfileDetails || !savedSeries) && <>
     <div className="profile-gray__actions">
       <button type="button" className="btn btn--primary" disabled={!canSave}
         onClick={() => void databaseProfile(true)}><Icon name="database" />{t("processing.customPatterns.profileSave")}</button>
@@ -692,7 +780,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")}</span>
       </>}
     </div>
-    <div ref={tableWrap} className="profile-gray__table-wrap" role="region"
+    {showProfileDetails && <><div ref={tableWrap} className="profile-gray__table-wrap" role="region"
       aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
       <table className="profile-gray__table">
         <caption id={`${chartId}-transition-caption`}>{t("processing.customPatterns.profileTable")}</caption>
@@ -799,7 +887,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {regional && <span>{t("processing.customPatterns.profileRegionalStep",
         {value: number(regional.step), tiles: regional.tiles})}</span>}
       {step !== null && <span>{t("processing.customPatterns.profileFourFrameStep", {value: number(step)})}</span>}
-    </p>}
+    </p>}</>}
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}
@@ -851,6 +939,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     </details>}
     <small className="profile-gray__depth-note">{t(replay
       ? "processing.customPatterns.profileReplayDepthNote" : "processing.customPatterns.profileLiveDepthNote")}</small>
-  </figure>}
+    </figure>}
+    </>}
   </>;
 }

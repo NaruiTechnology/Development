@@ -44,6 +44,7 @@ export interface MillingProgress {
 export interface ExposureState {
   mode: "auto" | "milling";
   profileCreation: boolean;
+  simulationEndpoint: {enabled: boolean; targetFrame: number; passesPerFrame: number; extraPasses: number; status: string};
   profileCaptureInterval: number;
   parallel: boolean;
   repeat: number;
@@ -82,6 +83,7 @@ export interface ExposureState {
   viewExpectedSamples: number;
 }
 const initialState: ExposureState = {
+  simulationEndpoint: {enabled: false, targetFrame: 7, passesPerFrame: 2, extraPasses: 0, status: ""},
   mode: "milling", profileCreation: false, profileCaptureInterval: 1, millingChangeThresholdPercent: 50, parallel: false, repeat: 1, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
@@ -120,6 +122,17 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
       s.millingReferenceSelectionActive = false;
     }
   },
+  setSimulationEndpoint(s, a: PayloadAction<Partial<ExposureState["simulationEndpoint"]>>) {
+    if (!exposureBusy(s.phase)) {
+      const p = a.payload;
+      if (typeof p.enabled === "boolean") s.simulationEndpoint.enabled = p.enabled;
+      for (const key of ["targetFrame", "passesPerFrame", "extraPasses"] as const) {
+        const n = p[key];
+        if (Number.isSafeInteger(n)) s.simulationEndpoint[key] = Math.max(key === "extraPasses" ? 0 : key === "targetFrame" ? 2 : 1, Math.min(key === "targetFrame" ? 11 : 100, n!));
+      }
+    }
+  },
+  simulationEndpointStatus(s, a: PayloadAction<string>) { s.simulationEndpoint.status = a.payload; },
   setProfileCreation(s, a: PayloadAction<boolean>) {
     if (!exposureBusy(s.phase) && s.viewPhase !== "queued" && s.viewPhase !== "scanning") s.profileCreation = a.payload;
   },
@@ -284,7 +297,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileCreation, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
+export const { setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

@@ -8,12 +8,12 @@ type TransitionDecision = {selected: boolean; action: "cut" | "link"};
 const profilePrecision = new Intl.NumberFormat("en-US", {useGrouping: false, maximumFractionDigits: 2});
 
 /** Round persisted profile values while retaining the shape of older documents. */
-export function roundProfileDocument(value: unknown, replayDepth = false): unknown {
-  if (typeof value === "number" && Number.isFinite(value)) return Number(profilePrecision.format(value));
+export function roundProfileDocument(value: unknown, replayDepth = false, preserveDose = false): unknown {
+  if (typeof value === "number" && Number.isFinite(value)) return preserveDose ? value : Number(profilePrecision.format(value));
   if (Array.isArray(value)) return value.map(item => roundProfileDocument(item));
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step"))),
+      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step")), key === "cumulativeDose"),
     ]));
   }
   if (replayDepth && typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
@@ -58,7 +58,8 @@ function structure(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth, transitionSettings} = object(value);
+  const {samples, replayDepth, transitionSettings, patternKey} = object(value);
+  if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
   let lastIndex = -1;
@@ -103,7 +104,7 @@ export function parseProfileDocument(value: unknown) {
     }
   }
   const normalizedSettings = {...legacySettings, ...rowSettings};
-  const result = {samples: normalized, ...(Object.keys(normalizedSettings).length
+  const result = {samples: normalized, ...(patternKey === undefined ? {} : {patternKey}), ...(Object.keys(normalizedSettings).length
     ? {transitionSettings: normalizedSettings} : {})};
   if (replayDepth === undefined) return result;
   const {first, step} = object(replayDepth);

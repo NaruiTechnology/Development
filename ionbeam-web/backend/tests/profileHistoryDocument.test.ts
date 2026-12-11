@@ -217,3 +217,12 @@ test("an unchanged saved plot answers a conditional read with 304", async () => 
   assert.equal(changed.status, 200);
   assert.equal(changed.headers.ETag, `"${stored.version}"`);
 });
+
+test("profile references preserve pattern provenance and precise cumulative dose", async () => {
+  const {roundProfileDocument} = await import("../src/profileHistoryRoutes");
+  const live = {pass: 0, estimatedDepthNM: null, cumulativeDose: 0.0000123456789, grayLevel: 63, ...contrast, regions: []};
+  const parsed = parseProfileDocument({patternKey: "solidBox", samples: [live]});
+  assert.equal(parsed.patternKey, "solidBox");
+  assert.equal((roundProfileDocument(parsed) as typeof parsed).samples[0].cumulativeDose, live.cumulativeDose);
+  assert.throws(() => parseProfileDocument({patternKey: "", samples: [live]}));
+});

@@ -419,3 +419,17 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
     }
   }
 }
+
+/** Load a simulation-only specimen. Callers must enforce the simulation and test gates. */
+export async function loadVirtualProfileSpecimen(signal: AbortSignal) {
+  const {images} = await (await profileResponse("", signal)).json() as {images: string[]};
+  if (!images.length) throw new Error("No Profile specimen images are available.");
+  const frames = await Promise.all(images.map(name => profileResponse(`/${encodeURIComponent(name)}`, signal)
+    .then(response => pngPixels(response, signal))));
+  const comparison = new ProfileComparison();
+  return {count: frames.length, measure(pass: number, passesPerFrame: number) {
+    const index = Math.min(frames.length - 1, Math.floor(pass / passesPerFrame));
+    const frame = frames[index];
+    return {frame: index + 1, measurement: comparison.measure(frame.gray, frame.width, frame.height)};
+  }};
+}
