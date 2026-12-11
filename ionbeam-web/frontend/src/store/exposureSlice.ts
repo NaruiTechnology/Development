@@ -3,14 +3,13 @@ import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
 import type { ProfileSample } from "../lib/profileGray";
-import { recordProfileSample, type ProfileSeries, type ProfileTransitionRowKey } from "../lib/profileSeries";
+import { recordProfileSample, type ProfileSeries, type ProfileTransitionSampleKey } from "../lib/profileSeries";
 import type { ProfileGateState } from "../lib/profileScope";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
   setStairStepField, setStairSteps, type ProcessingState } from "./processingSlice";
 
-export { buildProfileSeries, DEFAULT_PROFILE_TRANSITION_DECISION, profileTransitionSampleKey } from "../lib/profileSeries";
-export type { ProfileDocument, ProfileTransitionAction, ProfileTransitionDecision, ProfileTransitionRowKey,
-  ProfileTransitionSettings } from "../lib/profileSeries";
+export { buildProfileSeries, profileTransitionSampleKey } from "../lib/profileSeries";
+export type { ProfileDocument, ProfileTransitionSampleKey } from "../lib/profileSeries";
 
 export type ExposurePhase = "idle" | "preparing" | "running" | "paused" | "stopping" | "completed" | "stopped" | "error";
 /** "paused" still owns the beam session and keeps the recipe locked. */
@@ -65,14 +64,14 @@ export interface ExposureState {
   millingProgress: MillingProgress | null;
   profileSeries: Record<string, ProfileSeries | undefined>;
   profileExpandedKey: string | null;
-  /** Saved gray layer profile availability and Select rows, published by each mounted Profile card per scope key. */
+  /** Saved gray layer profile availability and detected transitions, published by each mounted Profile card per scope key. */
   profileGates: Record<string, ProfileGateState | undefined>;
   /**
    * Layer transition list rows that Start accepted for this exposure (scope key from profileSeriesKey).
    * tracking turns on when this run starts recording its own profile samples, so samples left over from
    * an earlier run never count as crossed points.
    */
-  profileHighlight: {key: string; rows: ProfileTransitionRowKey[]; tracking: boolean} | null;
+  profileHighlight: {key: string; transitions: ProfileTransitionSampleKey[]; tracking: boolean} | null;
   /** Id of the step after which the run is waiting for Resume. */
   pausedAfterId: string | null;
   viewPhase: ExposureViewPhase;
@@ -163,7 +162,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     if (a.payload.gate) s.profileGates[a.payload.key] = a.payload.gate;
     else delete s.profileGates[a.payload.key];
   },
-  profileHighlightSet(s, a: PayloadAction<{key: string; rows: ProfileTransitionRowKey[]} | null>) {
+  profileHighlightSet(s, a: PayloadAction<{key: string; transitions: ProfileTransitionSampleKey[]} | null>) {
     s.profileHighlight = a.payload ? {...a.payload, tracking: false} : null;
   },
   profileRunStarted(s, a: PayloadAction<{key: string; patternKey: string}>) {

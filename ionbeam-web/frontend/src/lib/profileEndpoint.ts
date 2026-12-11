@@ -46,16 +46,11 @@ export function buildGrayEndpointReference(document: import("./profileSeries").P
     if (!("pass" in sample)) continue;
     const evidence = profileTransitionEvidence(document.samples, index);
     if (!evidence?.confirmed) continue;
-    const key = `pass:${sample.pass}` as const;
-    const before = document.transitionSettings?.[`${key}:before`];
-    const after = document.transitionSettings?.[`${key}:after`];
-    // Link semantics are unresolved. Exclude the entire ambiguous boundary.
-    if (before?.action === "link" || after?.action === "link" || after?.selected === false) continue;
     const direction = Math.sign(sample.contrastJump ?? 0);
     if (!direction || !sample.cumulativeDose) throw new Error("Reference boundary has no usable direction or dose.");
     boundaries.push({pass: sample.pass, dose: sample.cumulativeDose, direction});
   }
-  if (!boundaries.length) throw new Error("Reference has no confirmed selected gray boundaries.");
+  if (!boundaries.length) throw new Error("Reference has no confirmed gray boundaries.");
   return {patternKey, boundaries};
 }
 
@@ -102,14 +97,8 @@ export function prepareProfilePlayback(document: import("./profileSeries").Profi
   const useSyntheticDose = document.samples.some(sample => !("pass" in sample) ||
     sample.cumulativeDose == null || !Number.isFinite(sample.cumulativeDose)) ||
     document.samples.every(sample => "pass" in sample && sample.cumulativeDose === 0);
-  const settings: NonNullable<import("./profileSeries").ProfileDocument["transitionSettings"]> = {};
   const samples: ProfileSample[] = document.samples.map((sample, index) => {
     const pass = "pass" in sample ? sample.pass : index;
-    const oldKey: `pass:${number}` | `frame:${number}` = "pass" in sample ? `pass:${sample.pass}` : `frame:${sample.replayIndex}`;
-    for (const side of ["before", "after"] as const) {
-      const choice = document.transitionSettings?.[`${oldKey}:${side}`] ?? document.transitionSettings?.[oldKey];
-      if (choice) settings[`pass:${pass}:${side}`] = choice;
-    }
     return {pass, estimatedDepthNM: null,
       cumulativeDose: useSyntheticDose ? index : ("pass" in sample ? sample.cumulativeDose : null),
       grayLevel: sample.grayLevel, referenceRelativeGray: sample.referenceRelativeGray,
@@ -117,5 +106,5 @@ export function prepareProfilePlayback(document: import("./profileSeries").Profi
       ...(sample.alignmentUnavailable ? {alignmentUnavailable: true as const} : {})};
   });
   return {samples, syntheticDose: useSyntheticDose,
-    reference: buildGrayEndpointReference({patternKey, samples, transitionSettings: settings}, patternKey)};
+    reference: buildGrayEndpointReference({patternKey, samples}, patternKey)};
 }

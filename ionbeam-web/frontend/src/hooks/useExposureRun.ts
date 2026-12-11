@@ -407,7 +407,7 @@ export function useExposureRun() {
     const profileKey = profilePattern
       ? profileSeriesKey(profilePattern, profileTechnologyNode(snapshot.processing.instances[profilePattern])) : null;
     // Gray layer profile gate (IsProduction === false only): with Create profile on and a saved profile
-    // for the selected Tech node, Start needs at least one Select row in the Layer transition list.
+    // for the selected Tech node, Start tracks detected layer transitions.
     // Replay runs on the Profile card it draws into; live exposure on the selected pattern.
     const gatePattern = replayPattern ?? selected;
     const gateNode = gatePattern ? profileTechnologyNode(snapshot.processing.instances[gatePattern]) : null;
@@ -442,9 +442,8 @@ export function useExposureRun() {
           await new Promise(resolve => window.setTimeout(resolve, PROFILE_GATE_POLL_MS));
         if (cancelled.current) return;
         const decision = profileExposureGateDecision(gateState());
-        if (decision.kind === "bail") throw new Error(t(decision.reason === "noSelection"
-          ? "processing.customPatterns.profileSelectRequired" : "processing.customPatterns.profileGateUnverified"));
-        if (decision.kind === "highlight") dispatch(profileHighlightSet({key: gateKey, rows: decision.rows}));
+        if (decision.kind === "bail") throw new Error(t("processing.customPatterns.profileGateUnverified"));
+        if (decision.kind === "highlight") dispatch(profileHighlightSet({key: gateKey, transitions: decision.transitions}));
       }
       let capabilities: ServerDefaults | undefined;
       const signal = await checkAccount();

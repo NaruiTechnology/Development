@@ -34,41 +34,15 @@ test("saved plots reject malformed structure", () => {
   }
 });
 
-test("saved plots retain independent Before and After settings", () => {
-  const transitionSettings = {
-    "frame:1:before": {selected: false, action: "cut"},
-    "frame:1:after": {selected: true, action: "link"},
-  };
-  const {transitionSettings: saved} = parseProfileDocument({
-    samples: [sample(0), sample(1)], transitionSettings,
-  });
-  assert.deepEqual(saved, transitionSettings);
-});
-
-test("legacy shared settings initialize both rows, with explicit row settings taking precedence", () => {
+test("older profile imports discard retired transition choices", () => {
+  const samples = [sample(0), sample(1)];
   const shared = {selected: false, action: "link"};
-  const before = {selected: true, action: "cut"};
-  for (const transitionSettings of [{"frame:1": shared}, {"frame:1:before": before, "frame:1": shared}]) {
-    const {transitionSettings: saved} = parseProfileDocument({samples: [sample(0), sample(1)], transitionSettings});
-    assert.deepEqual(saved, {"frame:1:before": transitionSettings["frame:1:before"] ?? shared, "frame:1:after": shared});
+  for (const transitionSettings of [{"frame:1": shared}, {"frame:1:before": shared}]) {
+    const parsed = parseProfileDocument({samples, transitionSettings});
+    assert.equal("transitionSettings" in parsed, false);
+    assert.equal(parsed.samples.length, samples.length);
   }
 });
-
-test("saved plots reject transition settings that do not reference samples or use supported values", () => {
-  for (const transitionSettings of [
-    {"frame:2:before": {selected: false, action: "link"}},
-    {"frame:1:middle": {selected: true, action: "cut"}},
-    {"frame:1:before": {selected: "no", action: "link"}},
-    {"frame:1:after": {selected: true, action: "merge"}},
-    {"frame:1": true},
-    [],
-  ]) {
-    assert.throws(() => parseProfileDocument({
-      samples: [sample(0), sample(1)], transitionSettings,
-    }), /Invalid pattern grayscale profile data/);
-  }
-});
-
 
 test("live profile records nominal dose without inventing a depth", () => {
   const live = {pass: 1, estimatedDepthNM: null, cumulativeDose: 0.025, grayLevel: 63, ...contrast, regions: []};
@@ -93,7 +67,7 @@ test("profile administration validates documents and requires authorization and 
     replayDepth: {first: "1.235", step: "-0.125"}, transitionSettings: {
     "frame:0": {selected: true, action: "link"},
   }};
-  const roundedDocument = {...document,
+  const roundedDocument = {
     samples: [sample(0, {recordedDepthNM: 1.24, technologyNodeNM: 0,
       structure: {floor: 20.35, peak: 40.13, brightFraction: 0.46}})],
     replayDepth: {first: "1.24", step: "-0.13"},
@@ -128,7 +102,7 @@ test("profile administration validates documents and requires authorization and 
   authorized = true;
   result = JSON.stringify({profiles: [{...scope, revision}], equipment: []});
   assert.deepEqual((await request("get")).data, JSON.parse(result));
-  result = JSON.stringify({document, revision});
+  result = JSON.stringify({document: roundedDocument, revision});
   assert.deepEqual((await request("get", "/document", undefined, scope)).data, {document: roundedDocument, revision});
   assert.deepEqual(calls.at(-1)?.payload, expectedScope);
 
@@ -142,7 +116,6 @@ test("profile administration validates documents and requires authorization and 
   assert.deepEqual(calls.at(-1)?.payload, {
     scope: expectedScope, original: undefined,
     document: {samples: roundedDocument.samples, replayDepth: roundedDocument.replayDepth},
-    transitionSettings: {"frame:0:before": {selected: true, action: "link"}, "frame:0:after": {selected: true, action: "link"}},
   });
   const moved = {...scope, technologyNode: "7nm"};
   assert.equal((await request("put", "", {scope: moved, original: {...scope, revision}, document})).status, 204);
@@ -236,6 +209,4 @@ test("profile controller round-trips precise limits and rejects ambiguous target
   for (const bad of [{...controller, target: "frame:9"}, {...controller, tolerance: 1.1},
     {...controller, extraPasses: -1}, {...controller, doseGuard: 0}])
     assert.throws(() => parseProfileDocument({samples: [sample(0), sample(1)], controller: bad}));
-  assert.throws(() => parseProfileDocument({samples: [sample(0), sample(1)], controller,
-    transitionSettings: {"frame:1:before": {selected: true, action: "link"}}}));
 });

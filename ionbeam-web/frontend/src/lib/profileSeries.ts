@@ -26,49 +26,21 @@ export interface ProfileDocument {
   samples: ProfileSample[];
   controller?: ProfileControllerConfig;
   replayDepth?: {first: string; step: string};
-  transitionSettings?: ProfileTransitionSettings & Partial<Record<ProfileTransitionSampleKey, ProfileTransitionDecision>>;
 }
 
-type ProfileTransitionSampleKey = `frame:${number}` | `pass:${number}`;
-const PROFILE_TRANSITION_SIDES = ["before", "after"] as const;
-export type ProfileTransitionRowKey = `${ProfileTransitionSampleKey}:${typeof PROFILE_TRANSITION_SIDES[number]}`;
-export type ProfileTransitionAction = "cut" | "link";
-export interface ProfileTransitionDecision {
-  selected: boolean;
-  action: ProfileTransitionAction;
-}
+export type ProfileTransitionSampleKey = `frame:${number}` | `pass:${number}`;
 
-export type ProfileTransitionSettings = Partial<Record<ProfileTransitionRowKey, ProfileTransitionDecision>>;
-
-export const DEFAULT_PROFILE_TRANSITION_DECISION: Readonly<ProfileTransitionDecision> = {
-  selected: true,
-  action: "cut",
-};
-
-export interface ProfileSeries extends Omit<ProfileDocument, "transitionSettings"> {
+export interface ProfileSeries extends ProfileDocument {
   candidates: ProfileCandidate[];
-  transitionSettings?: ProfileTransitionSettings;
 }
 
 export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass: number}): ProfileTransitionSampleKey {
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, transitionSettings, patternKey, controller}: ProfileDocument): ProfileSeries {
+export function buildProfileSeries({samples, replayDepth, patternKey, controller}: ProfileDocument): ProfileSeries {
   const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller};
   for (const sample of samples) recordProfileSample(series, sample);
-  if (transitionSettings) {
-    const rowSettings: ProfileTransitionSettings = {};
-    for (const sample of samples) {
-      const sampleKey = profileTransitionSampleKey(sample);
-      for (const side of PROFILE_TRANSITION_SIDES) {
-        const rowKey = `${sampleKey}:${side}` as const;
-        const decision = transitionSettings[rowKey] ?? transitionSettings[sampleKey];
-        if (decision) rowSettings[rowKey] = decision;
-      }
-    }
-    series.transitionSettings = rowSettings;
-  }
   return series;
 }
 

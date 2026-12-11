@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
-async function harness({replay = false} = {}) {
+async function harness({replay = false, hasTransition = true} = {}) {
   const storage = new Map([
     ["ionbeam:selectedEquipmentId", "7"],
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({ id: 7, region: "Test region" })],
@@ -20,17 +20,24 @@ async function harness({replay = false} = {}) {
     structure: {floor: 50, peak, brightFraction: 0.4},
   }));
   const calls = { profile: 0, replay: 0 };
+  const plotContainer = {clientWidth: 640};
+  let onPlotResize;
   globalThis.window = {
     location: { hostname: "example.test", protocol: "http:", host: "example.test" },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem() {} },
     addEventListener() {}, removeEventListener() {},
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(node) { if (node === plotContainer) onPlotResize = this.callback; }
+      disconnect() { if (onPlotResize === this.callback) onPlotResize = undefined; }
+    },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id),
   };
   globalThis.fetch = async input => {
     const url = String(input);
     if (url.includes("/api/processing/profile-history?")) {
       calls.profile++;
-      return url.includes("available=1") ? Response.json({ available: true }) : Response.json({ document: { samples } });
+      return url.includes("available=1") ? Response.json({ available: true }) : Response.json({ document: { samples: hasTransition ? samples : samples.slice(0, 1) } });
     }
     if (url.includes("/api/processing/profile-images")) {
       calls.replay++;
@@ -77,7 +84,9 @@ async function harness({replay = false} = {}) {
   await act(async () => {
     renderer = create(React.createElement(Provider, { store },
       React.createElement(ProcessingPatternsPanel, { disabled: false, imageAvailable: true }),
-      React.createElement(ProcessingPatternCards, { disabled: false }), React.createElement(Runner)));
+      React.createElement(ProcessingPatternCards, { disabled: false }), React.createElement(Runner)), {
+      createNodeMock: element => element.props.className === "profile-gray__plot" ? plotContainer : null,
+    });
   });
   if (replay) {
     await act(async () => renderer.root.findByProps({ id: "pattern-table-tab-custom" }).props.onClick());
@@ -87,6 +96,10 @@ async function harness({replay = false} = {}) {
   const record = (key, sample) => act(async () => { store.dispatch(profileSampleRecorded({ key, sample })); });
   const runStarted = (key, patternKey) => act(async () => { store.dispatch(profileRunStarted({ key, patternKey })); });
   return { store, renderer, vite, calls, samples, record, runStarted, setProfileCreation, start: () => run.start({ registerMilling: replay }),
+    resizePlot: async width => {
+      await act(async () => { plotContainer.clientWidth = width; onPlotResize(); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    },
     rows: () => renderer.root.findAll(node => typeof node.type === "string" && node.type === "tr"
       && String(node.props.className ?? "").split(" ").includes("profile-gray__row--highlight"))
       .map(row => row.findByProps({ scope: "row" }).children.find(child => typeof child === "string")) };
@@ -99,7 +112,19 @@ test("Create profile ON: the raw data row lights when the exposure reaches its p
     await act(async () => { await h.start(); });
     const { exposure } = h.store.getState();
     console.log("gates", JSON.stringify(exposure.profileGates), "highlight", JSON.stringify(exposure.profileHighlight), "error", exposure.error);
-    assert.deepEqual(exposure.profileHighlight?.rows, ["pass:1:before", "pass:1:after"], "Start accepted the Select rows");
+    assert.deepEqual(exposure.profileHighlight?.transitions, ["pass:1"], "Start tracks the detected transition");
+    const transitionTable = h.renderer.root.findByProps({className: "profile-gray__table"});
+    assert.deepEqual(transitionTable.findByType("thead").findAllByType("th").map(th => th.props.title),
+      ["ID", "Measurement", "Material", "Gray level", "Gray jump", "Depth (nm)"]);
+    assert.equal(transitionTable.findAllByType("input").length, 0);
+    const plotWidth = () => Number(h.renderer.root.findByProps({className: "profile-gray__plot"})
+      .findByType("svg").props.viewBox.split(" ")[2]);
+    await h.resizePlot(640);
+    assert.equal(plotWidth(), 640);
+    await h.resizePlot(240);
+    assert.equal(plotWidth(), 240);
+    await h.resizePlot(840);
+    assert.equal(plotWidth(), 840);
     assert.deepEqual(h.rows(), [], "nothing is lit before the exposure reaches a point");
     // The pass 1 transition: its raw data (Source) row lights when the run reaches pass 1.
     const key = exposure.profileHighlight.key;
@@ -161,7 +186,7 @@ test("Profile PNG replay: Create profile ON lights the raw data row when the rep
     const { exposure } = h.store.getState();
     console.log("replay ON: replay requests", h.calls.replay, "highlight", JSON.stringify(exposure.profileHighlight), "error", exposure.error);
     assert.ok(h.calls.replay > 0, "replay runs with the switch on");
-    assert.deepEqual(exposure.profileHighlight?.rows, ["pass:1:before", "pass:1:after"], "Start accepted the Select rows");
+    assert.deepEqual(exposure.profileHighlight?.transitions, ["pass:1"], "Start tracks the detected transition");
     assert.equal(exposure.profileHighlight.tracking, true, "the replay run started recording");
     assert.deepEqual(h.rows(), [], "nothing is lit before the replay reaches a point");
     // Replay frames against a pass-based saved plot are matched by plot order.
@@ -177,18 +202,14 @@ test("Profile PNG replay: Create profile ON lights the raw data row when the rep
   }
 });
 
-test("Create profile ON with every Select unchecked: Start bails out of the exposure", async () => {
-  const h = await harness();
+test("Create profile ON without detected transitions: Start continues without highlighting", async () => {
+  const h = await harness({hasTransition: false});
   try {
     await act(async () => { h.store.dispatch(h.setProfileCreation(true)); });
-    const boxes = h.renderer.root.findAll(node => node.type === "input" && node.props.type === "checkbox"
-      && String(node.props["aria-label"] ?? "").startsWith("Select "));
-    assert.ok(boxes.length > 0);
-    for (const box of boxes) await act(async () => box.props.onChange({ currentTarget: { checked: false } }));
     await act(async () => { await h.start(); });
     const { exposure } = h.store.getState();
     assert.equal(exposure.phase, "error");
-    assert.match(exposure.error, /Check Select for at least one item in the Layer transition list/);
+    assert.match(exposure.error, /stop after gate/);
     assert.equal(exposure.profileHighlight, null);
     assert.equal(h.rows().length, 0);
   } finally {

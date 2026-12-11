@@ -33,8 +33,7 @@ test("reference controller matches ordered gray evidence and holds on unsafe inp
     assert.throws(() => buildGrayEndpointReference({samples, patternKey: "other"}, "box"), /pattern/);
     const ref = buildGrayEndpointReference({samples, patternKey: "box"}, "box");
     assert.deepEqual(ref.boundaries, [{pass: 4, dose: 4, direction: 1}]);
-    assert.throws(() => buildGrayEndpointReference({samples, patternKey: "box", transitionSettings:
-      {"pass:4:after": {selected: true, action: "link"}}}, "box"), /no confirmed/);
+    assert.throws(() => buildGrayEndpointReference({samples: samples.slice(0, 2), patternKey: "box"}, "box"), /no confirmed/);
     const initial = {next: 0, lastEventPass: -1, result: "tracking"};
     assert.equal(grayEndpointStep(ref, 0, .35, initial, samples).result, "target");
     assert.equal(grayEndpointStep(ref, 0, .35, initial, [...samples.slice(0, -1), {...samples[3], alignmentUnavailable: true}]).reason, "Alignment unavailable");

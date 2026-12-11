@@ -44,15 +44,15 @@ from `Development/unitest/Profile`. Web setup checks that extraction provided th
 replay PNGs before installing dependencies or building the web app.
 
 Local database provisioning and backend admin schema setup both apply
-`016_profile_technology_node.sql` and `017_profile_transition_settings.sql`.
-Migration 017 stores Select and Action separately for the Before and After rows.
+`016_profile_technology_node.sql` and `020_remove_profile_transition_settings.sql`.
+Migration 020 removes legacy row choices from saved profile JSON and drops the
+retired storage column. The Layer profile controller target and settings are retained.
 Local deployment provisioning also runs `018_profile_numeric_precision.sql`
 to backfill active saved profiles and enforce two-decimal precision on database
 writes. The web API rounds profile documents when it saves or loads them.
 Admin schema setup and local deployment provisioning also run
 `019_pattern_dwell_defaults.sql` to set every stored pattern Dwell default,
 minimum, and step to 100 microseconds.
-Older shared settings load into both rows and can then be edited independently.
 Grayscale profiles use the Region and
 Equipment chosen in SCAN and the Technology node selected on the pattern card.
 Stair Cut uses the node selected in Recipes. Cards with the same combination
@@ -68,9 +68,10 @@ test pattern is selected and the test is enabled, regardless of the Create
 profile switch. For ordinary milling in simulation or production, Create profile
 enables LiveView captures before the first pass, at the configured pass interval,
 and after the final pass. Each supported pattern uses the same
-plot, Save, and Load saved plot controls. Save stores pending Select and Action
-edits for the displayed saved plot. With no pending edits, Save stores the
-current run when one is available.
+plot, Save, and Load saved plot controls. Save stores edited material assignments
+or the current run when one is available. Save controller stores the selected
+boundary and its controller settings. In simulation, the Source rows highlight
+as the run reaches detected transitions.
 
 To carry the target's prepared credentials in the handoff package, pass a
 mode-600 secrets file explicitly:

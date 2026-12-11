@@ -210,7 +210,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternTechnicalNode, setStairRecipeNode} =
       await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {buildProfileSeries, profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm, setProfileCreation, setProfileCaptureInterval} =
+    const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm, setProfileCreation, setProfileCaptureInterval} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {profileSeriesKey, profileTechnologyNode} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
@@ -362,13 +362,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       Array.isArray(children) ? children[0] : children);
     assert.deepEqual(rowLabels, ["Before", "Source", "After"]);
     const source = list.findByProps({className: "profile-gray__source-row"});
-    const sourceActions = source.findAllByType("input");
-    assert.equal(sourceActions.length, 2);
-    assert.ok(sourceActions.every(input => input.props.type === "radio" && input.props.disabled));
     assert.equal(source.findByProps({scope: "row"}).props.title, "Pass 2");
-    const editableInputs = parent => parent.findAllByType("tr")
-      .filter(row => row.props.className !== "profile-gray__source-row")
-      .flatMap(row => row.findAllByType("input"));
     const button = label => grayscaleBody().findAllByType("button").find(({props}) =>
       [props.children].flat().includes(label));
     const click = label => act(async () => button(label).props.onClick());
@@ -393,9 +387,6 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await act(async () => grayscaleToggle().props.onClick());
     assert.equal(button("Unload saved plot").props["aria-pressed"], true, "another pattern can load the shared 45nm plot");
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
-    const savedInputs = () => editableInputs(comparison().findByType("table"));
-    const savedRadios = value => savedInputs().filter(input => input.props.value === value);
-    const savedCheckboxes = () => savedInputs().filter(input => input.props.type === "checkbox");
     assert.equal(button("Save").props.disabled, true, "an unchanged saved plot needs no save");
     const savedMaterialSelects = () => comparison().findByType("table").findAllByProps({className: "select profile-gray__material"});
     await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: "Al"}}));
@@ -408,20 +399,8 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Al", "Si", "Si"]);
     await click("Save");
     assert.equal(database.get(savedQuery).samples[2].materialMatches, undefined);
-    await act(async () => savedRadios("link")[1].props.onChange());
-    assert.equal(button("Save").props.disabled, false, "an Action edit enables Save without a live run");
-    assert.deepEqual(savedRadios("link").map(input => input.props.checked), [false, true]);
-    await act(async () => savedRadios("cut")[1].props.onChange());
-    assert.equal(button("Save").props.disabled, true, "restoring the original action clears the edit");
-    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: false}}));
-    assert.equal(button("Save").props.disabled, false, "a Select edit enables Save without a live run");
-    assert.deepEqual(savedCheckboxes().map(input => input.props.checked), [false, true]);
-    await click("Save");
-    assert.equal(button("Save").props.disabled, true, "the saved edit is no longer pending");
-    assert.deepEqual(database.get(savedQuery).transitionSettings, {"pass:2:before": {selected: false, action: "cut"}});
-    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: true}}));
-    await click("Save");
-    assert.deepEqual(database.get(savedQuery).transitionSettings, {});
+    assert.equal(comparison().findByType("table").findAllByType("input").length, 0);
+    assert.equal("transitionSettings" in database.get(savedQuery), false);
     await act(async () => grayscaleToggle().props.onClick());
     patternKey = "solidBox";
     const emptyQuery = new URLSearchParams(savedQuery);
@@ -479,31 +458,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const savedList = comparison().findByType("table");
     assert.deepEqual(grayLevels(savedList), ["120", "90", "90"],
       "the transition list is regenerated from the saved frame samples");
-    const cutRadios = savedRadios("cut");
-    assert.equal(cutRadios.length, 2);
-    assert.ok(cutRadios.every(input => input.props.checked), "Cut defaults on both Before and After");
-    assert.notEqual(cutRadios[0].props.name, cutRadios[1].props.name, "both Cut radios can be checked in the browser");
-    await act(async () => savedRadios("link")[1].props.onChange());
-    await act(async () => savedCheckboxes()[0].props.onChange({currentTarget: {checked: false}}));
-    await click("Save");
-    const rowSettings = {
-      "pass:2:before": {selected: false, action: "cut"},
-      "pass:2:after": {selected: true, action: "link"},
-    };
-    assert.deepEqual(database.get(savedQuery).transitionSettings, rowSettings);
-    assert.equal(database.get(savedQuery).samples.length, 3, "saving row edits keeps the displayed saved plot's samples");
-    await click("Unload saved plot");
-    assert.ok(savedInputs().filter(input => input.props.value === "cut").every(input => input.props.checked),
-      "the live run keeps its own decisions");
-    await click("Load saved plot");
-    assert.deepEqual(savedRadios("link").map(input => input.props.checked), [false, true]);
-    assert.deepEqual(savedInputs().filter(input => input.props.type === "checkbox")
-      .map(input => input.props.checked), [false, true]);
-    const legacyDecision = {selected: false, action: "link"};
-    assert.deepEqual(buildProfileSeries({
-      samples: database.get(savedQuery).samples,
-      transitionSettings: {"pass:2": legacyDecision},
-    }).transitionSettings, {"pass:2:before": legacyDecision, "pass:2:after": legacyDecision});
+    assert.equal(savedList.findAllByType("input").length, 0);
     await click("Unload saved plot");
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
@@ -585,25 +540,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const transitionBodies = comparison().findByType("table").findAllByType("tbody")
       .filter(body => body.findAllByType("tr").length === 3);
     assert.equal(transitionBodies.length, 2);
-    const firstTransitionInputs = () => editableInputs(transitionBodies[0]);
-    assert.equal(firstTransitionInputs().filter(input => input.props.type === "checkbox").length, 2,
-      "Select appears on both Before and After rows");
-    assert.equal(firstTransitionInputs().filter(input => input.props.type === "radio").length, 4,
-      "Action appears on both Before and After rows");
-    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: false}}));
-    assert.deepEqual(firstTransitionInputs().filter(input => input.props.type === "checkbox")
-      .map(input => input.props.checked), [false, true], "After stays selected when Before is deselected");
-    assert.deepEqual(firstTransitionInputs().filter(input => input.props.type === "radio")
-      .map(input => input.props.disabled), [true, true, false, false], "only the deselected row disables its actions");
-    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: true}}));
-    await act(async () => firstTransitionInputs().find(input => input.props.type === "radio" && input.props.value === "link")
-      .props.onChange());
-    assert.deepEqual(firstTransitionInputs().filter(input => input.props.value === "link")
-      .map(input => input.props.checked), [true, false], "After stays on Cut when Before switches to Link");
-    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: false}}));
-    await act(async () => firstTransitionInputs()[0].props.onChange({currentTarget: {checked: true}}));
-    await act(async () => firstTransitionInputs().find(input => input.props.type === "radio" && input.props.value === "cut")
-      .props.onChange());
+    assert.equal(transitionBodies[0].findAllByType("input").length, 0);
     assert.equal(comparison().findAllByType("title").length, 0, "early passes have left the plot window");
     await click("Earlier frames");
     assert.equal(comparison().findAllByType("title").length, 2);

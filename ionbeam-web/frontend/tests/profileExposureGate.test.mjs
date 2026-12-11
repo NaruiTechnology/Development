@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "vite";
 
-test("gray layer profile gate: simulation only, Select rows highlight, no selection bails out", async () => {
+test("gray layer profile gate: simulation only, detected transitions highlight", async () => {
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   try {
@@ -18,12 +18,12 @@ test("gray layer profile gate: simulation only, Select rows highlight, no select
     assert.equal(profileExposureGateApplies({...base, technologyNode: null}), false, "no Tech node selected");
     assert.equal(profileExposureGateApplies({...base, model: "StairCutModel"}), false, "Stair Cut has no Create profile switch");
 
-    assert.deepEqual(profileExposureGateDecision({status: "unavailable", selectedRows: []}), {kind: "proceed"});
-    assert.deepEqual(profileExposureGateDecision({status: "available", selectedRows: ["pass:3:after"]}),
-      {kind: "highlight", rows: ["pass:3:after"]});
-    assert.deepEqual(profileExposureGateDecision({status: "available", selectedRows: []}), {kind: "bail", reason: "noSelection"});
-    assert.deepEqual(profileExposureGateDecision({status: "error", selectedRows: ["pass:3:after"]}), {kind: "bail", reason: "unverified"});
-    assert.deepEqual(profileExposureGateDecision({status: "loading", selectedRows: []}), {kind: "bail", reason: "unverified"});
+    assert.deepEqual(profileExposureGateDecision({status: "unavailable", transitions: []}), {kind: "proceed"});
+    assert.deepEqual(profileExposureGateDecision({status: "available", transitions: ["pass:3"]}),
+      {kind: "highlight", transitions: ["pass:3"]});
+    assert.deepEqual(profileExposureGateDecision({status: "available", transitions: []}), {kind: "proceed"});
+    assert.deepEqual(profileExposureGateDecision({status: "error", transitions: ["pass:3"]}), {kind: "bail", reason: "unverified"});
+    assert.deepEqual(profileExposureGateDecision({status: "loading", transitions: []}), {kind: "bail", reason: "unverified"});
     assert.deepEqual(profileExposureGateDecision(undefined), {kind: "bail", reason: "unverified"});
 
     const pass = n => ({pass: n}), frame = n => ({image: `${n}.png`, replayIndex: n});
@@ -41,10 +41,10 @@ test("gray layer profile gate: simulation only, Select rows highlight, no select
     assert.deepEqual(state.profileGates, {});
     assert.equal(state.profileHighlight, null);
     const key = JSON.stringify(["R1", 1, "7", "solidBox"]);
-    state = reducer(state, profileGatePublished({key, gate: {status: "available", selectedRows: ["frame:2:before"]}}));
-    assert.deepEqual(state.profileGates[key], {status: "available", selectedRows: ["frame:2:before"]});
-    state = reducer(state, profileHighlightSet({key, rows: ["frame:2:before"]}));
-    assert.deepEqual(state.profileHighlight, {key, rows: ["frame:2:before"], tracking: false});
+    state = reducer(state, profileGatePublished({key, gate: {status: "available", transitions: ["frame:2"]}}));
+    assert.deepEqual(state.profileGates[key], {status: "available", transitions: ["frame:2"]});
+    state = reducer(state, profileHighlightSet({key, transitions: ["frame:2"]}));
+    assert.deepEqual(state.profileHighlight, {key, transitions: ["frame:2"], tracking: false});
     state = reducer(state, profileRunStarted({key: JSON.stringify(["other"]), patternKey: "other"}));
     assert.equal(state.profileHighlight.tracking, false, "another card's run does not count");
     state = reducer(state, profileRunStarted({key, patternKey: "solidBox"}));

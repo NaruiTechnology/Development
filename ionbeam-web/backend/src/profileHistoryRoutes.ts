@@ -3,7 +3,6 @@ import {queryAdminStoredStrict} from "./adminDbRepository";
 import {ConfigError} from "./configManager";
 
 type Fields = Record<string, unknown>;
-type TransitionDecision = {selected: boolean; action: "cut" | "link"};
 
 const profilePrecision = new Intl.NumberFormat("en-US", {useGrouping: false, maximumFractionDigits: 2});
 
@@ -58,7 +57,7 @@ function structure(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth, transitionSettings, patternKey, controller} = object(value);
+  const {samples, replayDepth, patternKey, controller} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
@@ -84,26 +83,8 @@ export function parseProfileDocument(value: unknown) {
     return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0),
       ...(fields.cumulativeDose === undefined ? {} : {cumulativeDose: measurement(fields.cumulativeDose, 0)})};
   });
-  const settings = transitionSettings === undefined ? {} : object(transitionSettings);
   const validKeys = new Set(normalized.map(sample => "image" in sample
     ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`));
-  const legacySettings: Record<string, TransitionDecision> = {};
-  const rowSettings: Record<string, TransitionDecision> = {};
-  for (const [key, value] of Object.entries(settings)) {
-    const sampleKey = key.replace(/:(?:before|after)$/, "");
-    if (!validKeys.has(sampleKey)) invalidDocument();
-    const fields = object(value);
-    if (typeof fields.selected !== "boolean" || (fields.action !== "cut" && fields.action !== "link"))
-      invalidDocument();
-    const decision: TransitionDecision = {selected: fields.selected, action: fields.action};
-    if (sampleKey === key) {
-      legacySettings[`${key}:before`] = decision;
-      legacySettings[`${key}:after`] = decision;
-    } else {
-      rowSettings[key] = decision;
-    }
-  }
-  const normalizedSettings = {...legacySettings, ...rowSettings};
   let normalizedController: {target: string; tolerance: number; extraPasses: number; doseGuard: number | null} | undefined;
   if (controller !== undefined) {
     const fields = object(controller);
@@ -112,13 +93,9 @@ export function parseProfileDocument(value: unknown) {
         !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1 ||
         !Number.isSafeInteger(extraPasses) || (extraPasses as number) < 0 || (extraPasses as number) > 1000 ||
         (doseGuard !== null && (typeof doseGuard !== "number" || !Number.isFinite(doseGuard) || doseGuard <= 0))) invalidDocument();
-    const before = normalizedSettings[`${target}:before`];
-    const after = normalizedSettings[`${target}:after`];
-    if (before?.action === "link" || after?.action === "link" || after?.selected === false) invalidDocument();
     normalizedController = {target, tolerance, extraPasses: extraPasses as number, doseGuard: doseGuard as number | null};
   }
-  const result = {samples: normalized, ...(normalizedController ? {controller: normalizedController} : {}), ...(patternKey === undefined ? {} : {patternKey}), ...(Object.keys(normalizedSettings).length
-    ? {transitionSettings: normalizedSettings} : {})};
+  const result = {samples: normalized, ...(normalizedController ? {controller: normalizedController} : {}), ...(patternKey === undefined ? {} : {patternKey})};
   if (replayDepth === undefined) return result;
   const {first, step} = object(replayDepth);
   if (!replay || typeof first !== "string" || typeof step !== "string" || first.length > 32 || step.length > 32 ||
@@ -150,9 +127,9 @@ const filter = `region = p->>'region' AND equipment_id = (p->>'equipment')::inte
  * When the caller already holds that version the document is not sent again.
  */
 export const LOAD_PROFILE_SQL = `SELECT jsonb_build_object('version', version, 'document', CASE WHEN version = p->>'version'
-    THEN NULL ELSE document || jsonb_build_object('transitionSettings', transition_settings) END)
+    THEN NULL ELSE document END)
   FROM ionbeam_asset.pattern_gray_profile, (SELECT $$payload$$ AS p) input,
-    LATERAL (SELECT md5(document::text || transition_settings::text) AS version) AS hashed
+    LATERAL (SELECT md5(document::text) AS version) AS hashed
   WHERE ${filter};`;
 
 /** Accepts the strong or proxy-weakened form of an ETag this route issued. */
@@ -165,12 +142,12 @@ const PROFILE_AVAILABLE_SQL = `SELECT EXISTS (
 );`;
 export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved AS (
   INSERT INTO ionbeam_asset.pattern_gray_profile
-    (region, equipment_id, technology_node, document, transition_settings)
-  SELECT p->>'region', equipment.id, p->>'technologyNode', p->'document', COALESCE(p->'transitionSettings', '{}'::jsonb)
+    (region, equipment_id, technology_node, document)
+  SELECT p->>'region', equipment.id, p->>'technologyNode', p->'document'
   FROM input JOIN ionbeam_asset.equipment AS equipment
     ON equipment.id = (p->>'equipment')::integer AND equipment.site = p->>'region'
   ON CONFLICT (region, equipment_id, technology_node) DO UPDATE
-    SET document = EXCLUDED.document, transition_settings = EXCLUDED.transition_settings, updated_at = now()
+    SET document = EXCLUDED.document, updated_at = now()
   RETURNING 1
 ) SELECT count(*) FROM saved;`;
 
@@ -204,8 +181,8 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
   app.put(path, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.query);
-      const {transitionSettings, ...document} = parseProfileDocument(req.body);
-      const result = await query(SAVE_PROFILE_SQL, {...scope, document: roundProfileDocument(document), transitionSettings});
+      const document = parseProfileDocument(req.body);
+      const result = await query(SAVE_PROFILE_SQL, {...scope, document: roundProfileDocument(document)});
       if (result !== "1") throw new ConfigError("Equipment was not found in the selected region.", 404);
       res.sendStatus(204);
     } catch (error) { sendError(res, error); }

@@ -3,7 +3,7 @@ import { PROFILE_PATTERN_KEY } from "./processingPatterns";
 import { profileTestEnabled } from "./profileTestSetting";
 import type { RootState } from "../store";
 import type { PatternInstance } from "../store/processingSlice";
-import type { ProfileTransitionRowKey } from "./profileSeries";
+import type { ProfileTransitionSampleKey } from "./profileSeries";
 import type { ProfileSample } from "./profileGray";
 
 /** PNG replay draws the Profile plot, so it runs only while the Create profile switch is on. */
@@ -43,13 +43,13 @@ export function shouldCreateProfile(milling: boolean, enabled: boolean, model: s
 
 /**
  * What the Profile card reports for one scope (equipment, region, Tech node, pattern):
- * whether a saved gray layer profile exists, and which Layer transition list rows have Select checked.
+ * whether a saved gray layer profile exists, and which transitions it can highlight.
  * "error" means the saved-profile lookup failed, so availability is unknown.
  */
 export type ProfileGateStatus = "loading" | "available" | "unavailable" | "error";
 export interface ProfileGateState {
   status: ProfileGateStatus;
-  selectedRows: ProfileTransitionRowKey[];
+  transitions: ProfileTransitionSampleKey[];
 }
 
 /**
@@ -65,14 +65,14 @@ export function profileExposureGateApplies({isProduction, profileSwitchOn, model
 
 export type ProfileExposureGateDecision =
   | {kind: "proceed"}
-  | {kind: "highlight"; rows: ProfileTransitionRowKey[]}
-  | {kind: "bail"; reason: "noSelection" | "unverified"};
+  | {kind: "highlight"; transitions: ProfileTransitionSampleKey[]}
+  | {kind: "bail"; reason: "unverified"};
 
-/** No saved profile: expose as before. Saved profile: Select rows are required, otherwise bail out. */
+/** Verify profile availability before starting and track any reported transitions. */
 export function profileExposureGateDecision(gate: ProfileGateState | undefined): ProfileExposureGateDecision {
   if (!gate || gate.status === "loading" || gate.status === "error") return {kind: "bail", reason: "unverified"};
   if (gate.status === "unavailable") return {kind: "proceed"};
-  return gate.selectedRows.length ? {kind: "highlight", rows: [...gate.selectedRows]} : {kind: "bail", reason: "noSelection"};
+  return gate.transitions.length ? {kind: "highlight", transitions: [...gate.transitions]} : {kind: "proceed"};
 }
 
 /**

@@ -29,7 +29,7 @@ const listSql = `SELECT jsonb_build_object(
 );`;
 
 const detailSql = `SELECT jsonb_build_object(
-  'document', profile.document || jsonb_build_object('transitionSettings', profile.transition_settings),
+  'document', profile.document,
   'revision', ${revision})
   FROM ionbeam_asset.pattern_gray_profile AS profile, (${input}) AS input
   WHERE ${scopeMatch("p")};`;
@@ -41,8 +41,8 @@ const writeResult = `SELECT CASE WHEN EXISTS (SELECT 1 FROM saved) THEN 'saved'
   WHEN EXISTS (SELECT 1 FROM eligible) THEN 'conflict' ELSE 'equipment' END;`;
 
 const createSql = `WITH input AS (${input}), eligible AS (${eligible}), saved AS (
-  INSERT INTO ionbeam_asset.pattern_gray_profile (region, equipment_id, technology_node, document, transition_settings)
-  SELECT region, equipment_id, p#>>'{scope,technologyNode}', p->'document', p->'transitionSettings' FROM eligible
+  INSERT INTO ionbeam_asset.pattern_gray_profile (region, equipment_id, technology_node, document)
+  SELECT region, equipment_id, p#>>'{scope,technologyNode}', p->'document' FROM eligible
   ON CONFLICT (region, equipment_id, technology_node) DO NOTHING
   RETURNING 1
 ) ${writeResult}`;
@@ -51,7 +51,7 @@ const updateSql = `WITH input AS (${input}), eligible AS (${eligible}), saved AS
   UPDATE ionbeam_asset.pattern_gray_profile AS profile
   SET region = eligible.region, equipment_id = eligible.equipment_id,
     technology_node = p#>>'{scope,technologyNode}', document = p->'document',
-    transition_settings = p->'transitionSettings', updated_at = clock_timestamp()
+    updated_at = clock_timestamp()
   FROM eligible WHERE ${scopeMatch("p->'original'")} AND ${revision} = p#>>'{original,revision}'
   RETURNING 1
 ) ${writeResult}`;
@@ -97,7 +97,7 @@ export function registerProfileAdminRoutes(app: Express, {
   }));
   const save = (edit: boolean) => route(async (req, res) => {
     const scope = parseProfileScope(req.body?.scope ?? {});
-    const {transitionSettings = {}, ...document} = parseProfileDocument(req.body?.document);
+    const document = parseProfileDocument(req.body?.document);
     const original = edit ? {
       ...parseProfileScope(req.body?.original ?? {}),
       revision: rowVersion(req.body?.original?.revision),
@@ -108,7 +108,7 @@ export function registerProfileAdminRoutes(app: Express, {
     let result: string;
     try {
       result = await query(edit ? updateSql : createSql, {
-        scope, original, document: roundProfileDocument(document), transitionSettings,
+        scope, original, document: roundProfileDocument(document),
       });
     } catch (error) {
       if (error instanceof Error && /duplicate key value violates unique constraint "pattern_gray_profile_pkey"/.test(error.message))
