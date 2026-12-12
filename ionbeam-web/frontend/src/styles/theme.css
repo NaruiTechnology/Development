@@ -9412,6 +9412,99 @@ body {
   padding-inline: 6px;
 }
 .pattern-profile-panel__controls .app-switch { margin-inline-start: auto; }
+.pattern-profile-panel__recognition {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-bg-elev) 72%, transparent);
+}
+.pattern-profile-panel__recognition-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 0;
+  background: rgb(95 184 255 / 8%);
+  color: var(--c-text-dim);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-align: start;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.pattern-profile-panel__recognition-toggle:hover {
+  color: var(--c-text);
+  background: rgb(95 184 255 / 13%);
+}
+.pattern-profile-panel__recognition-chevron {
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform .15s ease;
+}
+.pattern-profile-panel__recognition-toggle[aria-expanded="true"] .pattern-profile-panel__recognition-chevron {
+  transform: rotate(225deg) translateY(-2px);
+}
+.pattern-profile-panel__recognition-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--c-border-soft);
+}
+.pattern-profile-panel__recognition .milling-registration-panel {
+  grid-template-columns: minmax(0, 1fr) 90px 58px;
+  align-items: end;
+  gap: 5px;
+  padding: 6px;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__row {
+  gap: 3px;
+  font-size: 10px;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__resolution {
+  width: 90px;
+  min-width: 0;
+  padding: 4px 11px 4px 2px;
+  font-size: 8px;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__row .number-stepper {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 12px;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__buffer {
+  justify-items: start !important;
+  align-items: start;
+  text-align: start;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__buffer .number-stepper {
+  width: 58px;
+  min-width: 58px;
+  justify-self: start;
+}
+.pattern-profile-panel__recognition .milling-registration-panel__row .number-stepper__buttons { width: 12px; }
+.pattern-profile-panel__recognition .milling-registration-panel__row .number-stepper__input {
+  min-width: 0;
+  padding-inline: 3px;
+}
+.pattern-profile-panel__recognition .milling-reference-control {
+  justify-items: stretch;
+  text-align: start;
+}
+.pattern-profile-panel__recognition .milling-reference-control > .btn {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 4px;
+  gap: 3px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .pattern-profile-panel__interval { display: flex; align-items: center; gap: 6px; color: var(--c-text-dim); font-size: 11px; }
 .pattern-profile-panel__interval .number-stepper { flex: 0 0 70px; grid-template-columns: minmax(0, 1fr) 18px; }
 .pattern-profile-panel__interval .number-stepper__input { padding-inline: 5px; }

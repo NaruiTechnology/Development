@@ -69,6 +69,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   const { t } = useTranslation();
   const tr = (key: string, fallback: string) => { const text = t(key as TranslationKey); return text === key ? fallback : text; };
   const [collapsed, setCollapsed] = useState(false);
+  const [imageRecognitionOpen, setImageRecognitionOpen] = useState(false);
   const [tilesCollapsed, setTilesCollapsed] = useState(hasCanvasRoi);
   const [rows, setRows] = useState<CustomPattern[]>([]);
   const [loading, setLoading] = useState(true);
@@ -212,6 +213,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   };
   const select = () => {
     if (!highlighted || !imageAvailable) return;
+    setImageRecognitionOpen(true);
     onResetPatternCards?.();
     confirmCustomPattern(highlighted);
     setProgressUpper(matchRangeMax);
@@ -232,38 +234,37 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
     <div className="card__body custom-patterns-card__body" hidden={collapsed}>
       {error && <p className="patterns-card__status patterns-card__status--error" role="alert">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="patterns-card__status">{tr("processing.table.customEmpty", "No custom patterns yet.")}</p>}
-      <PatternProfilePanel>{defaultWedges}</PatternProfilePanel>
+      <PatternProfilePanel imageRecognition={<>
+        <div className="custom-pattern-match-row">
+          <div className={`custom-pattern-match-threshold${atMinimum ? " custom-pattern-match-threshold--at-limit" : ""}${matchColorClass}`}>
+            <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–<span className="custom-pattern-match-threshold__upper">{shownUpper}%</span></output></span>
+            <div className="custom-pattern-range-slider" aria-disabled={match.status === "matching"} onClick={rangeAccuracyClick}>
+              <div className="custom-pattern-range-track" />
+              <div className="custom-pattern-range-selected" style={{ left: `${(matchRangeMin - 10) / 90 * 100}%`, right: `${100 - (shownUpper - 10) / 90 * 100}%` }} />
+              <div className="custom-pattern-range-ticks" aria-hidden="true">
+                {Array.from({ length: 19 }, (_, index) => index * 5 + 10).map(value => {
+                  const major = [10, 25, 50, 75, 100].includes(value);
+                  return <span key={value} className={major ? "custom-pattern-range-tick--major" : ""}
+                    style={{ left: `${(value - 10) / 90 * 100}%` }}><i>{major ? `${value}%` : ""}</i></span>;
+                })}
+              </div>
+              <input type="range" className="custom-pattern-range-lower" min={10} max={100} step={1} value={matchRangeMin}
+                disabled={match.status === "matching"} aria-label={tr("processing.customPatterns.matchRangeMin", "Minimum match range")}
+                onChange={event => { setMatchRangeMin(Math.min(Number(event.target.value), matchRangeMax)); setProgressUpper(null); }} />
+              <input type="range" className="custom-pattern-range-upper" min={10} max={100} step={1} value={shownUpper}
+                disabled={match.status === "matching"} aria-label={tr("processing.customPatterns.matchRangeMax", "Maximum match range")}
+                onChange={event => { setMatchRangeMax(Number(event.target.value)); setProgressUpper(null); }} />
+            </div>
+          </div>
+        </div>
+        {registrationPanel}
+      </>} imageRecognitionOpen={imageRecognitionOpen} onImageRecognitionOpenChange={setImageRecognitionOpen}>{defaultWedges}</PatternProfilePanel>
       <section className="custom-pattern-tiles-section" aria-busy={loading}>
         <button type="button" className="custom-pattern-tiles-toggle" aria-expanded={!tilesCollapsed}
           onClick={() => setTilesCollapsed(value => !value)}>
           <span>{tr("processing.customPatterns.savedPatterns", "Saved patterns")}</span><Icon name="chevronDown" />
         </button>
         {!tilesCollapsed && <div className="custom-pattern-tiles-settings">
-          <div className="custom-pattern-match-row">
-            <div className={`custom-pattern-match-threshold${atMinimum ? " custom-pattern-match-threshold--at-limit" : ""}${matchColorClass}`}>
-              <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–<span className="custom-pattern-match-threshold__upper">{shownUpper}%</span></output></span>
-              <div className="custom-pattern-range-slider" aria-disabled={match.status === "matching"} onClick={rangeAccuracyClick}>
-                <div className="custom-pattern-range-track" />
-                <div className="custom-pattern-range-selected" style={{ left: `${(matchRangeMin - 10) / 90 * 100}%`, right: `${100 - (shownUpper - 10) / 90 * 100}%` }} />
-                <div className="custom-pattern-range-ticks" aria-hidden="true">
-                  {Array.from({ length: 19 }, (_, index) => index * 5 + 10).map(value => {
-                    const major = [10, 25, 50, 75, 100].includes(value);
-                    return <span key={value} className={major ? "custom-pattern-range-tick--major" : ""}
-                      style={{ left: `${(value - 10) / 90 * 100}%` }}><i>{major ? `${value}%` : ""}</i></span>;
-                  })}
-                </div>
-                <input type="range" className="custom-pattern-range-lower"
-                  min={10} max={100} step={1} value={matchRangeMin} disabled={match.status === "matching"}
-                  aria-label={tr("processing.customPatterns.matchRangeMin", "Minimum match range")}
-                  onChange={event => { setMatchRangeMin(Math.min(Number(event.target.value), matchRangeMax)); setProgressUpper(null); }} />
-                <input type="range" className="custom-pattern-range-upper"
-                  min={10} max={100} step={1} value={shownUpper} disabled={match.status === "matching"}
-                  aria-label={tr("processing.customPatterns.matchRangeMax", "Maximum match range")}
-                  onChange={event => { setMatchRangeMax(Number(event.target.value)); setProgressUpper(null); }} />
-              </div>
-            </div>
-          </div>
-          {registrationPanel}
         </div>}
         {loading && !tilesCollapsed && <div className="custom-pattern-tiles-loading"><LoadingSpinner label={tr("settings.admin.customPatterns.loading", "Loading custom patterns…")} /></div>}
         {!loading && rows.length > 0 && !tilesCollapsed && <div className="custom-pattern-tiles" role="group" aria-label={title}>
@@ -285,6 +286,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
           onDoubleClick={() => {
             setHighlightedId(row.id);
             if (imageAvailable) {
+              setImageRecognitionOpen(true);
               confirmCustomPattern(row);
               setProgressUpper(matchRangeMax);
               requestCustomPatternMatch(row, matchRangeMax / 100, matchRangeMin / 100);

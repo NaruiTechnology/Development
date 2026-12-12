@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import {useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { exposureBusy, setProfileCaptureInterval, setProfileCreation } from "../store/exposureSlice";
@@ -6,7 +6,11 @@ import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
 import { PatternTechnologyNode } from "./PatternTechnologyNode";
 
-export function PatternProfilePanel({ children }: { children: ReactNode }) {
+export function PatternProfilePanel({ children, imageRecognition, imageRecognitionOpen, onImageRecognitionOpenChange }: {
+  children: ReactNode; imageRecognition?: ReactNode; imageRecognitionOpen?: boolean;
+  onImageRecognitionOpenChange?: (open: boolean) => void;
+}) {
+  const [recognitionOpen, setRecognitionOpen] = useState(false);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { profileCreation, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
@@ -28,6 +32,18 @@ export function PatternProfilePanel({ children }: { children: ReactNode }) {
         <span>{t("processing.profileCreation.label")}</span>
       </label>
     </div>
+    {imageRecognition && <section className="pattern-profile-panel__recognition">
+      <button type="button" className="pattern-profile-panel__recognition-toggle"
+        aria-expanded={imageRecognitionOpen ?? recognitionOpen}
+        onClick={() => {
+          const next = !(imageRecognitionOpen ?? recognitionOpen);
+          setRecognitionOpen(next);
+          onImageRecognitionOpenChange?.(next);
+        }}>
+        <span>Image recognition</span><span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
+      </button>
+      {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
+    </section>}
     {createProfile && <div className="pattern-profile-panel__interval">
       <span>{intervalLabel}</span>
       <NumberStepperInput value={profileCaptureInterval} min={1} max={10000} inputMode="numeric"
