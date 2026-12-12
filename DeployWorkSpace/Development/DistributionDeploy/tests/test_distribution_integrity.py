@@ -75,7 +75,7 @@ def make_workspace(base):
         "components/ProcessingPatternsPanel.tsx",
         "components/ProfileComparisonChart.tsx",
         "components/LiveViewCanvas.tsx",
-        "components/ProfileLinkDialog.tsx",
+        "components/LayerControl.tsx",
         "components/ProcessingImagePanel.tsx",
         "components/ROIEditor.tsx",
         "components/StepRecipe.tsx",

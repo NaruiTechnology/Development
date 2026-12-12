@@ -210,7 +210,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/profileAdminApi.ts',
     'Development/ionbeam-web/frontend/src/components/ProfileComparisonChart.tsx',
     'Development/ionbeam-web/frontend/src/components/LiveViewCanvas.tsx',
-    'Development/ionbeam-web/frontend/src/components/ProfileLinkDialog.tsx',
+    'Development/ionbeam-web/frontend/src/components/LayerControl.tsx',
     'Development/ionbeam-web/frontend/src/components/ProcessingImagePanel.tsx',
     'Development/ionbeam-web/frontend/src/components/ROIEditor.tsx',
     'Development/ionbeam-web/frontend/src/lib/roiGeometry.ts',
