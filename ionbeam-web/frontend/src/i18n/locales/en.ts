@@ -225,7 +225,7 @@ export const en = {
   "processing.exposure.autoTab": "Auto",
   "processing.exposure.millingTab": "Milling",
   "processing.advanced.helpTitle": "Advanced milling help",
-  "processing.advanced.helpSize": "In Scan, acquire an image of the field you want to mill. Then open Patterns → Actions → Milling, select Advanced, and draw or select the pattern ROI. The ROI and its {limit} µm margin on each side must fit within the full scan field.",
+  "processing.advanced.helpSize": "In Scan, acquire an image of the field you want to mill. Then open Patterns → Actions → Milling and draw or select the pattern ROI. The ROI and its {limit} µm margin on each side must fit within the full scan field.",
   "processing.advanced.driftLimit": "Drift buffer (µm)",
   "processing.advanced.driftLimitInvalid": "Enter a drift buffer limit of 0 µm or more.",
   "processing.advanced.resolution": "Drift resolution",

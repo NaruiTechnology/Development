@@ -32,7 +32,7 @@ import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternE
 import { Icon } from "./Icon";
 import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
-import { PatternTableCustom, PatternTableTabs, usePatternTableTab } from "./PatternTable";
+import { PatternTableCustom, usePatternTableTab } from "./PatternTable";
 import { DefaultPatternWedges } from "./DefaultPatternWedges";
 import { PatternRuntimeReadouts } from "./PatternRuntimeReadouts";
 import { plannedPatternExposureMetrics } from "../lib/patternExposure";
@@ -47,7 +47,6 @@ import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { profileReplayPatternKey } from "../lib/profileScope";
-import { PatternProfilePanel } from "./PatternProfilePanel";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -139,8 +138,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
           driftLimitInvalid={driftLimitInvalid}
           disabled={exposureDisabled || (!replayingProfile && (patternsLoading || countValidationFailed))} />
         {patternsLoading && <LoadingSpinner label={t("processing.loading")} />}
-        <PatternTableTabs />
-        {tableTab === "custom" && <PatternTableCustom imageAvailable={imageAvailable}
+        <PatternTableCustom imageAvailable={imageAvailable}
           onResetPatternCards={() => dispatch(selectPattern(null))}
           hasCanvasRoi={Boolean(activeKey && processing.instances[activeKey]?.roi)}
           registrationPanel={advancedMilling && <MillingRegistrationPanel resolutions={registrationResolutions}
@@ -148,14 +146,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
             onDriftLimitInvalidChange={setInvalidDriftLimit} />}
           defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey} advanced
             disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
-            onSelect={key => dispatch(selectPattern(key))} />} />}
-        {tableTab === "default" && <div className="card__body" id="pattern-table-panel" role="tabpanel" aria-labelledby="pattern-table-tab-default">
-          <PatternProfilePanel>
-            <DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey}
-              disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
-              onSelect={key => dispatch(selectPattern(key))} />
-          </PatternProfilePanel>
-        </div>}
+            onSelect={key => dispatch(selectPattern(key))} />} />
         {specs.find(s => s.key === activeKey)?.model === "LineModel" && <p className="patterns-card__status">{t("processing.hint.line")}</p>}
         {specs.find(s => s.key === activeKey)?.model === "PolygonModel" && <p className="patterns-card__status">{t("processing.hint.vertices")}</p>}
         {messages.length > 0 && (

@@ -9419,14 +9419,23 @@ body {
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--c-bg-elev) 72%, transparent);
 }
+.pattern-profile-panel__recognition-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 10px;
+  background: rgb(95 184 255 / 8%);
+}
 .pattern-profile-panel__recognition-toggle {
   display: flex;
-  width: 100%;
+  width: auto;
+  flex: 0 1 auto;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 7px;
   padding: 8px 10px;
   border: 0;
-  background: rgb(95 184 255 / 8%);
+  background: transparent;
   color: var(--c-text-dim);
   font: inherit;
   font-size: 12px;
@@ -9437,18 +9446,20 @@ body {
 }
 .pattern-profile-panel__recognition-toggle:hover {
   color: var(--c-text);
-  background: rgb(95 184 255 / 13%);
+  background: rgb(95 184 255 / 5%);
 }
 .pattern-profile-panel__recognition-chevron {
   width: 8px;
   height: 8px;
+  flex: 0 0 8px;
+  margin-inline-start: auto;
   margin-inline-end: 3px;
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg) translateY(-2px);
   transition: transform .15s ease;
 }
-.pattern-profile-panel__recognition-toggle[aria-expanded="true"] .pattern-profile-panel__recognition-chevron {
+.pattern-profile-panel__recognition-toggle[aria-expanded="true"] + .help-btn + .pattern-profile-panel__recognition-chevron {
   transform: rotate(225deg) translateY(-2px);
 }
 .pattern-profile-panel__recognition-body {

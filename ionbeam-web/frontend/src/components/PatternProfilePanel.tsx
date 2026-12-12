@@ -15,6 +15,7 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
   const dispatch = useAppDispatch();
   const { profileCreation, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
   const selectedPattern = useAppSelector(s => s.processing.specs.find(spec => spec.key === s.processing.activeKey));
+  const driftLimit = useAppSelector(s => s.exposure.millingDriftLimitUm);
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation && !stairCut;
@@ -33,15 +34,28 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
       </label>
     </div>
     {imageRecognition && <section className="pattern-profile-panel__recognition">
-      <button type="button" className="pattern-profile-panel__recognition-toggle"
-        aria-expanded={imageRecognitionOpen ?? recognitionOpen}
-        onClick={() => {
-          const next = !(imageRecognitionOpen ?? recognitionOpen);
-          setRecognitionOpen(next);
-          onImageRecognitionOpenChange?.(next);
-        }}>
-        <span>Image recognition</span><span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
-      </button>
+      <div className="pattern-profile-panel__recognition-header">
+        <button type="button" className="pattern-profile-panel__recognition-toggle"
+          aria-expanded={imageRecognitionOpen ?? recognitionOpen}
+          onClick={() => {
+            const next = !(imageRecognitionOpen ?? recognitionOpen);
+            setRecognitionOpen(next);
+            onImageRecognitionOpenChange?.(next);
+          }}>
+        <span>Image recognition</span>
+        </button>
+        <HelpPopover title={t("processing.advanced.helpTitle")} ariaLabel={t("processing.advanced.helpTitle")}>
+          <ol>
+            <li>{t("processing.advanced.helpSize", {limit: driftLimit})}</li>
+            <li>{t("processing.advanced.helpResolution")}</li>
+            <li>{t("processing.advanced.helpReference")}</li>
+            <li>{t("processing.advanced.helpCapture")}</li>
+            <li>{t("processing.advanced.helpRetry")}</li>
+            <li>{t("processing.advanced.helpCorrection", {limit: driftLimit})}</li>
+          </ol>
+        </HelpPopover>
+        <span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
+      </div>
       {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
     </section>}
     {createProfile && <div className="pattern-profile-panel__interval">
