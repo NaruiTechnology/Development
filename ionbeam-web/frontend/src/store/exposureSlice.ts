@@ -3,6 +3,8 @@ import { DEFAULT_MILLING_DRIFT_LIMIT_UM } from "../lib/millingRegistration";
 import { clampScanZoom } from "../lib/scanRegions";
 import type { WorkflowProgress } from "../lib/processingWorkflows";
 import type { ProfileSample } from "../lib/profileGray";
+import type { ROIRequest } from "../types/api";
+import type { ScanPhase } from "./scanSlice";
 import { recordProfileSample, type ProfileSeries, type ProfileTransitionSampleKey } from "../lib/profileSeries";
 import type { ProfileGateState } from "../lib/profileScope";
 import { createPatternRoi, clearPatternRoi, setPatternEnabled, setPatternMaterial, setPatternParameter, setPatternRoi,
@@ -15,6 +17,7 @@ export type ExposurePhase = "idle" | "preparing" | "running" | "paused" | "stopp
 /** "paused" still owns the beam session and keeps the recipe locked. */
 export const exposureBusy = (phase: ExposurePhase) => ["preparing", "running", "paused", "stopping"].includes(phase);
 export type ExposureViewPhase = "idle" | "queued" | "scanning" | "completed" | "stopped" | "error";
+type ProfileImageReview = {owner: string; capture: {image: string; bounds: ROIRequest | null; displayBounds?: ROIRequest} | null};
 export interface MillingMatchReport {
   pass: number;
   trackedAxes: ("x" | "y")[];
@@ -64,6 +67,7 @@ export interface ExposureState {
   millingProgress: MillingProgress | null;
   profileSeries: Record<string, ProfileSeries | undefined>;
   profileExpandedKey: string | null;
+  profileImageReview: ProfileImageReview | null;
   /** Saved gray layer profile availability and detected transitions, published by each mounted Profile card per scope key. */
   profileGates: Record<string, ProfileGateState | undefined>;
   /**
@@ -87,8 +91,14 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSeries: {}, profileExpandedKey: null, profileGates: {}, profileHighlight: null,
+  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileGates: {}, profileHighlight: null,
 };
+
+export function selectProfileImageReview({exposure, scan}: {exposure: ExposureState; scan: {phase: ScanPhase}}) {
+  if (exposureBusy(exposure.phase) || exposure.viewPhase === "queued" || exposure.viewPhase === "scanning" ||
+      scan.phase === "running" || scan.phase === "stopping") return null;
+  return exposure.profileImageReview;
+}
 
 type ExposurePreviewState = {exposure: ExposureState; processing: Pick<ProcessingState, "instances">};
 export const selectExposurePreview = createSelector(
@@ -97,6 +107,12 @@ export const selectExposurePreview = createSelector(
   (nodes, instances) => nodes.filter(node => instances[node.id.replace(/:\d+:exposure$/, "")]?.roi),
 );
 const slice = createSlice({ name: "exposure", initialState, reducers: {
+  showProfileImageReview(s, a: PayloadAction<ProfileImageReview>) {
+    s.profileImageReview = a.payload;
+  },
+  closeProfileImageReview(s, a: PayloadAction<string>) {
+    if (s.profileImageReview?.owner === a.payload) s.profileImageReview = null;
+  },
   setMillingChangeThresholdPercent(s, a: PayloadAction<number>) {
     if (Number.isFinite(a.payload)) s.millingChangeThresholdPercent = Math.max(0, Math.min(100, Math.round(a.payload)));
   },
@@ -173,6 +189,11 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   profileSampleRecorded(s, a: PayloadAction<{key: string; sample: ProfileSample}>) {
     const series = s.profileSeries[a.payload.key];
     if (series) recordProfileSample(series, a.payload.sample);
+  },
+  profileSnapshotAttached(s, a: PayloadAction<{key: string; snapshot: NonNullable<ProfileSample["snapshot"]>} & ({pass: number} | {replayIndex: number})>) {
+    const sample = s.profileSeries[a.payload.key]?.samples.find(item => "pass" in a.payload
+      ? "pass" in item && item.pass === a.payload.pass : "replayIndex" in item && item.replayIndex === a.payload.replayIndex);
+    if (sample) sample.snapshot = a.payload.snapshot;
   },
   millingProgressStarted(s) {
     s.millingProgress = {stage: "preparing", pass: 0, totalPasses: 0, frames: 0, captured: 0,
@@ -300,5 +321,6 @@ export const { setSimulationEndpoint, simulationEndpointStatus, setProfileCreati
   exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  setProfileExpanded, profileGatePublished, profileHighlightSet, profileRunStarted, profileSampleRecorded } = slice.actions;
+  setProfileExpanded, profileGatePublished, profileHighlightSet, profileRunStarted, profileSampleRecorded, profileSnapshotAttached,
+  showProfileImageReview, closeProfileImageReview } = slice.actions;
 export default slice.reducer;

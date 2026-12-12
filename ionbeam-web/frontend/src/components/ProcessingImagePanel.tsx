@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAppSelector } from "../store";
+import { selectProfileImageReview } from "../store/exposureSlice";
 import { useTranslation } from "../i18n";
 import { placeCompletedScan, type ImagePanelLayout } from "../lib/imagePanelLayout";
 import { Icon } from "./Icon";
 import { ImagePanelGrid } from "./ImagePanelGrid";
 import { ImagePanelLayoutControls } from "./ImagePanelLayoutControls";
 
+function loadImage(source: string, errorMessage: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error(errorMessage));
+    image.src = source;
+  });
+}
+
 /** Freeze the displayed pixels and pattern shapes without touching acquisition. */
 export async function captureProcessingCanvas(root: HTMLElement): Promise<string | null> {
   const wrap = root.querySelector<HTMLElement>(".roi-canvas-wrap");
-  const base = wrap?.querySelector<HTMLCanvasElement>(".roi-canvas-layer--base");
+  const base = wrap?.querySelector<HTMLCanvasElement>("canvas.roi-canvas-layer--base-canvas");
   if (!wrap || !base || !base.width || !base.height) return null;
   const copy = document.createElement("canvas");
   copy.width = base.width;
@@ -36,12 +46,9 @@ export async function captureProcessingCanvas(root: HTMLElement): Promise<string
     clone.setAttribute("width", String(copy.width));
     clone.setAttribute("height", String(copy.height));
     const svg = new XMLSerializer().serializeToString(clone);
-    await new Promise<void>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => { context.drawImage(image, 0, 0, copy.width, copy.height); resolve(); };
-      image.onerror = () => reject(new Error("Could not capture the Processing pattern overlay"));
-      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    });
+    const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+      "Could not capture the Processing pattern overlay");
+    context.drawImage(image, 0, 0, copy.width, copy.height);
   }
   const scale = root.querySelector<HTMLElement>(".canvas-image-scale");
   const fraction = Number(scale?.dataset.scaleFraction);
@@ -66,6 +73,7 @@ export function ProcessingImagePanel({ children, headerHost, capture = capturePr
 }) {
   const { t } = useTranslation();
   const phase = useAppSelector((s) => s.scan.phase);
+  const review = useAppSelector(selectProfileImageReview);
   const [layout, setLayout] = useState<ImagePanelLayout>(1);
   const [locked, setLocked] = useState(true);
   const [slots, setSlots] = useState<Array<string | null>>([null]);
@@ -79,6 +87,7 @@ export function ProcessingImagePanel({ children, headerHost, capture = capturePr
   state.current = { layout, slots, selected, target, locked };
   const pending = useRef(false);
   const mounted = useRef(true);
+  const autoSplitForReview = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const split = useCallback(async () => {
     if (pending.current || state.current.layout !== 1) return;
@@ -102,6 +111,22 @@ export function ProcessingImagePanel({ children, headerHost, capture = capturePr
       if (mounted.current) setBusy(false);
     }
   }, [capture]);
+  // Choosing Link on the Profile card does what the Split button does: freeze the current canvas as
+  // "Previous scan" and keep the live ROI canvas as the target. The saved capture is then drawn by the
+  // ROI canvas itself as a LiveView window, so nothing but the normal panes is rendered here.
+  useEffect(() => {
+    if (!review) {
+      if (autoSplitForReview.current) {
+        autoSplitForReview.current = false;
+        setSlots([null]); setLayout(1); setTarget(0); setSelected(0);
+      }
+      return;
+    }
+    if (state.current.layout === 1) {
+      autoSplitForReview.current = true;
+      void split();
+    }
+  }, [review?.owner, split]);
   const previousPhase = useRef(phase);
   useEffect(() => {
     const before = previousPhase.current;

@@ -226,6 +226,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileActionCut": "切斷",
   "processing.customPatterns.profileTargetLinkUnavailable": "尚未定義連結規則；選擇連結時無法播放或儲存控制器。",
   "processing.customPatterns.profileActionLink": "連結",
+  "processing.customPatterns.profileSavedCapture": "剖面感興趣區域影像",
+  "processing.customPatterns.profileNoCapture": "此剖面沒有擷取影像",
   "processing.customPatterns.profileMeasurement": "量測",
   "processing.customPatterns.profileMaterial": "材料",
   "processing.customPatterns.profileClosestMaterial": "最接近的配對",

@@ -30,6 +30,8 @@ import {
   stepTowardTargetGray,
 } from "../lib/roiTargetGray";
 import { useAppDispatch, useAppSelector, useWorkspaceActive, useAppWorkspace } from "../store";
+import { selectProfileImageReview } from "../store/exposureSlice";
+import { scansUseHardware } from "../lib/takeoverTiming";
 import type { ROIRequest } from "../types/api";
 import { clearBitmapSelectionCache } from "../lib/bitmapVector";
 import { grayScaleSelectionContains, type GrayScaleSelection } from "../lib/grayScaleSelection";
@@ -42,6 +44,7 @@ import {
   ROI_AXIS_FONT,
   canvasPointToWorld,
   imageWorldBounds,
+  profileLiveViewRect,
   clampCanvasPointToViewport,
   clampViewportCoordinate,
   viewportBounds,
@@ -150,6 +153,13 @@ export function ROIEditor({
   const tr = useTranslation();
   const { t } = tr;
   const roi = useAppSelector((s) => s.scan.roi);
+  const review = useAppSelector(selectProfileImageReview);
+  const simulated = useAppSelector(s => !scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
+  const profileCapture = processingPreview && !roi.calibration_enabled ? review?.capture : null;
+  const viewZoom = useAppSelector(s => s.exposure.viewZoom);
+  // Same placement as the live LiveView window: source bounds x Zoom, shrunk to fit in simulation.
+  const profileRect = profileCapture ? profileLiveViewRect(roi, profileCapture.bounds, viewZoom,
+    simulated || profileCapture.bounds === null) : null;
   const processingPatterns = useAppSelector((s) => s.processing);
   const milling = useAppSelector(s => s.exposure.mode === "milling") && Boolean(processingPreview);
   const millingROI = milling && Boolean(processingPatterns.instances[processingPatterns.activeKey ?? ""]?.roi);
@@ -2057,7 +2067,19 @@ export function ROIEditor({
             sampleGrayAtClient: rawGrayAtClient,
             imageDataUrl: () => rawCanvasRef.current?.toDataURL("image/png") ?? null,
           })}
-          {milling && <LiveViewCanvas contrastHost={liveContrastHost} toolsHost={liveToolsHost}
+          {profileCapture && profileRect ? <div className="milling-live-layer">
+            <div className="milling-live-window roi-profile-capture"
+              style={{
+                left: `${profileRect.left / ROI_CANVAS_EDGE * 100}%`,
+                top: `${profileRect.top / ROI_CANVAS_EDGE * 100}%`,
+                width: `${profileRect.width / ROI_CANVAS_EDGE * 100}%`,
+                height: `${profileRect.height / ROI_CANVAS_EDGE * 100}%`,
+              }}>
+              <img src={profileCapture.image} alt={t("processing.customPatterns.profileSavedCapture")} draggable={false}
+                style={{ objectFit: profileCapture.bounds ? "fill" : "contain" }} />
+              <span>LiveView · {viewZoom}×</span>
+            </div>
+          </div> : milling && <LiveViewCanvas contrastHost={liveContrastHost} toolsHost={liveToolsHost}
             pointerWorld={(x,y)=>toDut(canvasPointFromClient(x,y,true))} />}
           {ctrlCursor && !roi.calibration_enabled && (
               <span

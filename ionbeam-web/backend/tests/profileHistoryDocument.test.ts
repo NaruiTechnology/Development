@@ -1,9 +1,79 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readFileSync} from "node:fs";
+import path from "node:path";
 import type { Express, Request, Response } from "express";
 import { ConfigError } from "../src/configManager";
 import { registerProfileAdminRoutes } from "../src/profileAdminRoutes";
 import { parseProfileDocument } from "../src/profileHistoryRoutes";
+const image = `data:image/png;base64,${readFileSync(path.resolve(__dirname, "../../../unitest/Profile/9.png")).toString("base64")}`;
+
+test("profile snapshots preserve calibrated bounds and reject invalid data", async () => {
+  const {roundProfileDocument} = await import("../src/profileHistoryRoutes");
+  const snapshot = {image, source: "liveview", width: 168, height: 139,
+    bounds: {x_start: 0.001234, x_end: 0.012345, y_start: 1.000001, y_end: 1.02},
+    displayBounds: {x_start: 1.00001, x_end: 1.12345, y_start: 2.00001, y_end: 2.12345}};
+  const parsed = parseProfileDocument({samples: [sample(0, {snapshot})]});
+  assert.deepEqual((roundProfileDocument(parsed) as typeof parsed).samples[0].snapshot, snapshot);
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...snapshot, image: "bad"}})]}));
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...snapshot, image: "data:image/png;base64,AQIDBA=="}})]}));
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...snapshot, width: 167}})]}));
+  const corrupt = Buffer.from(image.slice("data:image/png;base64,".length), "base64");
+  corrupt[50] ^= 1;
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...snapshot,
+    image: `data:image/png;base64,${corrupt.toString("base64")}`}})]}), "PNG chunk checksum must match");
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...snapshot, bounds: {...snapshot.bounds, x_end: 0}}})]}));
+});
+
+test("fixture data stays attached to its replay frame and simulated pass", () => {
+  const data = image;
+  const fixtureSnapshot = {id: "01234567-89ab-4cde-8123-456789abcdef", source: "fixture", fixtureName: "1.png",
+    image: data, width: 168, height: 139, bounds: null};
+  const replay = parseProfileDocument({samples: [sample(0, {imageData: data, imageWidth: 168, imageHeight: 139, snapshot: fixtureSnapshot})]});
+  assert.equal((replay.samples[0] as {imageData?: string}).imageData, data);
+  assert.deepEqual(replay.samples[0].snapshot, fixtureSnapshot, "a fixture stores no invented physical bounds");
+  assert.throws(() => parseProfileDocument({samples: [sample(0, {snapshot: {...fixtureSnapshot, fixtureName: "../1.png"}})]}));
+  const live = {pass: 3, estimatedDepthNM: null, grayLevel: 63, ...contrast, regions: [], fixtureImage: {name: "9.png", data}};
+  const parsed = parseProfileDocument({samples: [live]});
+  assert.deepEqual(parsed.samples[0].fixtureImage, live.fixtureImage);
+  assert.throws(() => parseProfileDocument({samples: [{...live, fixtureImage: {name: "../9.png", data}}]}));
+  const frames = Array.from({length: 11}, (_, index) => {
+    const name = `${index + 1}.png`;
+    const data = `data:image/png;base64,${readFileSync(path.resolve(__dirname, `../../../unitest/Profile/${name}`)).toString("base64")}`;
+    return sample(index, {image: name, imageData: data, imageWidth: 168, imageHeight: 139});
+  });
+  assert.equal(parseProfileDocument({samples: frames}).samples.length, 11, "all supplied fixture PNGs remain valid");
+});
+
+test("runtime snapshot route saves a validated capture for its equipment scope", async () => {
+  const {registerProfileHistoryRoutes} = await import("../src/profileHistoryRoutes");
+  const handlers = new Map<string, (req: Request, res: Response) => Promise<void>>();
+  const app = Object.fromEntries(["get", "put", "post"].map(method => [method,
+    (path: string, _auth: unknown, handler: never) => handlers.set(`${method} ${path}`, handler)])) as unknown as Express;
+  let payload: Record<string, unknown> | undefined;
+  registerProfileHistoryRoutes(app, (() => undefined) as never, (res, error) => res.status(422).json({error}),
+    async (_sql, input) => { payload = input as Record<string, unknown>; return "1"; });
+  let status = 200;
+  const res = {sendStatus(code: number) { status = code; return this; }, status(code: number) { status = code; return this; },
+    json() { return this; }} as unknown as Response;
+  const body = {id: "01234567-89ab-4cde-8123-456789abcdef", equipmentId: 3, region: "Glasgow",
+    technologyNode: "7nm", patternKey: "profile", pass: 2,
+    snapshot: {image, width: 168, height: 139,
+      bounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}}};
+  const route = handlers.get("post /api/processing/profile-history/snapshots")!;
+  await route({body} as Request, res);
+  assert.equal(status, 201);
+  assert.equal(payload?.equipment, 3);
+  assert.deepEqual(payload?.snapshot, body.snapshot);
+  await route({body: {...body, pass: -1}} as Request, res);
+  assert.equal(status, 422);
+  const target = handlers.get("put /api/processing/profile-history/snapshots/:id/target")!;
+  const selection = {...body, centerXUm: 0.5, centerYUm: 0.5, diameterNM: 2.9, verifiedWidthNM: 10, widthSource: "measured"};
+  await target({params: {id: body.id}, body: selection} as unknown as Request, res);
+  assert.equal(status, 204);
+  await target({params: {id: body.id}, body: {...selection, diameterNM: 3}} as unknown as Request, res);
+  assert.equal(status, 422, "30 percent is excluded");
+});
 
 const contrast = { referenceRelativeGray: -3, contrastJump: 1.5, referenceThreshold: 4 };
 const sample = (replayIndex: number, extra: Record<string, unknown> = {}) => ({
@@ -145,6 +215,7 @@ test("an unchanged saved plot answers a conditional read with 304", async () => 
   const app = {
     get: (path: string, _authorize: unknown, handler: never) => handlers.set(`get ${path}`, handler),
     put: (path: string, _authorize: unknown, handler: never) => handlers.set(`put ${path}`, handler),
+    post: (path: string, _authorize: unknown, handler: never) => handlers.set(`post ${path}`, handler),
   } as unknown as Express;
   const calls: {sql: string; payload: Record<string, unknown>}[] = [];
   let stored: {version: string; document: unknown} | null = null;

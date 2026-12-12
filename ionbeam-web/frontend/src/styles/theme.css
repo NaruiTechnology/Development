@@ -8910,6 +8910,8 @@ body {
 .milling-live-layer { position: absolute; inset: 0; z-index: 25; pointer-events: none; }
 .milling-live-layer > canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; pointer-events: none; }
 .milling-live-window { position: absolute; border: 1px solid #7fff00; box-sizing: border-box; pointer-events: auto; cursor: move; touch-action: none; }
+.milling-live-window.roi-profile-capture { pointer-events: none; }
+.roi-profile-capture > img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .milling-live-window > span { position: absolute; left: 0; bottom: 100%; color: #7fff00; font: 10px monospace; white-space: nowrap; text-shadow: 0 1px 2px black; pointer-events: none; }
 
 .milling-contrast-upper .level-wedge__hist path { fill: lawngreen; }
@@ -9444,3 +9446,10 @@ body {
 .custom-pattern-tile:focus-visible { outline: 2px solid #5fb8ff; outline-offset: 2px; }
 .custom-pattern-tile__badge { position: absolute; top: 4px; right: 4px; display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; background: #2e9e5b; color: #fff; }
 .custom-pattern-tile__badge .icon { width: 11px; height: 11px; }
+.profile-link-dialog__backdrop { z-index: 1200; }
+.profile-link-dialog { width: min(960px, 96vw); max-height: 94vh; display: flex; flex-direction: column; }
+.profile-link-dialog .modal__body { overflow: auto; }
+.profile-link-dialog__viewport { overflow: auto; max-height: 65vh; max-width: 100%; }
+.profile-link-dialog__canvas-wrap { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; line-height: 0; }
+.profile-link-dialog__canvas-wrap canvas { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; }
+.profile-link-dialog__overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }

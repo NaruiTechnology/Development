@@ -218,6 +218,8 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileActionCut": "切断",
   "processing.customPatterns.profileTargetLinkUnavailable": "尚未定义连接规则；选择连接时无法播放或保存控制器。",
   "processing.customPatterns.profileActionLink": "连接",
+  "processing.customPatterns.profileSavedCapture": "剖面感兴趣区域图像",
+  "processing.customPatterns.profileNoCapture": "此剖面没有采集图像",
   "processing.customPatterns.profileMeasurement": "测量",
   "processing.customPatterns.profileMaterial": "材料",
   "processing.customPatterns.profileClosestMaterial": "最接近的匹配",

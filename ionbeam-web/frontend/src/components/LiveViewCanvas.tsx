@@ -3,18 +3,20 @@ import { sharpenGrayImage } from "../lib/sharpenGray";
 import { CHANGE_ZERO, LIVE_FULL_SCALE, liveAutoLevels, liveChanges, liveStatistics, normalizedLiveGray, retainLiveContrast } from "../lib/liveContrast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useAppSelector } from "../store";
+import { useAppSelector, useAppWorkspace } from "../store";
 import { useTranslation } from "../i18n";
 import { useLevelSetting } from "../hooks/useLevelSetting";
 import { levelGray, type ResolvedLevels } from "../lib/displayLevels";
 import { liveViewWindow, defaultLiveViewOffset, circularLiveViewBounds, millingPreviewCoverage, millingDisplaySamples } from "../lib/millingLiveView";
 import { imageWorldBounds, viewportBounds, worldToCanvasX, worldToCanvasY } from "../lib/roiGeometry";
 import { LevelWedge } from "./LevelWedge";
+import { LIVE_VIEW_CAPTURE_EVENT, type LiveViewCaptureRequest } from "../lib/liveViewCapture";
 
 type Point = {x:number;y:number};
 /** Transparent, detector-only preview. Dragging relocates its display, never the milling path. */
 export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contrastHost: HTMLElement|null; toolsHost:HTMLElement|null; pointerWorld:(x:number,y:number)=>Point}) {
   const {t}=useTranslation();
+  const workspace=useAppWorkspace();
   const roi=useAppSelector(s=>s.scan.roi),patterns=useAppSelector(s=>s.processing);
   const threshold=useAppSelector(s=>s.exposure.millingChangeThresholdPercent);
   const zoom=useAppSelector(s=>s.exposure.viewZoom),rawFrame=useAppSelector(s=>s.image.millingFrame);
@@ -146,6 +148,26 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
     ctx.drawImage(scratch,cx(window.x_start),cy(window.y_start),cx(window.x_end)-cx(window.x_start),cy(window.y_end)-cy(window.y_start));
     ctx.restore();
   },[frame,display,threshold,sharpness,levels.low,levels.high,deltaEnhancementAvailable,shapeKey,zoom,offset,roi,effectiveMode,changes,selectedStats,band[0],band[1],bandEnabled,strength,minimumWindow]);
+  useEffect(() => {
+    const capture = (event: Event) => {
+      const request = (event as CustomEvent<LiveViewCaptureRequest>).detail;
+      const canvas = canvasRef.current;
+      if (!request || request.workspace !== workspace || !canvas || !frame?.passComplete || frame.key !== request.key || frame.revision !== request.revision ||
+          !window || !source || !display || !frame.valid.some(Boolean) || !frame.counts.some(count => count > 0)) return;
+      const left = Math.floor(cx(window.x_start)), top = Math.floor(cy(window.y_start));
+      const right = Math.ceil(cx(window.x_end)), bottom = Math.ceil(cy(window.y_end));
+      if (left < 0 || top < 0 || right > canvas.width || bottom > canvas.height || right <= left || bottom <= top) return;
+      const copy = document.createElement("canvas");
+      copy.width = right - left; copy.height = bottom - top;
+      const context = copy.getContext("2d");
+      if (!context) return;
+      context.drawImage(canvas, left, top, copy.width, copy.height, 0, 0, copy.width, copy.height);
+      request.reply({image: copy.toDataURL("image/png"), width: copy.width, height: copy.height,
+        bounds: {...source}, displayBounds: {...window}});
+    };
+    globalThis.window.addEventListener(LIVE_VIEW_CAPTURE_EVENT, capture);
+    return () => globalThis.window.removeEventListener(LIVE_VIEW_CAPTURE_EVENT, capture);
+  }, [workspace, frame, display, shapeKey, zoom, offset, roi]);
   return <>
     <div className="milling-live-layer" aria-label="LiveViewCanvas">
       <canvas ref={canvasRef} width={640} height={640} aria-label="Milling spot feedback image" />

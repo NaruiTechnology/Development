@@ -43,10 +43,15 @@ export interface ProfileMeasurement extends ProfileContrast {
   alignmentUnavailable?: true;
   /** Saved material choices. When omitted, match against the current catalogue. */
   materialMatches?: string[];
+  /** Simulation-only fixture used to produce this measurement. */
+  fixtureImage?: {name: string; data: string; width?: number; height?: number};
+  /** Raw detector image and calibrated capture bounds at a metal-layer onset. */
+  snapshot?: {id?: string; source?: "liveview" | "fixture"; fixtureName?: string; image: string; width: number; height: number; bounds: {x_start: number; x_end: number; y_start: number; y_end: number} | null;
+    displayBounds?: {x_start: number; x_end: number; y_start: number; y_end: number}};
 }
 
 export type ProfileSample = ProfileMeasurement & (
-  {image: string; replayIndex: number; recordedDepthNM: number | null; technologyNodeNM?: number} |
+  {image: string; imageData?: string; imageWidth?: number; imageHeight?: number; replayIndex: number; recordedDepthNM: number | null; technologyNodeNM?: number} |
   {pass: number; estimatedDepthNM: number | null; cumulativeDose?: number | null});
 
 function median(values: number[]): number {
@@ -259,6 +264,15 @@ export function profileTransitionEvidence(samples: readonly ProfileSample[], ind
   return regional && {kind: "regional", score: regional.score, confirmed: true};
 }
 
+/** Inspect the current and preceding sample: persistence evidence can arrive one frame later. */
+export function profileSnapshotCandidateIndices(samples: readonly ProfileSample[], metalOnsets: readonly boolean[]): number[] {
+  const candidates: number[] = [];
+  for (let index = Math.max(0, samples.length - 2); index < samples.length; index++) {
+    if (metalOnsets[index] || profileTransitionEvidence(samples, index)) candidates.push(index);
+  }
+  return candidates;
+}
+
 export interface ProfileMetalContrast {
   /** Bright lines relative to the dark floor, peak / floor. */
   ratio: number;
@@ -351,8 +365,8 @@ async function profileResponse(path: string, signal: AbortSignal) {
   return response;
 }
 
-async function pngPixels(response: Response, signal: AbortSignal) {
-  const bitmap = await createImageBitmap(await response.blob());
+async function pngPixels(blob: Blob, signal: AbortSignal) {
+  const bitmap = await createImageBitmap(blob);
   try {
     signal.throwIfAborted();
     const scale = Math.min(1, MAX_ANALYSIS_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -367,10 +381,21 @@ async function pngPixels(response: Response, signal: AbortSignal) {
     const gray = new Float64Array(data.length / 4);
     for (let index = 0, offset = 0; index < gray.length; index++, offset += 4)
       gray[index] = (0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2]) * data[offset + 3] / 255;
-    return {gray, width: canvas.width, height: canvas.height};
+    return {gray, width: canvas.width, height: canvas.height, sourceWidth: bitmap.width, sourceHeight: bitmap.height};
   } finally {
     bitmap.close();
   }
+}
+
+async function fixtureFrame(response: Response, signal: AbortSignal) {
+  const blob = await response.blob();
+  const [decoded, buffer] = await Promise.all([pngPixels(blob, signal), blob.arrayBuffer()]);
+  signal.throwIfAborted();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 8192)
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  return {...decoded, imageData: `data:image/png;base64,${btoa(binary)}`};
 }
 
 function waitForNextImage(signal: AbortSignal) {
@@ -394,12 +419,12 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
   const repeatCount = Number.isSafeInteger(repeat) ? Math.min(1000, Math.max(1, repeat)) : 1;
   // Repeated cycles reuse decoded frames instead of downloading and decoding every PNG again.
   // Measurements are still taken per cycle because the comparison carries state between frames.
-  const decoded = repeatCount > 1 ? new Map<number, ReturnType<typeof pngPixels>>() : null;
+  const decoded = repeatCount > 1 ? new Map<number, ReturnType<typeof fixtureFrame>>() : null;
   const frame = (index: number) => {
     const cached = decoded?.get(index);
     if (cached) return cached;
     const loading = profileResponse(`/${encodeURIComponent(images[index])}`, signal)
-      .then(response => pngPixels(response, signal));
+      .then(response => fixtureFrame(response, signal));
     // A prefetched frame can fail after Stop; the awaiting loop reports errors, not the prefetch.
     loading.catch(() => {});
     decoded?.set(index, loading);
@@ -408,9 +433,9 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
   let next = frame(0);
   for (let cycle = 0; cycle < repeatCount; cycle++) {
     for (const [index, name] of images.entries()) {
-      const {gray, width, height} = await next;
+      const {gray, width, height, sourceWidth, sourceHeight, imageData} = await next;
       onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
-        ...comparison.measure(gray, width, height)});
+        imageData, imageWidth: sourceWidth, imageHeight: sourceHeight, ...comparison.measure(gray, width, height)});
       if (index + 1 < images.length || cycle + 1 < repeatCount) {
         // Fetch and decode the next frame while the replay interval elapses.
         next = frame((index + 1) % images.length);
@@ -425,11 +450,12 @@ export async function loadVirtualProfileSpecimen(signal: AbortSignal) {
   const {images} = await (await profileResponse("", signal)).json() as {images: string[]};
   if (!images.length) throw new Error("No Profile specimen images are available.");
   const frames = await Promise.all(images.map(name => profileResponse(`/${encodeURIComponent(name)}`, signal)
-    .then(response => pngPixels(response, signal))));
+    .then(response => fixtureFrame(response, signal))));
   const comparison = new ProfileComparison();
   return {count: frames.length, measure(pass: number, passesPerFrame: number) {
     const index = Math.min(frames.length - 1, Math.floor(pass / passesPerFrame));
     const frame = frames[index];
-    return {frame: index + 1, measurement: comparison.measure(frame.gray, frame.width, frame.height)};
+    return {frame: index + 1, image: images[index], imageData: frame.imageData, imageWidth: frame.sourceWidth, imageHeight: frame.sourceHeight,
+      measurement: comparison.measure(frame.gray, frame.width, frame.height)};
   }};
 }

@@ -1,6 +1,7 @@
 import type {Express, Request, RequestHandler, Response} from "express";
 import {queryAdminStoredStrict} from "./adminDbRepository";
 import {ConfigError} from "./configManager";
+import {inflateSync} from "node:zlib";
 
 type Fields = Record<string, unknown>;
 
@@ -12,7 +13,7 @@ export function roundProfileDocument(value: unknown, replayDepth = false, preser
   if (Array.isArray(value)) return value.map(item => roundProfileDocument(item));
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key, roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step")), (key === "cumulativeDose" || key === "doseGuard" || key === "tolerance")),
+      key, key === "snapshot" ? item : roundProfileDocument(item, key === "replayDepth" || (replayDepth && (key === "first" || key === "step")), (key === "cumulativeDose" || key === "doseGuard" || key === "tolerance")),
     ]));
   }
   if (replayDepth && typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
@@ -56,6 +57,74 @@ function structure(value: unknown) {
   return {floor, peak, brightFraction};
 }
 
+function pngData(value: unknown, expectedWidth?: unknown, expectedHeight?: unknown): string {
+  if (typeof value !== "string" || value.length > 2_000_000 ||
+      !/^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) invalidDocument();
+  const bytes = Buffer.from(value.slice("data:image/png;base64,".length), "base64");
+  if (bytes.length < 57 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) invalidDocument();
+  let offset = 8, width = 0, height = 0, sawHeader = false, sawEnd = false;
+  const imageChunks: Buffer[] = [];
+  while (offset + 12 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset), end = offset + 12 + length;
+    if (end > bytes.length) invalidDocument();
+    const type = bytes.toString("ascii", offset + 4, offset + 8);
+    let crc = 0xffffffff;
+    for (let i = offset + 4; i < offset + 8 + length; i++) {
+      crc ^= bytes[i];
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    if (((crc ^ 0xffffffff) >>> 0) !== bytes.readUInt32BE(offset + 8 + length)) invalidDocument();
+    if (!sawHeader) {
+      if (type !== "IHDR" || length !== 13) invalidDocument();
+      width = bytes.readUInt32BE(offset + 8); height = bytes.readUInt32BE(offset + 12);
+      if (width < 1 || width > 2048 || height < 1 || height > 2048) invalidDocument();
+      sawHeader = true;
+    } else if (type === "IHDR") invalidDocument();
+    if (type === "IDAT") imageChunks.push(bytes.subarray(offset + 8, offset + 8 + length));
+    if (type === "IEND") { if (length !== 0 || end !== bytes.length) invalidDocument(); sawEnd = true; break; }
+    offset = end;
+  }
+  if (!sawEnd || !imageChunks.length || (expectedWidth !== undefined && expectedWidth !== width) ||
+      (expectedHeight !== undefined && expectedHeight !== height)) invalidDocument();
+  try { if (!inflateSync(Buffer.concat(imageChunks), {maxOutputLength: width * height * 8 + height * 8 + 65536}).length) invalidDocument(); }
+  catch { invalidDocument(); }
+  return value;
+}
+
+function fixtureImage(value: unknown) {
+  const fields = object(value);
+  if (typeof fields.name !== "string" || !/^[^/\\]{1,240}\.png$/i.test(fields.name)) invalidDocument();
+  if ((fields.width !== undefined || fields.height !== undefined) &&
+      (!Number.isSafeInteger(fields.width) || !Number.isSafeInteger(fields.height) ||
+       (fields.width as number) < 1 || (fields.width as number) > 2048 ||
+       (fields.height as number) < 1 || (fields.height as number) > 2048)) invalidDocument();
+  return {name: fields.name, data: pngData(fields.data, fields.width, fields.height),
+    ...(fields.width === undefined ? {} : {width: fields.width, height: fields.height})};
+}
+
+function captureBounds(value: unknown) {
+  const {x_start, x_end, y_start, y_end} = object(value);
+  if (![x_start, x_end, y_start, y_end].every(v => typeof v === "number" && Number.isFinite(v)) ||
+      (x_start as number) >= (x_end as number) || (y_start as number) >= (y_end as number)) invalidDocument();
+  return {x_start, x_end, y_start, y_end};
+}
+
+function snapshot(value: unknown) {
+  const fields = object(value);
+  const bounds = fields.source === "fixture" && fields.bounds === null ? null : captureBounds(fields.bounds);
+  const {image, width, height, id} = fields;
+  if (fields.source !== undefined && fields.source !== "liveview" && fields.source !== "fixture") invalidDocument();
+  if (fields.source === "fixture" && (typeof fields.fixtureName !== "string" || !/^[^/\\]{1,240}\.png$/i.test(fields.fixtureName))) invalidDocument();
+  if (fields.source !== "fixture" && fields.fixtureName !== undefined) invalidDocument();
+  if (id !== undefined && (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) invalidDocument();
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+      (width as number) < 1 || (width as number) > 2048 || (height as number) < 1 || (height as number) > 2048) invalidDocument();
+  const encoded = pngData(image, width, height);
+  return {...(id === undefined ? {} : {id}), ...(fields.source === undefined ? {} : {source: fields.source}),
+    ...(fields.source === "fixture" ? {fixtureName: fields.fixtureName} : {}), image: encoded, width, height, bounds,
+    ...(fields.displayBounds === undefined ? {} : {displayBounds: captureBounds(fields.displayBounds)})};
+}
+
 export function parseProfileDocument(value: unknown) {
   const {samples, replayDepth, patternKey, controller} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
@@ -74,10 +143,18 @@ export function parseProfileDocument(value: unknown) {
       matches.some(name => typeof name !== "string" || !name.trim() || name.length > 200))) invalidDocument();
     const sample = {...contrast(fields), ...(matches === undefined ? {} : {materialMatches: matches}), grayLevel: measurement(fields.grayLevel, 0, 255),
       regions: regions.map(contrast), ...(fields.structure == null ? {} : {structure: structure(fields.structure)}),
+      ...(fields.fixtureImage === undefined ? {} : {fixtureImage: fixtureImage(fields.fixtureImage)}),
+      ...(fields.snapshot === undefined ? {} : {snapshot: snapshot(fields.snapshot)}),
       ...(alignmentUnavailable === true ? {alignmentUnavailable: true} : {})};
     if (replay) {
       if (typeof image !== "string" || !/^[^/\\]{1,240}\.png$/i.test(image)) invalidDocument();
-      return {...sample, image, replayIndex: index, recordedDepthNM: measurement(fields.recordedDepthNM, 0),
+      if ((fields.imageWidth !== undefined || fields.imageHeight !== undefined) &&
+          (!Number.isSafeInteger(fields.imageWidth) || !Number.isSafeInteger(fields.imageHeight) ||
+           (fields.imageWidth as number) < 1 || (fields.imageWidth as number) > 2048 ||
+           (fields.imageHeight as number) < 1 || (fields.imageHeight as number) > 2048)) invalidDocument();
+      return {...sample, image, ...(fields.imageData === undefined ? {} : {imageData: pngData(fields.imageData, fields.imageWidth, fields.imageHeight)}),
+        ...(fields.imageWidth === undefined ? {} : {imageWidth: fields.imageWidth, imageHeight: fields.imageHeight}),
+        replayIndex: index, recordedDepthNM: measurement(fields.recordedDepthNM, 0),
         ...(technologyNodeNM == null ? {} : {technologyNodeNM: measurement(technologyNodeNM, 0)})};
     }
     return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0),
@@ -153,6 +230,72 @@ export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved 
 
 export function registerProfileHistoryRoutes(app: Express, authorize: RequestHandler,
   sendError: (res: Response, error: unknown) => void, query = queryAdminStoredStrict) {
+  app.post(`${path}/snapshots`, authorize, async (req, res) => {
+    try {
+      const scope = parseProfileScope(req.body ?? {});
+      const {id, patternKey, pass} = req.body ?? {};
+      if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+          typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200 ||
+          !Number.isSafeInteger(pass) || pass < 0 || pass > 2147483647) invalidDocument();
+      const capture = snapshot(req.body.snapshot);
+      if (capture.id !== undefined && capture.id !== id) invalidDocument();
+      const result = await query(`WITH input AS (SELECT $$payload$$ AS p), saved AS (
+        INSERT INTO ionbeam_asset.profile_runtime_snapshot
+          (id, equipment_id, region, technology_node, pattern_key, pass, snapshot)
+        SELECT (p->>'id')::uuid, equipment.id, equipment.site, p->>'technologyNode', p->>'patternKey',
+          (p->>'pass')::integer, p->'snapshot'
+        FROM input JOIN ionbeam_asset.equipment AS equipment
+          ON equipment.id = (p->>'equipment')::integer AND equipment.site = p->>'region'
+        ON CONFLICT (id) DO NOTHING RETURNING 1
+      ) SELECT count(*) FROM saved;`, {...scope, id, patternKey, pass, snapshot: capture});
+      if (result !== "1") throw new ConfigError("Equipment was not found or the snapshot already exists.", 409);
+      res.sendStatus(201);
+    } catch (error) { sendError(res, error); }
+  });
+  app.get(`${path}/snapshots`, authorize, async (req, res) => {
+    try {
+      const scope = parseProfileScope(req.query);
+      const result = await query(`SELECT COALESCE(jsonb_agg(row_to_json(capture) ORDER BY capture.created_at DESC), '[]'::jsonb)
+        FROM (SELECT s.id, s.pattern_key, s.pass, s.snapshot, s.created_at,
+          CASE WHEN t.snapshot_id IS NULL THEN NULL ELSE jsonb_build_object('centerXUm', t.center_x_um,
+            'centerYUm', t.center_y_um, 'diameterNM', t.diameter_nm, 'verifiedWidthNM', t.verified_width_nm,
+            'widthSource', t.width_source) END AS target
+          FROM ionbeam_asset.profile_runtime_snapshot s LEFT JOIN ionbeam_asset.profile_metal_target t ON t.snapshot_id = s.id,
+          (SELECT $$payload$$ AS p) input WHERE s.region = p->>'region' AND s.equipment_id = (p->>'equipment')::integer
+          AND s.technology_node = p->>'technologyNode' ORDER BY s.created_at DESC LIMIT 100) capture;`, scope);
+      res.set("Cache-Control", "no-store").json({snapshots: JSON.parse(result || "[]")});
+    } catch (error) { sendError(res, error); }
+  });
+  app.put(`${path}/snapshots/:id/target`, authorize, async (req, res) => {
+    try {
+      const scope = parseProfileScope(req.body ?? {});
+      const id = req.params.id;
+      const {centerXUm, centerYUm, diameterNM, verifiedWidthNM, widthSource} = req.body ?? {};
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+          ![centerXUm, centerYUm, diameterNM, verifiedWidthNM].every(v => typeof v === "number" && Number.isFinite(v)) ||
+          diameterNM <= 0 || verifiedWidthNM <= 0 || diameterNM >= 0.3 * verifiedWidthNM ||
+          typeof widthSource !== "string" || !widthSource.trim() || widthSource.length > 500) invalidDocument();
+      const result = await query(`WITH input AS (SELECT $$payload$$ AS p), eligible AS (
+        SELECT capture.id, p FROM ionbeam_asset.profile_runtime_snapshot capture, input
+        WHERE capture.id = (p->>'id')::uuid AND capture.equipment_id = (p->>'equipment')::integer
+          AND capture.region = p->>'region' AND capture.technology_node = p->>'technologyNode'
+          AND (p->>'centerXUm')::double precision - (p->>'diameterNM')::double precision / 2000 >= (capture.snapshot#>>'{bounds,x_start}')::double precision
+          AND (p->>'centerXUm')::double precision + (p->>'diameterNM')::double precision / 2000 <= (capture.snapshot#>>'{bounds,x_end}')::double precision
+          AND (p->>'centerYUm')::double precision - (p->>'diameterNM')::double precision / 2000 >= (capture.snapshot#>>'{bounds,y_start}')::double precision
+          AND (p->>'centerYUm')::double precision + (p->>'diameterNM')::double precision / 2000 <= (capture.snapshot#>>'{bounds,y_end}')::double precision
+      ), saved AS (
+        INSERT INTO ionbeam_asset.profile_metal_target
+          (snapshot_id, center_x_um, center_y_um, diameter_nm, verified_width_nm, width_source)
+        SELECT id, (p->>'centerXUm')::double precision, (p->>'centerYUm')::double precision,
+          (p->>'diameterNM')::double precision, (p->>'verifiedWidthNM')::double precision, p->>'widthSource' FROM eligible
+        ON CONFLICT (snapshot_id) DO UPDATE SET center_x_um = EXCLUDED.center_x_um, center_y_um = EXCLUDED.center_y_um,
+          diameter_nm = EXCLUDED.diameter_nm, verified_width_nm = EXCLUDED.verified_width_nm,
+          width_source = EXCLUDED.width_source, updated_at = now() RETURNING 1
+      ) SELECT count(*) FROM saved;`, {...scope, id, centerXUm, centerYUm, diameterNM, verifiedWidthNM, widthSource: widthSource.trim()});
+      if (result !== "1") throw new ConfigError("Snapshot was not found in this scope or the target is outside its bounds.", 404);
+      res.sendStatus(204);
+    } catch (error) { sendError(res, error); }
+  });
   app.get(path, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.query);

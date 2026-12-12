@@ -17,12 +17,13 @@ import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, prof
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
 import { profilePointReached, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
-import { buildProfileSeries, exposureBusy, profileGatePublished, profileTransitionSampleKey,
+import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
   setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
+import { ProfileLinkDialog } from "./ProfileLinkDialog";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
@@ -89,6 +90,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
+  const activeReviewOwner = useAppSelector(s => s.exposure.profileImageReview?.owner);
   const highlight = useAppSelector(s => s.exposure.profileHighlight?.key === scopeKey ? s.exposure.profileHighlight : null);
   const trackedTransitions = useMemo(() => new Set<string>(highlight?.transitions ?? []), [highlight?.transitions]);
   const tableWrap = useRef<HTMLDivElement | null>(null);
@@ -288,6 +290,98 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const guardValid = !playDoseGuard.trim() || (Number.isFinite(Number(playDoseGuard)) && Number(playDoseGuard) > 0);
   const canSave = hasScope && !pending && !busy && guardValid && (savingController || savingMaterials || hasLiveSamples) && (!savingController || targetAction !== "link");
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
+  type Snapshot = NonNullable<ProfileSample["snapshot"]>;
+  type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
+  const [runtimeCaptures, setRuntimeCaptures] = useState<RuntimeCapture[]>([]);
+  const [captureChoice, setCaptureChoice] = useState("");
+  const [captureOpenCount, setCaptureOpenCount] = useState(0);
+  const [captureStatus, setCaptureStatus] = useState("");
+  const [captureListError, setCaptureListError] = useState("");
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkImage, setLinkImage] = useState<string | null>(null);
+  useEffect(() => { setCaptureChoice(""); }, [savedSeries]);
+  useEffect(() => {
+    if (targetAction !== "link" || !hasScope) return;
+    const controller = new AbortController();
+    const url = apiUrl(`/api/processing/profile-history/snapshots?${query}`);
+    setCaptureListError("");
+    void fetch(url, {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal}).then(async response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const body = await response.json();
+      if (!controller.signal.aborted) setRuntimeCaptures(Array.isArray(body.snapshots) ? body.snapshots.filter((item: RuntimeCapture) =>
+        typeof item?.id === "string" && item.pattern_key === patternKey && typeof item.snapshot?.image === "string") : []);
+    }).catch(error => { if (!controller.signal.aborted) setCaptureListError(`Could not load runtime captures: ${error instanceof Error ? error.message : String(error)}`); });
+    return () => controller.abort();
+  }, [targetAction, hasScope, equipmentId, region, technologyNode, patternKey]);
+  const linkChoices = useMemo(() => {
+    const choices: Array<{key: string; label: string; trusted: boolean; snapshot?: Snapshot; replayImage?: string; embeddedImage?: string}> = [];
+    const append = (items: readonly ProfileSample[], source: string) => {
+      items.forEach(sample => {
+        const name = "pass" in sample ? `Pass ${sample.pass}` : `Frame ${sample.replayIndex + 1}`;
+        if (sample.snapshot?.image) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
+          label: `${source} · ${name}${sample.snapshot.source === "fixture" ? ` · ${sample.snapshot.fixtureName}` : sample.snapshot.source === "liveview" ? "" : " · legacy source unverified"}`,
+          trusted: sample.snapshot.source === "liveview" || sample.snapshot.source === "fixture", snapshot: sample.snapshot});
+        else if (sample.fixtureImage) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
+          label: `${source} · ${name} · ${sample.fixtureImage.name}`, trusted: true, embeddedImage: sample.fixtureImage.data});
+        else if ("image" in sample) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
+          label: `${source} · ${name} · ${sample.image}`, trusted: true, replayImage: sample.image, embeddedImage: sample.imageData});
+      });
+    };
+    if (savedSeries) append(savedSeries.samples, "Saved profile");
+    if (liveSeries) append(liveSeries.samples, "Live profile");
+    for (const capture of runtimeCaptures) choices.push({key: `runtime:${capture.id}`,
+      label: `Runtime capture · ${capture.snapshot.source === "fixture" ? `frame ${capture.pass + 1} · ${capture.snapshot.fixtureName}` : `pass ${capture.pass}${capture.snapshot.source === "liveview" ? "" : " · legacy source unverified"}`}`,
+      trusted: capture.snapshot.source === "liveview" || capture.snapshot.source === "fixture", snapshot: capture.snapshot});
+    return choices;
+  }, [savedSeries, liveSeries, runtimeCaptures, metalRatio]);
+  const selectedBoundary = playback.kind === "ready" ? playback.data.reference.boundaries[playTarget] : undefined;
+  const boundarySample = selectedBoundary && savedSeries ? savedSeries.samples.find((sample, index) =>
+    ("pass" in sample ? sample.pass : index) === selectedBoundary.pass) : undefined;
+  const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
+  const linkedCapture = linkChoices.find(choice => choice.key === captureChoice) ??
+    (boundaryKey ? linkChoices.find(choice => choice.key === boundaryKey && choice.trusted) :
+      linkChoices.filter(choice => choice.trusted && choice.key.startsWith("Saved profile:")).at(-1) ??
+      linkChoices.filter(choice => choice.trusted && choice.key.startsWith("Live profile:")).at(-1) ?? linkChoices.find(choice => choice.trusted));
+  const captureKey = linkedCapture?.key;
+  const captureLabel = linkedCapture?.label;
+  const snapshot = linkedCapture?.snapshot;
+  const replayImage = linkedCapture?.replayImage;
+  const embeddedImage = linkedCapture?.embeddedImage;
+  useEffect(() => () => { dispatch(closeProfileImageReview(chartId)); }, [chartId, dispatch]);
+  useEffect(() => {
+    if (targetAction !== "link" || !linkDialogOpen) return;
+    setLinkImage(null);
+    if (!captureKey) return;
+    const controller = new AbortController();
+    setCaptureStatus("Loading profile image…");
+    const load = async () => {
+      let image = snapshot?.image ?? embeddedImage;
+      if (!image && replayImage) {
+        const response = await fetch(apiUrl(`/api/processing/profile-images/${encodeURIComponent(replayImage)}`),
+          {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        image = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read image."));
+          reader.onerror = () => reject(reader.error ?? new Error("Could not read image."));
+          reader.readAsDataURL(blob);
+        });
+      }
+      if (!image?.startsWith("data:image/png;base64,")) throw new Error("The profile image is not a PNG.");
+      if (!controller.signal.aborted) {
+        const bounds = snapshot?.bounds ?? null;
+        setLinkImage(image);
+        setCaptureStatus(bounds ? `${captureLabel} loaded.` : `${captureLabel} loaded without recorded coordinates.`);
+      }
+    };
+    void load().catch(error => {
+      if (controller.signal.aborted) return;
+      setLinkImage(null);
+      setCaptureStatus(`Could not open profile image: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    return () => controller.abort();
+  }, [targetAction, linkDialogOpen, captureKey, captureLabel, snapshot, replayImage, embeddedImage, captureOpenCount]);
   const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
     const choice = overrides[profileTransitionSampleKey(sample)];
     if (choice === undefined) return sample;
@@ -707,25 +801,33 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <legend>{t("processing.customPatterns.profileGrayAnalysis")}</legend>
       <fieldset className="profile-gray__actions profile-gray__controller">
       <legend>{t("processing.customPatterns.profileController")}</legend>
+      <fieldset className="profile-gray__target-action" disabled={busy || playing}>
+        <legend>{t("processing.customPatterns.profileAction")}</legend>
+        {(["cut", "link"] as const).map(action => <label key={action}>
+          <input type="radio" name={`${chartId}-target-action`} value={action} checked={targetAction === action}
+            onClick={() => { if (action === "link" && targetAction === "link") {if (activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner)); setLinkDialogOpen(true); setCaptureOpenCount(count => count + 1);} }}
+            onChange={() => { setTargetAction(action); setPlayIndex(0); setLinkDialogOpen(action === "link"); if (activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner)); }} />
+          {t(`processing.customPatterns.profileAction${action === "cut" ? "Cut" : "Link"}`)}
+        </label>)}
+      </fieldset>
+      {targetAction === "link" && linkDialogOpen && <ProfileLinkDialog image={linkImage} onClose={() => setLinkDialogOpen(false)}
+        status={linkedCapture ? captureStatus : linkChoices.length ? "No verified LiveView image is selected for this layer. You can explicitly choose another or legacy capture." : captureListError || "No capture is available for this profile. Earlier live profiles did not save images."}>
+        {linkChoices.length > 0 && <label><span>Metal capture</span> <select className="select" aria-label="Metal capture"
+          value={linkedCapture?.key ?? ""} onChange={event => setCaptureChoice(event.target.value)}>
+          {!linkedCapture && <option value="">Select an available capture</option>}
+          {linkChoices.map(choice => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
+        </select></label>}
+      </ProfileLinkDialog>}
       {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
         <div className="profile-gray__target-row">
         <label className="profile-gray__target"><span>{t("processing.customPatterns.profileTargetBoundary")}</span> <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={playing || busy}
           value={Math.min(playTarget, playback.data.reference.boundaries.length - 1)}
-          onChange={event => { setPlayTarget(Number(event.target.value)); setPlayIndex(0); setControllerEdited(true); }}>
+          onChange={event => { setPlayTarget(Number(event.target.value)); setCaptureChoice(""); setPlayIndex(0); setControllerEdited(true); }}>
           {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
             {t("processing.customPatterns.profileBoundaryOption", {boundary: index + 1, pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
           </option>)}
         </select></label>
-        <fieldset className="profile-gray__target-action" disabled={busy || playing}>
-          <legend>{t("processing.customPatterns.profileAction")}</legend>
-          {(["cut", "link"] as const).map(action => <label key={action}>
-            <input type="radio" name={`${chartId}-target-action`} value={action} checked={targetAction === action}
-              onChange={() => { setTargetAction(action); setPlayIndex(0); }} />
-            {t(`processing.customPatterns.profileAction${action === "cut" ? "Cut" : "Link"}`)}
-          </label>)}
-        </fieldset>
         </div>
-        {targetAction === "link" && <small role="status">{t("processing.customPatterns.profileTargetLinkUnavailable")}</small>}
         <div className="profile-gray__controller-fields">
         <label><span>{t("processing.customPatterns.profileDoseTolerance")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
           value={playTolerance} disabled={playing || busy} min={0} max={100}
