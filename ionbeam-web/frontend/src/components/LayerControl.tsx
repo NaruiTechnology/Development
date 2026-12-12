@@ -102,7 +102,7 @@ function ProfileDrawing({image, status}: {
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const pixels = useRef<ImageData | null>(null);
-  const start = useRef<ImagePoint | null>(null);
+  const drag = useRef<{pointerId: number; origin: ImagePoint; moved: boolean} | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
   const [notch, setNotch] = useState<NotchRect | null>(null);
   const [edges, setEdges] = useState<NotchEdge[]>([]);
@@ -113,7 +113,7 @@ function ProfileDrawing({image, status}: {
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    pixels.current = null; start.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setError("");
+    pixels.current = null; drag.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setError("");
     if (!image) return;
     const bitmap = new Image();
     bitmap.onload = () => {
@@ -139,57 +139,89 @@ function ProfileDrawing({image, status}: {
   };
   const box = (a: ImagePoint, b: ImagePoint): NotchRect => ({x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
     width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y)});
+  const selectEdge = (selected: NotchEdge, region: NotchRect) => {
+    const dx = region.x + region.width / 2 - selected.x;
+    const dy = region.y + region.height / 2 - selected.y;
+    const radius = Math.max(3, Math.min(region.width, region.height) / 2);
+    const offset = dx * selected.nx + dy * selected.ny < 0 ? -radius : radius;
+    setEdge(selected);
+    setEnd({x: selected.x + offset * selected.nx, y: selected.y + offset * selected.ny});
+    setMode("recess");
+    setError("");
+  };
   const down = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag.current) return;
     const p = point(event);
     if (mode === "edge") {
       const tolerance = 18 * size.width / event.currentTarget.getBoundingClientRect().width;
       const nearest = edges.reduce<NotchEdge | null>((best, candidate) =>
         Math.hypot(candidate.x - p.x, candidate.y - p.y) < Math.hypot((best?.x ?? Infinity) - p.x, (best?.y ?? Infinity) - p.y) ? candidate : best, null);
-      if (!nearest || Math.hypot(nearest.x - p.x, nearest.y - p.y) > tolerance) {setError("Click one of the highlighted edge candidates."); return;}
-      setEdge(nearest); setEnd(null); setMode("recess"); setError(""); return;
+      if (!notch || !nearest || Math.hypot(nearest.x - p.x, nearest.y - p.y) > tolerance) {setError("Click one of the highlighted edge candidates."); return;}
+      selectEdge(nearest, notch);
     }
-    start.current = mode === "notch" ? p : edge;
-    if (start.current) event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {pointerId: event.pointerId, origin: p, moved: false};
+    event.currentTarget.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
-    if (!start.current) return;
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
     const p = point(event);
-    if (mode === "notch") setNotch(box(start.current, p));
-    if (mode === "recess") setEnd(p);
+    active.moved ||= p.x !== active.origin.x || p.y !== active.origin.y;
+    if (mode === "notch") setNotch(box(active.origin, p));
+    if (mode === "recess" && active.moved) setEnd(p);
   };
   const up = (event: PointerEvent<SVGSVGElement>) => {
-    if (!start.current) return;
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    drag.current = null;
     const p = point(event);
     if (mode === "notch") {
-      const next = box(start.current, p);
-      setNotch(next); setEdge(null); setEnd(null);
-      const found = pixels.current && next.width >= 4 && next.height >= 4
-        ? detectNotchEdges(pixels.current.data, size.width, size.height, next) : [];
-      setEdges(found); setMode(found.length ? "edge" : "notch");
-      setError(found.length ? "" : "No edge candidates found. Draw a larger or higher-contrast notch area.");
-    } else if (mode === "recess") setEnd(p);
-    start.current = null;
+      const next = box(active.origin, p);
+      if (!pixels.current || next.width < 4 || next.height < 4) {
+        setNotch(null);
+        setError("Draw a larger rectangle around the notch.");
+        return;
+      }
+      setNotch(next);
+      const found = detectNotchEdges(pixels.current.data, size.width, size.height, next);
+      setEdges(found);
+      const center = {x: next.x + next.width / 2, y: next.y + next.height / 2};
+      const distance = (candidate: ImagePoint) => Math.hypot(candidate.x - center.x, candidate.y - center.y);
+      const closest = found.reduce<NotchEdge | undefined>((best, candidate) =>
+        !best || distance(candidate) < distance(best) ? candidate : best, undefined);
+      const tall = next.height > next.width;
+      selectEdge(closest ?? {...center, nx: tall ? 1 : 0, ny: tall ? 0 : 1, strength: 0}, next);
+    } else if (mode === "recess" && (active.moved || p.x !== active.origin.x || p.y !== active.origin.y)) {
+      setEnd(p);
+    }
+  };
+  const cancel = (event: PointerEvent<SVGSVGElement>) => {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
   const preview = edge && end ? recessPreview(edge, end) : null;
   return <div className="layer-control__drawing">
     {image && <>
+      {size.width > 0 && <p>{mode === "notch" ? "Drag a rectangle around the notch."
+        : mode === "edge" ? "Drag from a highlighted edge to draw the recess."
+          : edge?.strength === 0 ? "No edge detected. Drag to resize the preview centered in the rectangle."
+            : "Drag to adjust the recess radius and side."}</p>}
       <label className="layer-control__zoom">Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
         value={zoom} onChange={event => setZoom(Number(event.target.value))} /> <output>{zoom}×</output></label>
       <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
         style={{width: `min(${zoom * 100}%, ${size.width * zoom}px)`}}>
         <canvas ref={canvas} aria-label="Profile image" />
         {size.width > 0 && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}
-          aria-label="Notch and recess drawing" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => {start.current = null;}}>
+          aria-label="Notch and recess drawing" onPointerDown={down} onPointerMove={move} onPointerUp={up}
+          onPointerCancel={cancel} onLostPointerCapture={cancel}>
           {notch && <rect x={notch.x} y={notch.y} width={notch.width} height={notch.height} fill="none" stroke="#ffd43b" strokeWidth={Math.max(1, size.width / 500)} />}
           {mode === "edge" && edges.map((candidate, index) => <circle key={index} cx={candidate.x} cy={candidate.y} r={Math.max(2, size.width / 240)} fill="#ffd43b" />)}
           {edge && <circle cx={edge.x} cy={edge.y} r={Math.max(3, size.width / 180)} fill="#ff3030" />}
-          {preview && <path d={preview.path} fill="rgba(255,0,0,.25)" stroke="#ff3030" strokeWidth={Math.max(1, size.width / 400)} />}
+          {preview && <path d={preview.path} fill="rgba(255,0,0,.25)" stroke="#ff3030" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
         </svg>}
       </div></div>
       <div className="layer-control__drawing-actions">
-        <button type="button" className="btn" disabled={!size.width} onClick={() => {setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}>Redraw notch</button>
-        <button type="button" className="btn" disabled={!edges.length} onClick={() => {setMode("edge"); setEdge(null); setEnd(null); setError("");}}>Choose another edge</button>
+        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}>Redraw notch</button>
+        <button type="button" className="btn" disabled={!edges.length} onClick={() => {drag.current = null; setMode("edge"); setError("");}}>Choose another edge</button>
       </div>
     </>}
     {status && <small role="status">{status}</small>}
