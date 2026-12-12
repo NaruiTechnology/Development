@@ -9527,7 +9527,15 @@ body {
   cursor: pointer;
 }
 .layer-control__zoom output { min-width: 3.5ch; text-align: end; }
-.layer-control__viewport { overflow: auto; max-height: min(320px, 60vh); min-width: 0; scrollbar-gutter: stable; }
+.layer-control__viewport {
+  overflow: auto;
+  max-height: min(320px, 60vh);
+  min-width: 0;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm, 4px);
+  background: var(--c-bg-deep);
+}
 .layer-control__canvas-wrap { position: relative; width: max-content; margin-inline: auto; line-height: 0; }
 .layer-control__canvas-wrap canvas { display: block; max-width: none; height: auto; image-rendering: pixelated; }
 .layer-control__overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
