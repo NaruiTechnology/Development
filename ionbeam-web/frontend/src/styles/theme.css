@@ -9456,10 +9456,50 @@ body {
 .layer-control__drawing p { margin: 0; }
 .layer-control__capture { display: grid; gap: 3px; min-width: 0; }
 .layer-control__zoom { display: flex; align-items: center; gap: 6px; }
-.layer-control__zoom input { flex: 1; min-width: 0; }
+.layer-control__zoom input {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  accent-color: #8b949e;
+}
+.layer-control__zoom input::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: #707780;
+}
+.layer-control__zoom input::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: #707780;
+}
+.layer-control__zoom input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid #c4c9ce;
+  border-radius: 50%;
+  background: #858c94;
+  cursor: pointer;
+}
+.layer-control__zoom input::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #c4c9ce;
+  border-radius: 50%;
+  background: #858c94;
+  cursor: pointer;
+}
 .layer-control__zoom output { min-width: 3.5ch; text-align: end; }
 .layer-control__viewport { overflow: auto; max-height: min(320px, 60vh); min-width: 0; }
 .layer-control__canvas-wrap { position: relative; margin-inline: auto; line-height: 0; }
 .layer-control__canvas-wrap canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .layer-control__overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-.layer-control__drawing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.layer-control__drawing-actions { display: flex; flex-wrap: nowrap; justify-content: space-evenly; gap: 6px; }
+.layer-control__drawing-actions .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.profile-gray__controller-buttons > div { justify-content: space-evenly; }

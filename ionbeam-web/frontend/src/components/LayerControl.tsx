@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState, type PointerEvent} from "react";
+import {applyGrayLut, grayHistogram, grayLevelLut, resolveLevels} from "../lib/displayLevels";
+import {sharpenGrayImage} from "../lib/sharpenGray";
 import {useTranslation} from "../i18n";
 import {detectNotchEdges, recessPreview, type ImagePoint, type NotchEdge, type NotchRect} from "../lib/notchEdges";
 import type {GrayEndpointProgress} from "../lib/profileEndpoint";
@@ -104,6 +106,8 @@ function ProfileDrawing({image, status}: {
   const pixels = useRef<ImageData | null>(null);
   const drag = useRef<{pointerId: number; origin: ImagePoint; moved: boolean} | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
+  const [sharpness, setSharpness] = useState(50);
+  const displayReady = useRef(false);
   const [notch, setNotch] = useState<NotchRect | null>(null);
   const [edges, setEdges] = useState<NotchEdge[]>([]);
   const [edge, setEdge] = useState<NotchEdge | null>(null);
@@ -113,7 +117,7 @@ function ProfileDrawing({image, status}: {
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    pixels.current = null; drag.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setError("");
+    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setSharpness(50); setError("");
     if (!image) return;
     const bitmap = new Image();
     bitmap.onload = () => {
@@ -125,13 +129,30 @@ function ProfileDrawing({image, status}: {
       const context = target.getContext("2d", {willReadFrequently: true});
       if (!context) {setError("The image canvas is unavailable."); return;}
       context.drawImage(bitmap, 0, 0, width, height);
-      try { pixels.current = context.getImageData(0, 0, width, height); setSize({width, height}); }
+      try {
+        pixels.current = context.getImageData(0, 0, width, height);
+        const display = new ImageData(new Uint8ClampedArray(pixels.current.data), width, height);
+        applyGrayLut(display.data, grayLevelLut(resolveLevels(grayHistogram(display.data), {mode: "auto"}, 255 * 256)));
+        sharpenGrayImage(display.data, width, height, sharpness);
+        context.putImageData(display, 0, 0);
+        displayReady.current = true;
+        setSize({width, height});
+      }
       catch {setError("The profile image could not be read.");}
     };
     bitmap.onerror = () => {if (active) setError("The profile image could not be loaded.");};
     bitmap.src = image;
     return () => {active = false;};
   }, [image]);
+  useEffect(() => {
+    const source = pixels.current;
+    const context = canvas.current?.getContext("2d");
+    if (!source || !context || !displayReady.current) return;
+    const display = new ImageData(new Uint8ClampedArray(source.data), source.width, source.height);
+    applyGrayLut(display.data, grayLevelLut(resolveLevels(grayHistogram(display.data), {mode: "auto"}, 255 * 256)));
+    sharpenGrayImage(display.data, display.width, display.height, sharpness);
+    context.putImageData(display, 0, 0);
+  }, [sharpness, size]);
   const point = (event: PointerEvent<SVGSVGElement>): ImagePoint => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {x: Math.max(0, Math.min(size.width, (event.clientX - rect.left) * size.width / rect.width)),
