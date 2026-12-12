@@ -284,6 +284,37 @@ body {
   background: var(--c-window-bg, var(--c-bg));
 }
 
+.app-main__left-panel {
+  min-height: 0;
+  max-height: calc(100vh - 112px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--c-border) var(--c-bg-elev);
+  scrollbar-width: auto;
+}
+
+.app-main__left-panel::-webkit-scrollbar {
+  width: 40px;
+}
+
+.app-main__left-panel::-webkit-scrollbar-track {
+  margin-block: 4px;
+  border-radius: 999px;
+  background: var(--c-bg-elev);
+}
+
+.app-main__left-panel::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 2px solid var(--c-bg-elev);
+  border-radius: 999px;
+  background: var(--c-border);
+}
+
+.app-main__left-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--c-text-muted);
+}
+
 .app-main--with-roi-preview {
   grid-template-columns:
     minmax(var(--left-panel-min-width, 320px), 1fr)
@@ -9496,9 +9527,9 @@ body {
   cursor: pointer;
 }
 .layer-control__zoom output { min-width: 3.5ch; text-align: end; }
-.layer-control__viewport { overflow: auto; max-height: min(320px, 60vh); min-width: 0; }
-.layer-control__canvas-wrap { position: relative; margin-inline: auto; line-height: 0; }
-.layer-control__canvas-wrap canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.layer-control__viewport { overflow: auto; max-height: min(320px, 60vh); min-width: 0; scrollbar-gutter: stable; }
+.layer-control__canvas-wrap { position: relative; width: max-content; margin-inline: auto; line-height: 0; }
+.layer-control__canvas-wrap canvas { display: block; max-width: none; height: auto; image-rendering: pixelated; }
 .layer-control__overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .layer-control__drawing-actions { display: flex; flex-wrap: nowrap; justify-content: space-evenly; gap: 6px; }
 .layer-control__drawing-actions .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }

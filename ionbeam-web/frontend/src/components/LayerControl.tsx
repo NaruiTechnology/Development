@@ -229,8 +229,8 @@ function ProfileDrawing({image, status}: {
       <label className="layer-control__zoom">Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
         value={zoom} onChange={event => setZoom(Number(event.target.value))} /> <output>{zoom}×</output></label>
       <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
-        style={{width: `min(${zoom * 100}%, ${size.width * zoom}px)`}}>
-        <canvas ref={canvas} aria-label="Profile image" />
+        style={{width: size.width ? `${size.width * zoom}px` : "100%"}}>
+        <canvas ref={canvas} aria-label="Profile image" style={{width: size.width ? `${size.width * zoom}px` : "100%"}} />
         {size.width > 0 && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}
           aria-label="Notch and recess drawing" onPointerDown={down} onPointerMove={move} onPointerUp={up}
           onPointerCancel={cancel} onLostPointerCapture={cancel}>
@@ -241,8 +241,8 @@ function ProfileDrawing({image, status}: {
         </svg>}
       </div></div>
       <div className="layer-control__drawing-actions">
-        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}>Redraw notch</button>
-        <button type="button" className="btn" disabled={!edges.length} onClick={() => {drag.current = null; setMode("edge"); setError("");}}>Choose another edge</button>
+        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
+        <button type="button" className="btn" disabled={!edges.length} onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
       </div>
     </>}
     {status && <small role="status">{status}</small>}

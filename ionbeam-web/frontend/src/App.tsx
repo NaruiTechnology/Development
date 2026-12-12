@@ -1826,6 +1826,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
       >
         {/* left column */}
         <section
+          className="app-main__left-panel"
           aria-disabled={vacuumControlsLocked}
           {...(vacuumControlsLocked ? { inert: "" } : {})}
           style={vacuumControlsLocked ? { opacity: 0.55 } : undefined}
