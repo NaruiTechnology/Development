@@ -252,6 +252,7 @@ function SettingsModalShell({
   const [confirmDefault, setConfirmDefault] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>("users");
   const [currentAccountRole, setCurrentAccountRole] = useState<number | null>(null);
+  const [accountRoleLoading, setAccountRoleLoading] = useState(true);
   // Null means untouched: until the operator edits Simulation, follow the
   // latest active/default block instead of freezing an early loading value.
   const [sessionSimulationDraft, setSessionSimulationDraft] = useState<Record<string, unknown> | null>(null);
@@ -268,9 +269,10 @@ function SettingsModalShell({
   const sessionOnlyChanged = sessionSimulationChanged;
   const canEditPins = currentAccountRole !== null && currentAccountRole >= ADMIN_ROLE;
   const canEditFtp = currentAccountRole !== null && currentAccountRole >= ADMIN_ROLE;
+  const canAccessAdminTab = currentAccountRole !== null && currentAccountRole >= ADMIN_ROLE;
   const visibleTabs: SettingsTab[] = mobilityMode
-    ? ["admin"]
-    : ["general", "raster", "vector", "pins", "simulation", "admin"];
+    ? (canAccessAdminTab ? ["admin"] : [])
+    : ["general", "raster", "vector", "pins", "simulation", ...(canAccessAdminTab ? ["admin" as const] : [])];
 
   useEffect(() => {
     if (targetAccountId !== null || targetLogin) {
@@ -282,10 +284,16 @@ function SettingsModalShell({
     let cancelled = false;
     fetchCurrentAccountRole()
       .then((role) => {
-        if (!cancelled) setCurrentAccountRole(role);
+        if (!cancelled) {
+          setCurrentAccountRole(role);
+          setAccountRoleLoading(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setCurrentAccountRole(null);
+        if (!cancelled) {
+          setCurrentAccountRole(null);
+          setAccountRoleLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -293,6 +301,7 @@ function SettingsModalShell({
   }, []);
 
   function onSelectTab(tab: SettingsTab) {
+    if (tab === "admin" && !canAccessAdminTab) return;
     if (confirmSave) setConfirmSave(false);
     if (confirmDefault) setConfirmDefault(false);
     dispatch(setActiveTab(tab));
@@ -439,7 +448,13 @@ function SettingsModalShell({
       </div>
 
       <div className={`modal__body settings-modal__body${activeTab === "admin" && activeSubTab === "equipment" ? " settings-modal__body--equipment" : ""}`}>
-        {loading && draft === null ? (
+        {activeTab === "admin" && !canAccessAdminTab ? (
+          accountRoleLoading ? (
+            <LoadingSpinner className="settings-loading" label={t("settings.admin.busy")} />
+          ) : (
+            <div className="settings-form__hint" role="alert">{t("settings.admin.privilegeRequired")}</div>
+          )
+        ) : loading && draft === null ? (
           <LoadingSpinner className="settings-loading" label={t("settings.loading")} />
         ) : draft === null ? (
           <div className="settings-loading">{t("settings.empty")}</div>
