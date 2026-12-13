@@ -168,7 +168,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const kept = selectedPass.current?.scope === endpoint
       ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
     const index = kept >= 0 ? kept : boundaries.findIndex(boundary => boundary.pass === pass);
-    setPlayTarget(index < 0 ? null : index);
+    // Older saved profiles may have no controller target or Layer profile
+    // drawing yet. Keep the selector and LayerControl on the first boundary
+    // instead of leaving the saved profile apparently unloaded.
+    setPlayTarget(index >= 0 ? index : boundaries.length > 0 ? 0 : null);
   }, [savedSeries, playback]);
   useEffect(() => {
     if (!playing || playback.kind !== "ready") return;
