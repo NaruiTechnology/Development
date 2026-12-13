@@ -6,7 +6,9 @@ Requires=glasgow-svc.service
 [Service]
 Type=simple
 User=ionbeam
+SupplementaryGroups=vboxuser
 Environment=IONBEAM_WEB_ROOT=%h/Project/IobeamTech/Development/ionbeam-web
+Environment=IOBEAM_ADMIN_DB_SYNC_STATUS_PATH=/var/lib/glasgow-service/admin-db-sync/status.json
 EnvironmentFile=%h/Project/IobeamTech/Development/ionbeam-web/backend/.env
 Environment=NODE_ENV=production
 WorkingDirectory=%h

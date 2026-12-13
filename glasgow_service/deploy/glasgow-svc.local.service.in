@@ -12,12 +12,14 @@ Environment=PYTHONPATH=@OPERATIONS_ROOT@/Development:@SERVICE_ROOT@
 Environment=GLASGOW_CONFIG=@OPERATIONS_ROOT@/Development/GlasgowDataIO/Json/streamData.json
 Environment=PROCESSING_PATTERNS_CONFIG=@OPERATIONS_ROOT@/Development/GlasgowDataIO/Json/processingPatterns.json
 Environment=GLASGOW_SCAN_ASSET_DIR=/var/lib/glasgow-service/scan-assets
+Environment=IOBEAM_ADMIN_DB_SYNC_STATUS_PATH=/var/lib/glasgow-service/admin-db-sync/status.json
 EnvironmentFile=-/etc/glasgow-svc.env
 # Credentials (GLASGOW_TOKEN, DB, FTP): owner-only file outside the deploy root.
 EnvironmentFile=-@SECRETS_FILE@
 ExecStart=@UVICORN_BIN@ glasgow_service.api:app --host 127.0.0.1 --port 8765
 StateDirectory=glasgow-service
-StateDirectoryMode=0700
+StateDirectoryMode=02710
+ExecStartPre=/usr/bin/chmod 2710 /var/lib/glasgow-service
 StandardOutput=append:@LOG_DIR@/glasgow-svc.log
 StandardError=append:@LOG_DIR@/glasgow-svc.log
 Restart=on-failure

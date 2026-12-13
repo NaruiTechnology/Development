@@ -12,6 +12,7 @@ Environment=PYTHONPATH=/home/vboxuser/Project/Operations/Development:/home/vboxu
 Environment=GLASGOW_CONFIG=/home/vboxuser/Project/Operations/Development/GlasgowDataIO/Json/streamData.json
 Environment=PROCESSING_PATTERNS_CONFIG=/home/vboxuser/Project/Operations/Development/GlasgowDataIO/Json/processingPatterns.json
 Environment=GLASGOW_SCAN_ASSET_DIR=/var/lib/glasgow-service/scan-assets
+Environment=IOBEAM_ADMIN_DB_SYNC_STATUS_PATH=/var/lib/glasgow-service/admin-db-sync/status.json
 # GLASGOW_TOKEN (bearer auth) and other credentials come from the
 # service account's secrets file; see secretstore/README.md.
 EnvironmentFile=/etc/glasgow-svc.env
@@ -20,7 +21,8 @@ EnvironmentFile=-/home/vboxuser/.config/iobeam/secrets.env
 ExecStart=/home/vboxuser/Project/Operations/.venv/bin/uvicorn glasgow_service.api:app \
           --host 127.0.0.1 --port 8765
 StateDirectory=glasgow-service
-StateDirectoryMode=0700
+StateDirectoryMode=02710
+ExecStartPre=/usr/bin/chmod 2710 /var/lib/glasgow-service
 
 Restart=on-failure
 RestartSec=2

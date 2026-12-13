@@ -1552,7 +1552,7 @@ async function applyAdminDatabaseSetup(data: unknown): Promise<AdminDatabaseAppl
   return await readJsonResponse<AdminDatabaseApplyResponse>(r, "apply admin database setup");
 }
 
-async function syncAdminDatabase(): Promise<void> {
+async function syncAdminDatabase(): Promise<string | null> {
   const r = await fetch(apiUrl("/api/admin/iobeam/db/sync"), {
     method: "POST",
     headers: scanAuthHeaders(),
@@ -1561,7 +1561,8 @@ async function syncAdminDatabase(): Promise<void> {
     const text = await r.text();
     throw new Error(`sync local admin database: HTTP ${r.status} ${text}`);
   }
-  await readJsonResponse<{ ok: boolean }>(r, "sync local admin database");
+  const result = await readJsonResponse<{ ok: boolean; last_sync_at: string | null }>(r, "sync local admin database");
+  return result.last_sync_at;
 }
 
 async function fetchAdminDatabaseConnection(includePassword = false): Promise<AdminDatabaseConnectionResponse> {
@@ -1680,6 +1681,7 @@ interface AdminDatabaseApplyResponse {
 
 interface AdminDatabaseConnectionResponse {
   ok: boolean;
+  last_sync_at: string | null;
   connection: {
     host: string;
     port: number;
@@ -1968,6 +1970,7 @@ function AdminTab({
   const [dbPasswordVisible, setDbPasswordVisible] = useState(false);
   const [dbPasswordConfigured, setDbPasswordConfigured] = useState(false);
   const [dbRuntimeStatus, setDbRuntimeStatus] = useState<AdminDatabaseConnectionResponse["runtime"]>(undefined);
+  const [dbLastSyncAt, setDbLastSyncAt] = useState<string | null>(null);
   const [dbFallbackTesting, setDbFallbackTesting] = useState(false);
   // Equipment is read from the database only; null while it is reachable.
   const [equipmentError, setEquipmentError] = useState<string | null>(null);
@@ -2023,6 +2026,7 @@ function AdminTab({
         data = writeAdminDatabaseConnection(data, dbConnection.connection, false);
         setDbPasswordConfigured(dbConnection.connection.password_configured);
         setDbRuntimeStatus(dbConnection.runtime);
+        setDbLastSyncAt(dbConnection.last_sync_at);
       }
       setEquipmentError(info.equipment_source === "unavailable"
         ? info.equipment_error || t("settings.admin.equipment.unavailable.unknown")
@@ -2285,7 +2289,7 @@ function AdminTab({
     setLocalError(null);
     setNotice(null);
     try {
-      await syncAdminDatabase();
+      setDbLastSyncAt(await syncAdminDatabase());
       setNotice(t("settings.admin.db.sync.ok"));
     } catch (err) {
       setLocalError(t("settings.admin.db.sync.error", {
@@ -2380,6 +2384,9 @@ function AdminTab({
   }
 
   const busy = loading || saving || restoring || dbApplying || dbSyncing;
+  const lastSyncDisplay = dbLastSyncAt && Number.isFinite(Date.parse(dbLastSyncAt))
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(dbLastSyncAt))
+    : t("settings.admin.db.lastSynced.never");
   const dirty = draft !== null && draft !== source;
   const canManageAdminConfig = currentAccountRole !== null && currentAccountRole >= ADMIN_ROLE;
   const adminApprovalRequired =
@@ -2526,8 +2533,10 @@ function AdminTab({
                 : stringField(draft, ["Database", "ConnectionMode"], "remote")) === "local"}
               onChange={() => set(["Database", "ConnectionMode"], "local")} />
               {t("settings.admin.db.local")}</label>
+            <output className="settings-admin-db-mode__last-sync" aria-label={`${t("settings.admin.db.lastSynced")} ${lastSyncDisplay}`}>
+              {t("settings.admin.db.lastSynced")}: {lastSyncDisplay}
+            </output>
           </div>
-          <small>{t("settings.admin.db.connectionMode.hint")}</small>
           {dbRuntimeStatus?.fallback_active && (
             <small role="status" className="settings-admin-db-mode__status">
               {t("settings.admin.db.fallbackActive", { mode: t("settings.admin.db.local"),
@@ -2542,9 +2551,11 @@ function AdminTab({
             <Icon name="refresh" tone="accent" />{dbFallbackTesting ? t("settings.admin.db.testFallback.running")
               : t("settings.admin.db.testFallback")}
           </button>
-          <button type="button" className="btn btn--ghost" onClick={() => void onSyncDatabase()}
+          <button type="button" className="btn btn--primary" onClick={() => void onSyncDatabase()}
             disabled={busy} aria-disabled={!canManageAdminConfig} title={t("settings.admin.db.sync.title")}>
-            <Icon name="refresh" tone="accent" />{t("settings.admin.db.sync")}
+            {dbSyncing ? <LoadingSpinner inline size={18} ariaLabel={t("settings.admin.db.sync")} />
+              : <Icon name="refresh" tone="accent" />}
+            {t("settings.admin.db.sync")}
           </button>
           <button
             type="button"
@@ -2560,7 +2571,8 @@ function AdminTab({
             aria-disabled={!canManageAdminConfig}
             title={t("settings.admin.db.apply.title")}
           >
-            <Icon name="tools" />
+            {dbApplying ? <LoadingSpinner inline size={18} ariaLabel={t("settings.admin.db.apply")} />
+              : <Icon name="tools" />}
             {t("settings.admin.db.apply")}
           </button>
         </div>

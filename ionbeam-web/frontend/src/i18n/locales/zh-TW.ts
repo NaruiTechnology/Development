@@ -1165,6 +1165,8 @@ export const zhTW: Partial<TranslationTable> = {
   "settings.general.enableIbeam": "啟用離子束",
   "settings.admin.db.password.show": "顯示資料庫密碼",
   "settings.admin.db.connectionWith": "連線至",
+  "settings.admin.db.lastSynced": "上次同步",
+  "settings.admin.db.lastSynced.never": "從未同步",
   "settings.admin.db.remote": "遠端",
   "settings.admin.db.local": "本機",
   "settings.admin.db.connectionMode.hint": "遠端無法使用時會自動切換至本機。儲存後套用所選連線。",

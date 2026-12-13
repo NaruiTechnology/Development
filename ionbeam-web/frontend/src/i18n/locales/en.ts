@@ -1187,6 +1187,8 @@ export const en = {
   "settings.admin.db.password": "Password",
   "settings.admin.db.password.show": "Show database password",
   "settings.admin.db.connectionWith": "Connection with",
+  "settings.admin.db.lastSynced": "Last synced",
+  "settings.admin.db.lastSynced.never": "Never",
   "settings.admin.db.remote": "Remote",
   "settings.admin.db.local": "Local",
   "settings.admin.db.connectionMode.hint": "Remote automatically falls back to Local when unavailable. Save to apply the selected connection.",

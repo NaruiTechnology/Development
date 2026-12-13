@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Depends, Query, Request, WebSocket, 
 from typing import Literal
 
 from .service import DeviceService, DeviceBusy, DeviceNotReady
+from .admin_database_sync import start_daily_admin_database_sync, stop_daily_admin_database_sync
 from .models  import (
     RasterRequest, VectorRequest, AdcTestRequest, DacRampRequest,
     BeamHoldRequest, ScanResult, ServiceStatus,
@@ -40,9 +41,11 @@ async def lifespan(app: FastAPI):
     logger.info("Glasgow config: %s", config_path)
     svc = DeviceService(str(config_path))
     await svc.start()
+    admin_db_sync_worker = start_daily_admin_database_sync()
     try:
         yield
     finally:
+        stop_daily_admin_database_sync(admin_db_sync_worker)
         await svc.stop()
 
 

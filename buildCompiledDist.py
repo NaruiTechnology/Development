@@ -147,6 +147,7 @@ REQUIRED_DIST_MODULES = (
     'Development/glasgow_service/glasgow_service/pattern_recipes',
     'Development/glasgow_service/glasgow_service/service',
     'Development/glasgow_service/glasgow_service/device_lock',
+    'Development/glasgow_service/glasgow_service/admin_database_sync',
     # Native desktop client (ionbeam-native): entry point, persistent Glasgow
     # session and main window. Installed by the installIonbeamNative action.
     'Development/ionbeam-native/ionbeam_native/__main__',
@@ -217,6 +218,14 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/components/EightPoleRuntimeInfo.tsx',
     'Development/ionbeam-web/frontend/src/components/ImageCanvas.tsx',
     'Development/ionbeam-web/frontend/src/styles/theme.css',
+    'Development/ionbeam-web/frontend/src/components/SettingsDialog.tsx',
+    'Development/ionbeam-web/backend/src/adminDbService.ts',
+    'Development/ionbeam-web/backend/src/server.ts',
+    'Development/ionbeam-web/backend/src/scripts/syncAdminDatabase.ts',
+    'Development/ionbeam-web/deploy/ionbeam-web.service',
+    'Development/glasgow_service/deploy/glasgow-svc.service',
+    'Development/glasgow_service/deploy/glasgow-svc.local.service.in',
+    'Development/glasgow_service/deploy/ionbeam-web-backend.local.service.in',
     'Development/ionbeam-web/frontend/src/components/ExposureControls.tsx',
     'Development/ionbeam-web/frontend/src/components/ExposureLatticeOverlay.tsx',
     'Development/ionbeam-web/frontend/src/components/PatternRuntimeReadouts.tsx',
@@ -225,6 +234,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-native/ionbeam_native/resources/icons/patternPolygon.svg',
     'Development/Scripts/manage-local-system.sh',
     'Development/Scripts/program-fpga-ram.py',
+    'Development/Scripts/sync-iobeam-admin-database.py',
     'Development/glasgow_service/deploy/ionbeam-local-services.logrotate.in',
     'Development/ionbeam-web/backend/package.json',
     'Development/IobeamAdmin/Sql/006_equipment_csv_functions.sql',
@@ -423,7 +433,7 @@ def validate_local_redis_distribution_workflow(src_dir):
 
 
 def validate_local_admin_database_workflow(src_dir):
-    """Require the opt-in local fallback DB state to be wired into the manifest."""
+    """Require local DB provisioning and Glasgow's daily sync entrypoint."""
     workflow_root = _development_relative_path(
         src_dir, 'DeployWorkSpace', 'Development', 'DistributionDeploy')
     config_path = os.path.join(workflow_root, 'Json', 'DistributionDeploy.json')
@@ -445,7 +455,29 @@ def validate_local_admin_database_workflow(src_dir):
     names = [next(iter(action), None) for action in actions]
     if names.index('provisionLocalAdminDb') >= names.index('setupIonbeamWeb'):
         raise ValueError('provisionLocalAdminDb must run before setupIonbeamWeb')
-    print('Validated optional local admin DB provisioning and remote sync workflow.')
+    daily_sync_files = [
+        _development_relative_path(src_dir, 'Scripts', 'sync-iobeam-admin-database.py'),
+        _development_relative_path(src_dir, 'glasgow_service', 'glasgow_service', 'admin_database_sync.py'),
+        _development_relative_path(src_dir, 'ionbeam-web', 'backend', 'src', 'scripts', 'syncAdminDatabase.ts'),
+    ]
+    missing_sync_files = [path for path in daily_sync_files if not os.path.isfile(path)]
+    if missing_sync_files:
+        raise FileNotFoundError('Daily admin DB sync source file(s) missing: ' + ', '.join(missing_sync_files))
+    with open(daily_sync_files[1], 'r', encoding='utf-8') as stream:
+        if 'start_daily_admin_database_sync' not in stream.read():
+            raise ValueError('Glasgow daily admin DB sync worker is missing its entrypoint')
+    shared_status_path = 'IOBEAM_ADMIN_DB_SYNC_STATUS_PATH=/var/lib/glasgow-service/admin-db-sync/status.json'
+    service_paths = [
+        _development_relative_path(src_dir, 'glasgow_service', 'deploy', 'glasgow-svc.service'),
+        _development_relative_path(src_dir, 'glasgow_service', 'deploy', 'glasgow-svc.local.service.in'),
+        _development_relative_path(src_dir, 'glasgow_service', 'deploy', 'ionbeam-web-backend.local.service.in'),
+        _development_relative_path(src_dir, 'ionbeam-web', 'deploy', 'ionbeam-web.service'),
+    ]
+    for path in service_paths:
+        with open(path, 'r', encoding='utf-8') as stream:
+            if shared_status_path not in stream.read():
+                raise ValueError('Service unit does not configure shared admin DB sync status path: ' + path)
+    print('Validated local admin DB provisioning and Glasgow daily sync workflow.')
 
 
 def resolve_workspace(script_path):
@@ -614,6 +646,10 @@ def validate_packaged_local_system_manager(dist_dir):
     programmer = os.path.join(dist_dir, 'Development', 'Scripts', 'program-fpga-ram.py')
     if not os.path.isfile(programmer):
         raise FileNotFoundError('Distribution is missing FPGA RAM programmer: ' + programmer)
+    database_sync = os.path.join(
+        dist_dir, 'Development', 'Scripts', 'sync-iobeam-admin-database.py')
+    if not os.path.isfile(database_sync):
+        raise FileNotFoundError('Distribution is missing daily admin database sync script: ' + database_sync)
     logrotate = os.path.join(
         dist_dir, 'Development', 'glasgow_service', 'deploy',
         'ionbeam-local-services.logrotate.in')

@@ -16,6 +16,28 @@ export interface PgConnection {
   commandTimeoutMs: number;
 }
 
+const ADMIN_DB_SYNC_STATUS_PATH = process.env.IOBEAM_ADMIN_DB_SYNC_STATUS_PATH?.trim() ||
+  path.join(os.homedir(), ".local", "state", "ionbeam-web", "admin-db-sync.json");
+
+export function getAdminDatabaseLastSyncAt(): string | null {
+  try {
+    const value = JSON.parse(fs.readFileSync(ADMIN_DB_SYNC_STATUS_PATH, "utf8")) as { last_sync_at?: unknown };
+    if (typeof value.last_sync_at !== "string" || !Number.isFinite(Date.parse(value.last_sync_at))) return null;
+    return new Date(value.last_sync_at).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+function recordAdminDatabaseLastSyncAt(timestamp: string): void {
+  const directory = path.dirname(ADMIN_DB_SYNC_STATUS_PATH);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o2770 });
+  const temporary = `${ADMIN_DB_SYNC_STATUS_PATH}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify({ last_sync_at: timestamp })}\n`, { mode: 0o660 });
+  fs.chmodSync(temporary, 0o660);
+  fs.renameSync(temporary, ADMIN_DB_SYNC_STATUS_PATH);
+}
+
 export interface AdminDatabaseSetupOptions {
   connection: PgConnection;
   adminDatabase?: string;
@@ -123,9 +145,13 @@ export async function syncAdminDatabaseToLocal(remote: PgConnection, local: PgCo
       "DROP SCHEMA IF EXISTS iobeam_admin CASCADE;", local);
     await runPostgresTool("pg_restore", [
       "--no-password", "--single-transaction", "--exit-on-error", "--clean", "--if-exists",
-      "--no-owner", "--no-acl", "--role=iobeam_admin_owner",
+      // Restore as the configured local connection user. That user owns the
+      // provisioned local objects; forcing iobeam_admin_owner here makes
+      // --clean fail when it tries to alter objects owned by the local user.
+      "--no-owner", "--no-acl",
       "-h", local.host, "-p", String(local.port), "-U", local.user, "--dbname", local.database, dumpPath,
     ], local);
+    recordAdminDatabaseLastSyncAt(new Date().toISOString());
   } finally {
     fs.rmSync(tempDirectory, { recursive: true, force: true });
   }

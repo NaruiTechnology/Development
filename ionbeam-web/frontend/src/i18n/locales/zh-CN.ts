@@ -1159,6 +1159,8 @@ export const zhCN: Partial<TranslationTable> = {
   "settings.general.enableIbeam": "启用离子束",
   "settings.admin.db.password.show": "显示数据库密码",
   "settings.admin.db.connectionWith": "连接到",
+  "settings.admin.db.lastSynced": "上次同步",
+  "settings.admin.db.lastSynced.never": "从未同步",
   "settings.admin.db.remote": "远程",
   "settings.admin.db.local": "本地",
   "settings.admin.db.connectionMode.hint": "远程不可用时会自动切换到本地。保存后应用所选连接。",

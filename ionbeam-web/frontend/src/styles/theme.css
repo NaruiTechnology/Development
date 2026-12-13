@@ -7144,6 +7144,7 @@ body {
 .settings-admin-db-mode__choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .settings-admin-db-mode label { display: inline-flex; align-items: center; gap: 5px; }
 .settings-admin-db-mode input { accent-color: var(--c-accent); }
+.settings-admin-db-mode__last-sync { flex: 0 1 auto; margin-left: auto; color: var(--c-text-dim); font-size: 11px; text-align: right; }
 .settings-admin-db-mode small { display: block; margin-top: 4px; color: var(--c-text-dim); font-size: 11px; }
 .settings-admin-db-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 

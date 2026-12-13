@@ -39,6 +39,7 @@ import { prepareMockScanAsset, appendMockScanAsset, completeMockScanAsset } from
 import { createScanQueue, latestScanQueue, queuePage, recoverInterruptedScanQueues, type QueueEntry } from "./scanQueueStore";
 import {
   applyAdminDatabaseSetup,
+  getAdminDatabaseLastSyncAt,
   pgConnectionFromAdminConfig,
   pgConnectionFromAdminConfigMode,
   runPsql,
@@ -169,6 +170,7 @@ interface DbStatusResponse {
 
 interface AdminDbConnectionResponse {
   ok: boolean;
+  last_sync_at: string | null;
   runtime?: Awaited<ReturnType<typeof getAdminDbRuntimeStatus>>;
   connection: {
     host: string;
@@ -589,6 +591,7 @@ app.get(
       const includePassword = String(req.query.include_password ?? "").trim() === "1";
       res.json({
         ok: true,
+        last_sync_at: getAdminDatabaseLastSyncAt(),
         connection: {
           host: connection.host,
           port: connection.port,
@@ -614,7 +617,7 @@ app.post("/api/admin/iobeam/db/sync", async (req, res) => {
     const info = await readAdminWithBackup();
     const remote = pgConnectionFromAdminConfig(info.data);
     await syncAdminDatabaseToLocal(remote);
-    res.json({ ok: true });
+    res.json({ ok: true, last_sync_at: getAdminDatabaseLastSyncAt() });
   } catch (err) {
     sendConfigError(res, err);
   }
