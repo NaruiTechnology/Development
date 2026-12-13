@@ -10,10 +10,24 @@ import {NumberStepperInput} from "./NumberStepperField";
 import {useCustomPatternMatchState} from "./CustomPatternsCard";
 import {LoadingSpinner} from "./LoadingSpinner";
 import type {ProfileNotchDrawing} from "../lib/profileSeries";
+import {planNotchExposure} from "../lib/notchExposure";
+import {NotchLiveView, NotchLiveViewStatus} from "./NotchLiveView";
+import type {LensLookup} from "../lib/lensLookup";
+import type {PatternParameters} from "../lib/processingPatterns";
+
+export interface NotchExposureInputs {
+  parameters: PatternParameters;
+  lookup: LensLookup;
+  adcHalfPeriod?: number;
+  /** Pattern instance whose live detector frames are shown in the semicircle. */
+  patternKey: string;
+  /** Physical extent of the profile image; fixture images have none. */
+  bounds: {x_start: number; x_end: number; y_start: number; y_end: number} | null;
+}
 
 export function LayerControl({image, captureStatus, captureKey,
   notchDrawing, onNotchDrawingChange,
-  zoom, onZoomChange,
+  zoom, onZoomChange, exposure,
   saving, saveStatus, saveError,
   busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved, canSave,
   playIndex, sampleCount, playbackResult, syntheticDose, samePattern,
@@ -25,6 +39,7 @@ export function LayerControl({image, captureStatus, captureKey,
   onNotchDrawingChange: (drawing: ProfileNotchDrawing | null) => void;
   zoom: number;
   onZoomChange: (zoom: number) => void;
+  exposure?: NotchExposureInputs | null;
   saving: boolean;
   saveStatus: "success" | "failed" | null;
   saveError: string | null;
@@ -53,7 +68,7 @@ export function LayerControl({image, captureStatus, captureKey,
   const disabled = playing || busy;
   return <div className="layer-control">
     <ProfileDrawing key={captureKey} image={image} status={captureStatus}
-      notchDrawing={notchDrawing} onNotchDrawingChange={onNotchDrawingChange} zoom={zoom} onZoomChange={onZoomChange} />
+      notchDrawing={notchDrawing} onNotchDrawingChange={onNotchDrawingChange} zoom={zoom} onZoomChange={onZoomChange} exposure={exposure} />
     <div className="profile-gray__controller-fields">
       <label><span>{t("processing.customPatterns.profileDoseTolerance")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
         value={tolerance} disabled={disabled} min={0} max={100}
@@ -118,7 +133,8 @@ export function LayerControl({image, captureStatus, captureKey,
   </div>;
 }
 
-function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom, onZoomChange}: {
+function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom, onZoomChange, exposure}: {
+  exposure?: NotchExposureInputs | null;
   image: string | null; status: string; notchDrawing: ProfileNotchDrawing | null;
   onNotchDrawingChange: (drawing: ProfileNotchDrawing | null) => void;
   zoom: number; onZoomChange: (zoom: number) => void;
@@ -136,6 +152,10 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
   const [end, setEnd] = useState<ImagePoint | null>(null);
   const [mode, setMode] = useState<"notch" | "edge" | "recess">("notch");
   const [zoomValue, setZoomValue] = useState(zoom);
+  const [showPasses, setShowPasses] = useState(false);
+  const [showLive, setShowLive] = useState(true);
+  const [pass, setPass] = useState(1);
+  const [imageWidthUM, setImageWidthUM] = useState("");
   const [error, setError] = useState("");
   const customMatch = useCustomPatternMatchState();
   useEffect(() => {
@@ -262,6 +282,16 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
   const notchSizeLabel = preview
     ? `R ${(preview.radius * sourcePixelScale).toFixed(1)} px · Ø ${(preview.radius * 2 * sourcePixelScale).toFixed(1)} px`
     : "";
+  let passes: ReturnType<typeof planNotchExposure> | null = null, passError = "";
+  const bounds = exposure?.bounds;
+  const manualScale = Number(imageWidthUM) / size.width;
+  const umPerPixel = bounds ? {x: (bounds.x_end - bounds.x_start) / size.width, y: (bounds.y_end - bounds.y_start) / size.height}
+    : manualScale > 0 ? {x: manualScale, y: manualScale} : null;
+  if (showPasses && exposure && edge && end && size.width && umPerPixel) {
+    try { passes = planNotchExposure(edge, end, umPerPixel, exposure.parameters, exposure.lookup, exposure.adcHalfPeriod); }
+    catch (failure) { passError = failure instanceof Error ? failure.message : String(failure); }
+  }
+  const shownPass = passes ? Math.min(pass, passes.plan.passes) : 1;
   const isLayerProfileMatch = customMatch.pattern?.id === -1;
   const matchSucceeded = isLayerProfileMatch && customMatch.status === "complete" && customMatch.matches.length > 0;
   const matchFailed = isLayerProfileMatch && (customMatch.status === "error" ||
@@ -282,6 +312,8 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
       <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
         style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}}>
         <canvas ref={canvas} aria-label="Profile image" style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}} />
+        {showLive && exposure && preview && size.width > 0 && <NotchLiveView patternKey={exposure.patternKey}
+          path={preview.path} width={size.width} height={size.height} bounds={exposure.bounds} />}
         {size.width > 0 && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}
           aria-label="Notch and recess drawing" onPointerDown={down} onPointerMove={move} onPointerUp={up}
           onPointerCancel={cancel} onLostPointerCapture={cancel}>
@@ -289,7 +321,16 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
           {mode === "edge" && edges.map((candidate, index) => <circle key={index} cx={candidate.x} cy={candidate.y}
             r={Math.max(4, size.width / 160)} fill="#ffe45c" stroke="#07101c" strokeWidth={Math.max(1, size.width / 640)} />)}
           {edge && <circle cx={edge.x} cy={edge.y} r={Math.max(3, size.width / 180)} fill="#ff3030" />}
-          {preview && <path d={preview.path} fill="rgba(255,0,0,.25)" stroke="#ff3030" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+          {preview && <path d={preview.path} fill={showLive && exposure ? "none" : "rgba(255,0,0,.25)"} stroke="#ff3030" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+          {passes && <g className="layer-control__passes" pointerEvents="none" stroke="#4dabf7"
+            opacity={0.35 + 0.65 * shownPass / passes.plan.passes}>
+            {passes.lines.map(({from, to}, index) => {
+              const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+              const head = Math.max(1, size.width / 200), ux = (to.x - from.x) / length, uy = (to.y - from.y) / length;
+              return <path key={index} fill="none" strokeWidth={1} vectorEffect="non-scaling-stroke"
+                d={`M ${from.x} ${from.y} L ${to.x} ${to.y} M ${to.x - head * (ux + uy)} ${to.y - head * (uy - ux)} L ${to.x} ${to.y} L ${to.x - head * (ux - uy)} ${to.y - head * (uy + ux)}`} />;
+            })}
+          </g>}
           {preview && <foreignObject x={8} y={8} width={Math.min(220, Math.max(120, size.width - 16))} height={30}
             className="layer-control__notch-size-overlay" pointerEvents="none">
             <div className="layer-control__notch-size-chip" role="status">{notchSizeLabel}</div>
@@ -306,6 +347,23 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
           title={edges.length < 2 ? "Available when at least two edge candidates are detected inside the notch rectangle." : "Select a different detected edge inside the notch rectangle."}
           onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
       </div>
+      {exposure && preview && <div className="layer-control__exposure">
+        <label className="checkbox layer-control__toggle"><input type="checkbox" aria-label="Show LiveView in semicircle" checked={showLive} onChange={event => setShowLive(event.target.checked)} /> LiveView in semicircle</label>
+        {showLive && <NotchLiveViewStatus patternKey={exposure.patternKey} aligned={!!exposure.bounds} />}
+        <label className="checkbox layer-control__toggle"><input type="checkbox" checked={showPasses} onChange={event => setShowPasses(event.target.checked)} /> Show exposure passes</label>
+        {showPasses && <>
+          {!bounds && <label className="layer-control__scale-field">This image has no recorded coordinates. Image width (µm) <input className="input" type="number" min={0} step="any"
+            aria-label="Profile image width in micrometres" value={imageWidthUM} onChange={event => setImageWidthUM(event.target.value)} /></label>}
+          {passError && <p role="alert">{passError}</p>}
+          {passes && <>
+            <label className="layer-control__pass-field">Pass <input className="layer-control__pass-slider" type="range" aria-label="Exposure pass" min={1} max={passes.plan.passes} step={1} value={shownPass}
+              onChange={event => setPass(Number(event.target.value))} /> <output>{shownPass} / {passes.plan.passes}</output></label>
+            <small>Dose after this pass {(passes.plan.dosePerPass * shownPass).toPrecision(3)} of {passes.plan.deliveredDose.toPrecision(3)} nC/µm² · {passes.plan.count.toLocaleString()} spots per pass · spot {(passes.plan.spotDiameterUM * 1000).toPrecision(3)} nm, spacing {(passes.plan.spacingUM * 1000).toPrecision(3)} nm · dwell {passes.dwellUS.toPrecision(3)} µs · beam on {passes.plan.beamOnS.toPrecision(3)} s</small>
+            {passes.totalLines > passes.lines.length && <small>Showing {passes.lines.length} of {passes.totalLines.toLocaleString()} scan lines.</small>}
+            <small>Display only. Nothing is sent to the beam.</small>
+          </>}
+        </>}
+      </div>}
     </>}
     {status && <small role="status">{status}</small>}
     {error && <p role="alert">{error}</p>}

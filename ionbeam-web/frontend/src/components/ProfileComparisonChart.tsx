@@ -862,6 +862,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             if (drawingKey) setLayerProfileZoom(current => ({...current, [drawingKey]: zoom}));
           }}
           saving={profileRequest === "save"} saveStatus={profileSaveStatus}
+          exposure={profile && lensLookup ? {patternKey, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
+            bounds: snapshot?.bounds ?? null} : null}
           saveError={profileSaveStatus === "failed" && message?.error ? message.text : null}
           onNotchDrawingChange={drawing => {
             setProfileSaveStatus(null);

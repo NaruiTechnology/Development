@@ -19,7 +19,7 @@ export interface PreparedPatternExposure {
   dwellUS: number;
 }
 
-function patternDwell(requestedUS: number, adcHalfPeriod?: number) {
+export function patternDwell(requestedUS: number, adcHalfPeriod?: number) {
   const sampleUS = estimateRevC3ScanTiming(1, 0, adcHalfPeriod).samplePeriodNs / 1000;
   const conversions = Math.ceil(requestedUS / sampleUS);
   return {conversions, dwellUS: conversions * sampleUS};
