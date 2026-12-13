@@ -20,6 +20,12 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
   const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation && !stairCut;
   const intervalLabel = t("processing.profileCreation.interval");
+  const recognitionExpanded = imageRecognitionOpen ?? recognitionOpen;
+  const toggleRecognition = () => {
+    const next = !recognitionExpanded;
+    setRecognitionOpen(next);
+    onImageRecognitionOpenChange?.(next);
+  };
 
   return <div className="pattern-profile-panel">
     {children}
@@ -36,12 +42,8 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
     {imageRecognition && <section className="pattern-profile-panel__recognition">
       <div className="pattern-profile-panel__recognition-header">
         <button type="button" className="pattern-profile-panel__recognition-toggle"
-          aria-expanded={imageRecognitionOpen ?? recognitionOpen}
-          onClick={() => {
-            const next = !(imageRecognitionOpen ?? recognitionOpen);
-            setRecognitionOpen(next);
-            onImageRecognitionOpenChange?.(next);
-          }}>
+          aria-expanded={recognitionExpanded}
+          onClick={toggleRecognition}>
         <span>Image recognition</span>
         </button>
         <HelpPopover title={t("processing.advanced.helpTitle")} ariaLabel={t("processing.advanced.helpTitle")}>
@@ -54,7 +56,13 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
             <li>{t("processing.advanced.helpCorrection", {limit: driftLimit})}</li>
           </ol>
         </HelpPopover>
-        <span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
+        <button type="button" className="pattern-profile-panel__recognition-chevron-button"
+          aria-expanded={recognitionExpanded}
+          aria-label={t(recognitionExpanded ? "controls.collapse" : "controls.expand")}
+          title={t(recognitionExpanded ? "controls.collapse" : "controls.expand")}
+          onClick={toggleRecognition}>
+          <span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
+        </button>
       </div>
       {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
     </section>}

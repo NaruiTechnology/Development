@@ -9149,7 +9149,18 @@ body {
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--c-bg-elev) 86%, var(--c-accent) 14%);
 }
-.profile-gray__layer-profile > legend { padding-inline: 4px; color: var(--c-text); font-size: 11px; font-weight: 700; }
+.profile-gray__layer-profile > legend {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 4px;
+  color: var(--c-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.profile-gray__layer-profile-toggle { flex: 0 0 22px; }
 .profile-gray__layer-profile > .profile-gray__controller {
   margin: 0;
   padding: 0;
@@ -9454,14 +9465,33 @@ body {
   width: 8px;
   height: 8px;
   flex: 0 0 8px;
-  margin-inline-start: auto;
-  margin-inline-end: 3px;
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg) translateY(-2px);
   transition: transform .15s ease;
 }
-.pattern-profile-panel__recognition-toggle[aria-expanded="true"] + .help-btn + .pattern-profile-panel__recognition-chevron {
+.pattern-profile-panel__recognition-chevron-button {
+  display: inline-flex;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--c-text-dim);
+  cursor: pointer;
+}
+.pattern-profile-panel__recognition-chevron-button:hover,
+.pattern-profile-panel__recognition-chevron-button:focus-visible {
+  background: rgb(95 184 255 / 13%);
+  color: var(--c-text);
+}
+.pattern-profile-panel__recognition-chevron-button:focus-visible { outline: 2px solid var(--c-accent); }
+.pattern-profile-panel__recognition-toggle[aria-expanded="true"] + .help-btn + .pattern-profile-panel__recognition-chevron-button .pattern-profile-panel__recognition-chevron {
   transform: rotate(225deg) translateY(-2px);
 }
 .pattern-profile-panel__recognition-body {
@@ -9591,6 +9621,7 @@ body {
   font-size: 11px;
 }
 .layer-control__drawing p { margin: 0; }
+.layer-control__notch-size { color: var(--c-accent-hot, #ff5b5b); font-family: var(--font-mono); }
 .layer-control__capture { display: grid; gap: 3px; min-width: 0; }
 .layer-control__zoom { display: flex; align-items: center; gap: 6px; }
 .layer-control__zoom input {

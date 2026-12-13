@@ -111,6 +111,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
   const [playTarget, setPlayTarget] = useState<number | null>(null);
+  const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(false);
   const [playTolerance, setPlayTolerance] = useState(35);
   const [playExtraPasses, setPlayExtraPasses] = useState(0);
   const [playDoseGuard, setPlayDoseGuard] = useState("");
@@ -787,7 +788,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </section>;
     }), messagesHost)}
     <fieldset className="profile-gray__layer-profile">
-      <legend>{t("processing.customPatterns.profileGrayAnalysis")}</legend>
+      <legend>
+        <span>{t("processing.customPatterns.profileGrayAnalysis")}</span>
+        <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
+          aria-expanded={!layerProfileCollapsed}
+          aria-label={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
+          title={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
+          onClick={() => setLayerProfileCollapsed(value => !value)}>
+          <Icon name="chevronDown" />
+        </button>
+      </legend>
+      <div hidden={layerProfileCollapsed}>
       <div className="profile-gray__actions profile-gray__controller">
       {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
         <div className="profile-gray__target-row">
@@ -826,6 +837,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           onReset={() => { setPlaying(false); setPlayIndex(0); }}
         />}
       </>}
+      </div>
       </div>
     </fieldset>
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">

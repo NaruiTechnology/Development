@@ -108,6 +108,7 @@ function ProfileDrawing({image, status}: {
   const pixels = useRef<ImageData | null>(null);
   const drag = useRef<{pointerId: number; origin: ImagePoint; moved: boolean} | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
+  const [sourcePixelScale, setSourcePixelScale] = useState(1);
   const [sharpness, setSharpness] = useState(50);
   const displayReady = useRef(false);
   const [notch, setNotch] = useState<NotchRect | null>(null);
@@ -120,13 +121,14 @@ function ProfileDrawing({image, status}: {
   const customMatch = useCustomPatternMatchState();
   useEffect(() => {
     let active = true;
-    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setSharpness(50); setError("");
+    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setSourcePixelScale(1); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setSharpness(50); setError("");
     if (!image) return;
     const bitmap = new Image();
     bitmap.onload = () => {
       if (!active || !canvas.current) return;
       const scale = Math.min(1, 1024 / Math.max(bitmap.naturalWidth, bitmap.naturalHeight));
       const width = Math.max(1, Math.round(bitmap.naturalWidth * scale)), height = Math.max(1, Math.round(bitmap.naturalHeight * scale));
+      setSourcePixelScale(1 / scale);
       const target = canvas.current;
       target.width = width; target.height = height;
       const context = target.getContext("2d", {willReadFrequently: true});
@@ -238,6 +240,9 @@ function ProfileDrawing({image, status}: {
         : mode === "edge" ? "Drag from a highlighted edge to draw the recess."
           : edge?.strength === 0 ? "No edge detected. Drag to resize the preview centered in the rectangle."
             : "Drag to adjust the recess radius and side."}</p>}
+      {preview && <small className="layer-control__notch-size" role="status">
+        Semi-circle size: R {(preview.radius * sourcePixelScale).toFixed(1)} px · Ø {(preview.radius * 2 * sourcePixelScale).toFixed(1)} px
+      </small>}
       <label className="layer-control__zoom">Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
         value={zoom} onChange={event => setZoom(Number(event.target.value))} /> <output>{zoom}×</output></label>
       <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
@@ -258,7 +263,9 @@ function ProfileDrawing({image, status}: {
           {customMatch.status === "matching" ? <><LoadingSpinner inline size={14} ariaLabel="Matching profile image" />Matching…</> : <><Icon name="search" />Match</>}
         </button>
         <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
-        <button type="button" className="btn" disabled={!edges.length} onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
+        <button type="button" className="btn" disabled={edges.length < 2}
+          title={edges.length < 2 ? "Available when at least two edge candidates are detected inside the notch rectangle." : "Select a different detected edge inside the notch rectangle."}
+          onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
       </div>
     </>}
     {status && <small role="status">{status}</small>}
