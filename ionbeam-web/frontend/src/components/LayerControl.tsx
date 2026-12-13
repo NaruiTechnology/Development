@@ -7,6 +7,8 @@ import type {GrayEndpointProgress} from "../lib/profileEndpoint";
 import {HelpPopover} from "./HelpPopover";
 import {Icon} from "./Icon";
 import {NumberStepperInput} from "./NumberStepperField";
+import {useCustomPatternMatchState} from "./CustomPatternsCard";
+import {LoadingSpinner} from "./LoadingSpinner";
 
 export function LayerControl({image, captureStatus, captureKey,
   busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved, canSave,
@@ -115,6 +117,7 @@ function ProfileDrawing({image, status}: {
   const [mode, setMode] = useState<"notch" | "edge" | "recess">("notch");
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState("");
+  const customMatch = useCustomPatternMatchState();
   useEffect(() => {
     let active = true;
     pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setSharpness(50); setError("");
@@ -220,6 +223,15 @@ function ProfileDrawing({image, status}: {
     if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
   const preview = edge && end ? recessPreview(edge, end) : null;
+  const isLayerProfileMatch = customMatch.pattern?.id === -1;
+  const matchSucceeded = isLayerProfileMatch && customMatch.status === "complete" && customMatch.matches.length > 0;
+  const matchFailed = isLayerProfileMatch && (customMatch.status === "error" ||
+    (customMatch.status === "complete" && customMatch.matches.length === 0));
+  const startPatternMatch = () => {
+    const source = canvas.current;
+    if (!source || !size.width || customMatch.status === "matching") return;
+    window.dispatchEvent(new CustomEvent("ionbeam:layer-profile-match", {detail: {imageData: source.toDataURL("image/png")}}));
+  };
   return <div className="layer-control__drawing">
     {image && <>
       {size.width > 0 && <p>{mode === "notch" ? "Drag a rectangle around the notch."
@@ -241,6 +253,10 @@ function ProfileDrawing({image, status}: {
         </svg>}
       </div></div>
       <div className="layer-control__drawing-actions">
+        <button type="button" className={`btn layer-control__match-btn${matchSucceeded ? " layer-control__match-btn--success" : matchFailed ? " layer-control__match-btn--failed" : ""}`}
+          disabled={!size.width || customMatch.status === "matching"} onClick={startPatternMatch}>
+          {customMatch.status === "matching" ? <><LoadingSpinner inline size={14} ariaLabel="Matching profile image" />Matching…</> : <><Icon name="search" />Match</>}
+        </button>
         <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
         <button type="button" className="btn" disabled={!edges.length} onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
       </div>

@@ -82,6 +82,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   const [currentRole, setCurrentRole] = useState<number | null>(null);
   const [savingPattern, setSavingPattern] = useState(false);
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const patternClickTimer = useRef<number | null>(null);
   const confirmedPattern = useConfirmedCustomPattern();
   const match = useCustomPatternMatchState();
   const appliedCorrectionCount = useAppSelector(s => s.exposure.millingProgress?.appliedCorrectionCount ?? 0);
@@ -211,15 +212,49 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
       setSavingPattern(false);
     }
   };
-  const select = () => {
-    if (!highlighted || !imageAvailable) return;
+  const select = (pattern = highlighted) => {
     setImageRecognitionOpen(true);
-    onResetPatternCards?.();
-    confirmCustomPattern(highlighted);
+    if (!pattern) {
+      setError("Select a saved custom pattern before matching.");
+      return;
+    }
+    setError(null);
+    confirmCustomPattern(pattern);
     setProgressUpper(matchRangeMax);
-    requestCustomPatternMatch(highlighted, matchRangeMax / 100, matchRangeMin / 100);
-    onSelect?.(highlighted);
+    if (imageAvailable) {
+      onResetPatternCards?.();
+      requestCustomPatternMatch(pattern, matchRangeMax / 100, matchRangeMin / 100);
+      onSelect?.(pattern);
+    }
   };
+
+  useEffect(() => () => {
+    if (patternClickTimer.current !== null) window.clearTimeout(patternClickTimer.current);
+  }, []);
+
+  useEffect(() => {
+    const startMatch = (event: Event) => {
+      const detail = (event as CustomEvent<{imageData?: string}>).detail;
+      if (detail?.imageData) {
+        setImageRecognitionOpen(true);
+        if (!imageAvailable) {
+          setError(tr("processing.customPatterns.loadImage", "Load an image on the canvas first."));
+          return;
+        }
+        setError(null);
+        setProgressUpper(matchRangeMax);
+        requestCustomPatternMatch({
+          id: -1,
+          name: "Layer profile image",
+          payload: {mimeType: "image/png", data: detail.imageData},
+        }, matchRangeMax / 100, matchRangeMin / 100);
+        return;
+      }
+      select(highlighted ?? confirmedPattern ?? match.pattern);
+    };
+    window.addEventListener("ionbeam:layer-profile-match", startMatch);
+    return () => window.removeEventListener("ionbeam:layer-profile-match", startMatch);
+  }, [highlighted, confirmedPattern, match.pattern, imageAvailable, matchRangeMax, matchRangeMin]);
 
   return <div className="card custom-patterns-card" id="pattern-table-panel" role="tabpanel" aria-labelledby="pattern-table-tab-custom">
     <div className="card__header">
@@ -282,16 +317,23 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
         {visibleRows.map(row => <button key={row.id} type="button"
           className={`custom-pattern-tile${confirmedPattern?.id === row.id ? " custom-pattern-tile--confirmed" : ""}`}
           aria-pressed={highlightedId === row.id} title={row.name}
-          onClick={() => setHighlightedId(row.id)}
-          onDoubleClick={() => {
+          onClick={event => {
             setHighlightedId(row.id);
-            if (imageAvailable) {
-              setImageRecognitionOpen(true);
-              confirmCustomPattern(row);
-              setProgressUpper(matchRangeMax);
-              requestCustomPatternMatch(row, matchRangeMax / 100, matchRangeMin / 100);
-              onSelect?.(row);
+            if (patternClickTimer.current !== null) window.clearTimeout(patternClickTimer.current);
+            if (event.detail === 2) {
+              patternClickTimer.current = null;
+              return;
             }
+            patternClickTimer.current = window.setTimeout(() => {
+              patternClickTimer.current = null;
+              select(row);
+            }, 250);
+          }}
+          onDoubleClick={() => {
+            if (patternClickTimer.current !== null) window.clearTimeout(patternClickTimer.current);
+            patternClickTimer.current = null;
+            setHighlightedId(row.id);
+            select(row);
           }}>
           <img src={row.payload.data} alt={row.name} />
           <span className="custom-pattern-tile__name">{row.name}</span>
@@ -312,7 +354,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
             <Icon name="save" />
             {savingPattern ? tr("settings.admin.customPatterns.saving", "Saving…") : tr("settings.admin.customPatterns.save", "Save")}
           </button>
-          <button type="button" className="btn btn--primary custom-pattern-local-actions__match" disabled={!highlighted || !imageAvailable || match.status === "matching" || (match.status === "complete" && match.matches.length > 0 && tilesCollapsed)} onClick={select}
+          <button type="button" className="btn btn--primary custom-pattern-local-actions__match" disabled={!highlighted || !imageAvailable || match.status === "matching" || (match.status === "complete" && match.matches.length > 0 && tilesCollapsed)} onClick={() => select()}
             title={!imageAvailable ? tr("processing.customPatterns.loadImage", "Load an image on the canvas first.") : undefined}>
             <Icon name={match.status === "complete" && match.matches.length > 0 ? "check" : match.status === "complete" ? "refresh" : "search"} />
             {match.status === "complete" && match.matches.length > 0
