@@ -186,6 +186,14 @@ html, body, #root {
   background: var(--c-window-bg, var(--c-bg));
 }
 
+html:has(#root > .app-shell),
+body:has(#root > .app-shell),
+#root:has(> .app-shell) {
+  height: 100%;
+}
+
+body:has(#root > .app-shell) { overflow: hidden; }
+
 body {
   margin: 0;
   background: var(--c-window-bg, var(--c-bg));
