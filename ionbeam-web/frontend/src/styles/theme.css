@@ -9157,13 +9157,14 @@ body {
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   padding-inline: 4px;
   color: var(--c-text);
   font-size: 11px;
   font-weight: 700;
 }
+.profile-gray__layer-profile > legend > .card__collapse-btn { margin-left: auto; }
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
 .profile-gray__layer-profile > .profile-gray__controller {
   margin: 0;
@@ -9649,6 +9650,7 @@ body {
 .layer-control__notch-size-overlay { overflow: visible; }
 .layer-control__canvas-wrap .layer-control__live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .layer-control__exposure { display: grid; gap: 6px; min-width: 0; }
+.layer-control__exposure [role="status"] { color: lawngreen; }
 .layer-control__exposure > .layer-control__toggle { width: fit-content; max-width: 100%; gap: 6px; padding: 1px 0; font-size: 10px; line-height: 1.35; }
 .layer-control__exposure > .layer-control__toggle input { flex: 0 0 14px; border-color: color-mix(in srgb, var(--c-text) 48%, transparent); }
 .layer-control__exposure > .layer-control__toggle input:hover:not(:disabled) { border-color: var(--c-accent); }
