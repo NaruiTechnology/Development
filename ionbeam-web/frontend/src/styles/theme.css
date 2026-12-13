@@ -2183,11 +2183,13 @@ body {
 }
 
 .button-row { display: flex; gap: 6px; flex-wrap: wrap; }
-.roi-image-action-row { gap: 4px; }
-.roi-image-action-row > .btn { flex: 0 0 auto; gap: 4px; padding-inline: 8px; font-size: 11px; letter-spacing: 0.025em; white-space: nowrap; }
-.roi-image-action-row > .roi-image-autoload { flex: 0 1 auto; min-width: 0; gap: 6px; font-size: 11px; white-space: nowrap; }
-.roi-image-action-row--even { justify-content: space-evenly; align-items: center; }
-.roi-image-action-row--even > .roi-image-action-row__filename { flex: 0 0 100%; overflow-wrap: anywhere; }
+.roi-image-action-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; width: 100%; }
+.roi-image-action-row > .btn { box-sizing: border-box; flex: 0 0 auto; width: max-content; min-width: 0; height: 34px; min-height: 34px; justify-content: center; gap: 4px; padding: 6px 8px; font-size: 13px; letter-spacing: 0.025em; text-align: center; white-space: nowrap; }
+.roi-image-action-row > .roi-image-autoload { flex: 0 1 auto; min-width: 0; gap: 6px; font-size: 13px; white-space: nowrap; }
+.roi-image-action-row--even > .roi-image-autoload { order: -1; }
+.roi-image-action-row__filename { flex: 0 0 100%; overflow-wrap: anywhere; }
+.roi-calibration-card__last-scan { justify-content: flex-start; font-size: 13px; }
+.roi-calibration-card__last-scan .app-switch { font-size: 13px; }
 .validation-download-controls {
   display: flex;
   align-items: center;
@@ -2200,11 +2202,10 @@ body {
 }
 .scan-execution-settings { flex: 1 0 100%; min-width: 0; margin-bottom: 6px; }
 .scan-primary-controls { display: flex; flex: 1 0 100%; min-width: 0; gap: 6px; flex-wrap: nowrap; }
-.scan-primary-controls > .btn { flex: 1 1 0; min-width: 0; justify-content: center; }
+.scan-primary-controls > .btn { flex: 1 1 0; min-width: 0; height: 34px; min-height: 34px; padding: 6px 8px; justify-content: center; }
 .roi-action-controls { margin-top: 12px; }
 .scan-action-with-help { display: inline-flex; align-items: center; gap: 4px; }
 /* Scan / Stop / Live / Run and calibration Confirm share a compact action height. */
-.scan-primary-controls > .btn,
 .scan-action-with-help > .btn,
 .roi-calibration-card > .btn {
   height: 45px;

@@ -289,6 +289,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
     imageUrl: string;
   } | null>(imageWorkspace, null);
   const [autoLoadLastScanToPatterns, setAutoLoadLastScanToPatterns] = useWorkspaceState<boolean>(imageWorkspace, true);
+  const [autoLoadLastScanToScanCalib, setAutoLoadLastScanToScanCalib] = useWorkspaceState<boolean>(imageWorkspace, false);
   const [mostRecentScanImage, setMostRecentScanImage] = useState<{ imageUrl: string } | null>(() => {
     const result = getWorkspaceStore("scan").getState().scan.lastResult;
     const imageUrl = result?.artifacts?.figureDataUrl;
@@ -1496,6 +1497,22 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
   }, [setAutoLoadLastScanToPatterns, setSuppressedROIScanImageUrl,
     suppressedProcessingLastScanImageUrlRef, suppressedROIScanImageUrlRef]);
 
+  const handleScanCalibAutoLoadChange = useCallback((enabled: boolean) => {
+    setAutoLoadLastScanToScanCalib(enabled);
+    if (!enabled || !availableLastScanImageUrl) return;
+    suppressedROIScanImageUrlRef.current = null;
+    setSuppressedROIScanImageUrl(null);
+    handleLoadLastScan(availableLastScanImageUrl);
+  }, [availableLastScanImageUrl, handleLoadLastScan, setAutoLoadLastScanToScanCalib,
+    setSuppressedROIScanImageUrl, suppressedROIScanImageUrlRef]);
+
+  useEffect(() => {
+    if ((activeTopTab !== "scan" && activeTopTab !== "calibrate") || !autoLoadLastScanToScanCalib ||
+        !availableLastScanImageUrl || roiState.imageDataUrl || roiState.scanImageDataUrl) return;
+    handleLoadLastScan(availableLastScanImageUrl);
+  }, [activeTopTab, autoLoadLastScanToScanCalib, availableLastScanImageUrl,
+    roiState.imageDataUrl, roiState.scanImageDataUrl, handleLoadLastScan]);
+
   useEffect(() => {
     if (activeTopTab !== "processing" || !autoLoadLastScanToPatterns || !availableLastScanImageUrl) return;
     if (suppressedProcessingLastScanImageUrlRef.current === availableLastScanImageUrl) return;
@@ -1941,6 +1958,9 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                       disabled={panelDisabled}
                       lastScanImageUrl={availableLastScanImageUrl}
                       onLoadLastScan={handleLoadLastScan}
+                      autoLoadLastScan={autoLoadLastScanToScanCalib}
+                      onAutoLoadLastScanChange={handleScanCalibAutoLoadChange}
+                      autoLoadLastScanLabel={t("roi.loadLastScan")}
                       onImageChange={handleSimulationImageChange}
                     />
                     <CollapsibleScanParameters>
@@ -1958,6 +1978,9 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                       disabled={panelDisabled}
                       lastScanImageUrl={availableLastScanImageUrl}
                       onLoadLastScan={handleLoadLastScan}
+                      autoLoadLastScan={autoLoadLastScanToScanCalib}
+                      onAutoLoadLastScanChange={handleScanCalibAutoLoadChange}
+                      autoLoadLastScanLabel={t("roi.loadLastScan")}
                       onImageChange={handleSimulationImageChange}
                     />
                     <CollapsibleScanParameters>
@@ -1982,6 +2005,9 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                       disabled={panelDisabled}
                       lastScanImageUrl={availableLastScanImageUrl}
                       onLoadLastScan={handleLoadLastScan}
+                      autoLoadLastScan={autoLoadLastScanToScanCalib}
+                      onAutoLoadLastScanChange={handleScanCalibAutoLoadChange}
+                      autoLoadLastScanLabel={t("roi.loadLastScan")}
                       onImageChange={handleSimulationImageChange}
                       calibration
                     />
@@ -1990,12 +2016,18 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                       variant="controls"
                       lastScanImageUrl={availableLastScanImageUrl}
                       onLoadLastScan={handleLoadLastScan}
+                      autoLoadLastScan={autoLoadLastScanToScanCalib}
+                      onAutoLoadLastScanChange={handleScanCalibAutoLoadChange}
+                      autoLoadLastScanLabel={t("roi.loadLastScan")}
                     />
                     {showROICalibrationInControls && (
                       <ROICalibrationCard
                         disabled={panelDisabled}
                         lastScanImageUrl={availableLastScanImageUrl}
                         onLoadLastScan={handleLoadLastScan}
+                        autoLoadLastScan={autoLoadLastScanToScanCalib}
+                        onAutoLoadLastScanChange={handleScanCalibAutoLoadChange}
+                        autoLoadLastScanLabel={t("roi.loadLastScan")}
                       />
                     )}
                   </>

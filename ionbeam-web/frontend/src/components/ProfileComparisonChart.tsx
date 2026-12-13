@@ -120,7 +120,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
-  const isProfileCard = useAppSelector(s => s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
+  const isProfileCard = useAppSelector(s => patternKey === PROFILE_PATTERN_KEY ||
+    s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
   const showProfileDetails = isProfileCard || profileCreation;
   const endpointAvailable = useAppSelector(s => s.status.defaults?.is_production === false &&
     profileTestEnabled(s.settings.draft ?? s.settings.source, s.status.defaults?.is_production) &&

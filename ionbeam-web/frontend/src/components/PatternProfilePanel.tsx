@@ -2,6 +2,7 @@ import {useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { exposureBusy, setProfileCaptureInterval, setProfileCreation } from "../store/exposureSlice";
+import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
 import { PatternTechnologyNode } from "./PatternTechnologyNode";
@@ -14,7 +15,11 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { profileCreation, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
-  const selectedPattern = useAppSelector(s => s.processing.specs.find(spec => spec.key === s.processing.activeKey));
+  const selectedPattern = useAppSelector(s => {
+    const key = s.processing.activeKey ?? s.exposure.profileExpandedKey ?? PROFILE_PATTERN_KEY;
+    return s.processing.specs.find(spec => spec.key === key) ??
+      s.processing.specs.find(spec => spec.key === PROFILE_PATTERN_KEY);
+  });
   const driftLimit = useAppSelector(s => s.exposure.millingDriftLimitUm);
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";

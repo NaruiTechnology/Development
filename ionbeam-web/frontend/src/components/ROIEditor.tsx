@@ -1611,7 +1611,7 @@ export function ROIEditor({
 
   const imageActionRow = (
     <div className={`button-row roi-image-action-row${autoLoadLastScan !== undefined ? " roi-image-action-row--even" : ""}`} style={{ marginBottom: 10 }}>
-      <button className="btn" disabled={disabled} onClick={() => fileRef.current?.click()}>
+      <button className="btn btn--primary" disabled={disabled} onClick={() => fileRef.current?.click()}>
         <Icon name="upload" tone="accent" />
         {t("roi.select")}
       </button>
@@ -1625,7 +1625,7 @@ export function ROIEditor({
         </label>
       ) : (
         <button
-          className="btn btn--ghost"
+          className="btn btn--primary"
           disabled={disabled || !lastScanImageUrl || !onLoadLastScan}
           onClick={() => {
             if (fileRef.current) fileRef.current.value = "";
@@ -1637,7 +1637,7 @@ export function ROIEditor({
         </button>
       )}
       <button
-        className="btn"
+        className="btn btn--primary"
         disabled={disabled || !imageSource}
         onClick={() => {
           if (fileRef.current) fileRef.current.value = "";

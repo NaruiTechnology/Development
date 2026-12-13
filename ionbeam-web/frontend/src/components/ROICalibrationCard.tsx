@@ -24,10 +24,16 @@ export function ROICalibrationCard({
   disabled,
   lastScanImageUrl = null,
   onLoadLastScan,
+  autoLoadLastScan,
+  onAutoLoadLastScanChange,
+  autoLoadLastScanLabel,
 }: {
   disabled: boolean;
   lastScanImageUrl?: string | null;
   onLoadLastScan?: (imageUrl?: string | null) => void;
+  autoLoadLastScan?: boolean;
+  onAutoLoadLastScanChange?: (enabled: boolean) => void;
+  autoLoadLastScanLabel?: string;
 }) {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
@@ -76,16 +82,17 @@ export function ROICalibrationCard({
       <p className="muted roi-calibration-card__hint">Use the green rectangle to frame a texture, enter its X and Y lengths, then confirm. Or drag a horizontal or vertical red line on the image to calibrate one axis.</p>
       <SourceBadge source={currentSource} />
       {lastScanImageUrl && onLoadLastScan && (
-        <div className="button-row">
-          <button
-            type="button"
-            className="btn btn--ghost"
-            disabled={disabled}
-            onClick={() => onLoadLastScan(lastScanImageUrl)}
-          >
-            <Icon name="download" tone="accent" />
-            {t("roi.loadLastScan")}
-          </button>
+        <div className="button-row roi-calibration-card__last-scan">
+          {autoLoadLastScan !== undefined ? <label className="checkbox vacuum-switch app-switch roi-image-autoload">
+            <input type="checkbox" role="switch" checked={autoLoadLastScan} disabled={disabled}
+              aria-label={autoLoadLastScanLabel ?? t("roi.loadLastScan")}
+              onChange={event => onAutoLoadLastScanChange?.(event.target.checked)} />
+            <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+            <span>{autoLoadLastScanLabel ?? t("roi.loadLastScan")}</span>
+          </label> : <button type="button" className="btn btn--ghost" disabled={disabled}
+            onClick={() => onLoadLastScan(lastScanImageUrl)}>
+            <Icon name="download" tone="accent" />{t("roi.loadLastScan")}
+          </button>}
         </div>
       )}
       <div className="field-row">
