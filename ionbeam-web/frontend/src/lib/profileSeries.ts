@@ -1,4 +1,11 @@
 import { profileTransitionEvidence, type ProfileSample, type ProfileTransitionEvidence } from "./profileGray";
+import type { ImagePoint, NotchEdge, NotchRect } from "./notchEdges";
+
+export interface ProfileNotchDrawing {
+  notch: NotchRect;
+  edge: NotchEdge;
+  end: ImagePoint;
+}
 
 interface ProfileCandidate {
   pass: number;
@@ -26,6 +33,8 @@ export interface ProfileDocument {
   samples: ProfileSample[];
   controller?: ProfileControllerConfig;
   replayDepth?: {first: string; step: string};
+  notches?: Record<string, ProfileNotchDrawing>;
+  layerProfileZoom?: Record<string, number>;
 }
 
 export type ProfileTransitionSampleKey = `frame:${number}` | `pass:${number}`;
@@ -38,8 +47,8 @@ export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, patternKey, controller}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller};
+export function buildProfileSeries({samples, replayDepth, patternKey, controller, notches, layerProfileZoom}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller, notches, layerProfileZoom};
   for (const sample of samples) recordProfileSample(series, sample);
   return series;
 }

@@ -312,6 +312,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileSave": "儲存",
   "processing.customPatterns.profileGrayLevel": "灰階",
   "processing.customPatterns.profileLoad": "載入已儲存的圖表",
+  "processing.customPatterns.profileReload": "重新載入已儲存的圖表",
   "processing.customPatterns.profileLoading": "正在載入已儲存的圖表",
   "processing.customPatterns.profileUnload": "卸載已儲存的圖表",
   "processing.customPatterns.profileSavedPlot": "已儲存的圖表",

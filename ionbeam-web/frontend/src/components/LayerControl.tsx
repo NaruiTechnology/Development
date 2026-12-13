@@ -9,14 +9,24 @@ import {Icon} from "./Icon";
 import {NumberStepperInput} from "./NumberStepperField";
 import {useCustomPatternMatchState} from "./CustomPatternsCard";
 import {LoadingSpinner} from "./LoadingSpinner";
+import type {ProfileNotchDrawing} from "../lib/profileSeries";
 
 export function LayerControl({image, captureStatus, captureKey,
+  notchDrawing, onNotchDrawingChange,
+  zoom, onZoomChange,
+  saving, saveStatus,
   busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved, canSave,
   playIndex, sampleCount, playbackResult, syntheticDose, samePattern,
   onToleranceChange, onExtraPassesChange, onDoseGuardChange, onSave, onTogglePlayback, onReset}: {
   image: string | null;
   captureStatus: string;
   captureKey: string;
+  notchDrawing: ProfileNotchDrawing | null;
+  onNotchDrawingChange: (drawing: ProfileNotchDrawing | null) => void;
+  zoom: number;
+  onZoomChange: (zoom: number) => void;
+  saving: boolean;
+  saveStatus: "success" | "failed" | null;
   busy: boolean;
   playing: boolean;
   tolerance: number;
@@ -41,7 +51,8 @@ export function LayerControl({image, captureStatus, captureKey,
   const {t} = useTranslation();
   const disabled = playing || busy;
   return <div className="layer-control">
-    <ProfileDrawing key={captureKey} image={image} status={captureStatus} />
+    <ProfileDrawing key={captureKey} image={image} status={captureStatus}
+      notchDrawing={notchDrawing} onNotchDrawingChange={onNotchDrawingChange} zoom={zoom} onZoomChange={onZoomChange} />
     <div className="profile-gray__controller-fields">
       <label><span>{t("processing.customPatterns.profileDoseTolerance")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
         value={tolerance} disabled={disabled} min={0} max={100}
@@ -78,7 +89,11 @@ export function LayerControl({image, captureStatus, captureKey,
     <fieldset className="profile-gray__controller-buttons">
       <legend>{t("processing.customPatterns.profileControllerGroup")}</legend>
       <div>
-        <button type="button" className="btn" disabled={!canSave || disabled} onClick={onSave}><Icon name="save" />{t("processing.customPatterns.profileControllerSave")}</button>
+        <button type="button" className={`btn profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : saveStatus ? ` profile-gray__controller-save-btn--${saveStatus}` : ""}`}
+          disabled={!canSave || disabled || saving} onClick={onSave}>
+          {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
+            : <><Icon name="save" />{t("processing.customPatterns.profileControllerSave")}</>}
+        </button>
         <button type="button" className="btn" disabled={!guardValid || busy} onClick={onTogglePlayback}>
           <Icon name={playing ? "pause" : "play"} />
           {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
@@ -101,8 +116,10 @@ export function LayerControl({image, captureStatus, captureKey,
   </div>;
 }
 
-function ProfileDrawing({image, status}: {
-  image: string | null; status: string;
+function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom, onZoomChange}: {
+  image: string | null; status: string; notchDrawing: ProfileNotchDrawing | null;
+  onNotchDrawingChange: (drawing: ProfileNotchDrawing | null) => void;
+  zoom: number; onZoomChange: (zoom: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const pixels = useRef<ImageData | null>(null);
@@ -116,12 +133,12 @@ function ProfileDrawing({image, status}: {
   const [edge, setEdge] = useState<NotchEdge | null>(null);
   const [end, setEnd] = useState<ImagePoint | null>(null);
   const [mode, setMode] = useState<"notch" | "edge" | "recess">("notch");
-  const [zoom, setZoom] = useState(1);
+  const [zoomValue, setZoomValue] = useState(zoom);
   const [error, setError] = useState("");
   const customMatch = useCustomPatternMatchState();
   useEffect(() => {
     let active = true;
-    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setSourcePixelScale(1); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setMode("notch"); setZoom(1); setSharpness(50); setError("");
+    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setSourcePixelScale(1); setNotch(notchDrawing?.notch ?? null); setEdges([]); setEdge(notchDrawing?.edge ?? null); setEnd(notchDrawing?.end ?? null); setMode(notchDrawing ? "recess" : "notch"); setSharpness(50); setError("");
     if (!image) return;
     const bitmap = new Image();
     bitmap.onload = () => {
@@ -136,6 +153,7 @@ function ProfileDrawing({image, status}: {
       context.drawImage(bitmap, 0, 0, width, height);
       try {
         pixels.current = context.getImageData(0, 0, width, height);
+        if (notchDrawing) setEdges(detectNotchEdges(pixels.current.data, width, height, notchDrawing.notch));
         const display = new ImageData(new Uint8ClampedArray(pixels.current.data), width, height);
         applyGrayLut(display.data, grayLevelLut(resolveLevels(grayHistogram(display.data), {mode: "auto"}, 255 * 256)));
         sharpenGrayImage(display.data, width, height, sharpness);
@@ -158,6 +176,15 @@ function ProfileDrawing({image, status}: {
     sharpenGrayImage(display.data, display.width, display.height, sharpness);
     context.putImageData(display, 0, 0);
   }, [sharpness, size]);
+  useEffect(() => {
+    setNotch(notchDrawing?.notch ?? null);
+    setEdge(notchDrawing?.edge ?? null);
+    setEnd(notchDrawing?.end ?? null);
+    setMode(notchDrawing ? "recess" : "notch");
+    if (notchDrawing && pixels.current) setEdges(detectNotchEdges(pixels.current.data, size.width, size.height, notchDrawing.notch));
+    else if (!notchDrawing) setEdges([]);
+  }, [notchDrawing, size.width, size.height]);
+  useEffect(() => setZoomValue(zoom), [zoom]);
   const point = (event: PointerEvent<SVGSVGElement>): ImagePoint => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {x: Math.max(0, Math.min(size.width, (event.clientX - rect.left) * size.width / rect.width)),
@@ -170,8 +197,10 @@ function ProfileDrawing({image, status}: {
     const dy = region.y + region.height / 2 - selected.y;
     const radius = Math.max(3, Math.min(region.width, region.height) / 2);
     const offset = dx * selected.nx + dy * selected.ny < 0 ? -radius : radius;
+    const nextEnd = {x: selected.x + offset * selected.nx, y: selected.y + offset * selected.ny};
     setEdge(selected);
-    setEnd({x: selected.x + offset * selected.nx, y: selected.y + offset * selected.ny});
+    setEnd(nextEnd);
+    onNotchDrawingChange({notch: region, edge: selected, end: nextEnd});
     setMode("recess");
     setError("");
   };
@@ -179,10 +208,12 @@ function ProfileDrawing({image, status}: {
     if (event.button !== 0 || drag.current) return;
     const p = point(event);
     if (mode === "edge") {
-      const tolerance = 18 * size.width / event.currentTarget.getBoundingClientRect().width;
-      const nearest = edges.reduce<NotchEdge | null>((best, candidate) =>
+      const tolerance = 36 * size.width / event.currentTarget.getBoundingClientRect().width;
+      const alternatives = edges.filter(candidate => !edge || Math.hypot(candidate.x - edge.x, candidate.y - edge.y) > Math.max(4, size.width / 240));
+      const candidates = alternatives.length ? alternatives : edges;
+      const nearest = candidates.reduce<NotchEdge | null>((best, candidate) =>
         Math.hypot(candidate.x - p.x, candidate.y - p.y) < Math.hypot((best?.x ?? Infinity) - p.x, (best?.y ?? Infinity) - p.y) ? candidate : best, null);
-      if (!notch || !nearest || Math.hypot(nearest.x - p.x, nearest.y - p.y) > tolerance) {setError("Click one of the highlighted edge candidates."); return;}
+      if (!notch || !nearest || Math.hypot(nearest.x - p.x, nearest.y - p.y) > tolerance) {setError("Click a yellow edge candidate inside the notch rectangle."); return;}
       selectEdge(nearest, notch);
     }
     drag.current = {pointerId: event.pointerId, origin: p, moved: false};
@@ -219,12 +250,16 @@ function ProfileDrawing({image, status}: {
       selectEdge(closest ?? {...center, nx: tall ? 1 : 0, ny: tall ? 0 : 1, strength: 0}, next);
     } else if (mode === "recess" && (active.moved || p.x !== active.origin.x || p.y !== active.origin.y)) {
       setEnd(p);
+      if (notch && edge) onNotchDrawingChange({notch, edge, end: p});
     }
   };
   const cancel = (event: PointerEvent<SVGSVGElement>) => {
     if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
   const preview = edge && end ? recessPreview(edge, end) : null;
+  const notchSizeLabel = preview
+    ? `R ${(preview.radius * sourcePixelScale).toFixed(1)} px · Ø ${(preview.radius * 2 * sourcePixelScale).toFixed(1)} px`
+    : "";
   const isLayerProfileMatch = customMatch.pattern?.id === -1;
   const matchSucceeded = isLayerProfileMatch && customMatch.status === "complete" && customMatch.matches.length > 0;
   const matchFailed = isLayerProfileMatch && (customMatch.status === "error" ||
@@ -237,24 +272,26 @@ function ProfileDrawing({image, status}: {
   return <div className="layer-control__drawing">
     {image && <>
       {size.width > 0 && <p>{mode === "notch" ? "Drag a rectangle around the notch."
-        : mode === "edge" ? "Drag from a highlighted edge to draw the recess."
+        : mode === "edge" ? "Click a yellow edge candidate inside the rectangle to switch edges."
           : edge?.strength === 0 ? "No edge detected. Drag to resize the preview centered in the rectangle."
             : "Drag to adjust the recess radius and side."}</p>}
-      {preview && <small className="layer-control__notch-size" role="status">
-        Semi-circle size: R {(preview.radius * sourcePixelScale).toFixed(1)} px · Ø {(preview.radius * 2 * sourcePixelScale).toFixed(1)} px
-      </small>}
       <label className="layer-control__zoom">Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
-        value={zoom} onChange={event => setZoom(Number(event.target.value))} /> <output>{zoom}×</output></label>
+        value={zoomValue} onChange={event => { const nextZoom = Number(event.target.value); setZoomValue(nextZoom); onZoomChange(nextZoom); }} /> <output>{zoomValue}×</output></label>
       <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
-        style={{width: size.width ? `${size.width * zoom}px` : "100%"}}>
-        <canvas ref={canvas} aria-label="Profile image" style={{width: size.width ? `${size.width * zoom}px` : "100%"}} />
+        style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}}>
+        <canvas ref={canvas} aria-label="Profile image" style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}} />
         {size.width > 0 && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}
           aria-label="Notch and recess drawing" onPointerDown={down} onPointerMove={move} onPointerUp={up}
           onPointerCancel={cancel} onLostPointerCapture={cancel}>
           {notch && <rect x={notch.x} y={notch.y} width={notch.width} height={notch.height} fill="none" stroke="#ffd43b" strokeWidth={Math.max(1, size.width / 500)} />}
-          {mode === "edge" && edges.map((candidate, index) => <circle key={index} cx={candidate.x} cy={candidate.y} r={Math.max(2, size.width / 240)} fill="#ffd43b" />)}
+          {mode === "edge" && edges.map((candidate, index) => <circle key={index} cx={candidate.x} cy={candidate.y}
+            r={Math.max(4, size.width / 160)} fill="#ffe45c" stroke="#07101c" strokeWidth={Math.max(1, size.width / 640)} />)}
           {edge && <circle cx={edge.x} cy={edge.y} r={Math.max(3, size.width / 180)} fill="#ff3030" />}
           {preview && <path d={preview.path} fill="rgba(255,0,0,.25)" stroke="#ff3030" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+          {preview && <foreignObject x={8} y={8} width={Math.min(220, Math.max(120, size.width - 16))} height={30}
+            className="layer-control__notch-size-overlay" pointerEvents="none">
+            <div className="layer-control__notch-size-chip" role="status">{notchSizeLabel}</div>
+          </foreignObject>}
         </svg>}
       </div></div>
       <div className="layer-control__drawing-actions">
@@ -262,7 +299,7 @@ function ProfileDrawing({image, status}: {
           disabled={!size.width || customMatch.status === "matching"} onClick={startPatternMatch}>
           {customMatch.status === "matching" ? <><LoadingSpinner inline size={14} ariaLabel="Matching profile image" />Matching…</> : <><Icon name="search" />Match</>}
         </button>
-        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
+        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); onNotchDrawingChange(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
         <button type="button" className="btn" disabled={edges.length < 2}
           title={edges.length < 2 ? "Available when at least two edge candidates are detected inside the notch rectangle." : "Select a different detected edge inside the notch rectangle."}
           onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>

@@ -1814,6 +1814,7 @@ export const en = {
   "processing.customPatterns.profileSave": "Save",
   "processing.customPatterns.profileGrayLevel": "Gray level",
   "processing.customPatterns.profileLoad": "Load saved plot",
+  "processing.customPatterns.profileReload": "Reload saved plot",
   "processing.customPatterns.profileLoading": "Loading saved plot",
   "processing.customPatterns.profileUnload": "Unload saved plot",
   "processing.customPatterns.profileSavedPlot": "Saved plot",

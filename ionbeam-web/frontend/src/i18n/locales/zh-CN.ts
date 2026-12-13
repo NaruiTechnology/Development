@@ -303,6 +303,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileSave": "保存",
   "processing.customPatterns.profileGrayLevel": "灰度",
   "processing.customPatterns.profileLoad": "加载已保存的图表",
+  "processing.customPatterns.profileReload": "重新加载已保存的图表",
   "processing.customPatterns.profileLoading": "正在加载已保存的图表",
   "processing.customPatterns.profileUnload": "卸载已保存的图表",
   "processing.customPatterns.profileSavedPlot": "已保存的图表",

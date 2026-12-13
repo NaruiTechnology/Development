@@ -63,10 +63,11 @@ function loadInWorker(request: SavedProfileRequest, signal: AbortSignal): Promis
   });
 }
 
-export async function loadSavedProfile(request: SavedProfileRequest, signal: AbortSignal): Promise<ProfileSeries | null> {
+export async function loadSavedProfile(request: SavedProfileRequest, signal: AbortSignal,
+  options: {force?: boolean} = {}): Promise<ProfileSeries | null> {
   signal.throwIfAborted();
   const known = remembered.get(request.endpoint);
-  const conditional = known ? {...request, version: known.version} : request;
+  const conditional = known && !options.force ? {...request, version: known.version} : request;
   const result = typeof Worker === "undefined"
     ? await fetchSavedProfile(conditional, signal) : await loadInWorker(conditional, signal);
   signal.throwIfAborted();
