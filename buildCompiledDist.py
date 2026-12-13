@@ -253,6 +253,7 @@ REQUIRED_DIST_FILES = (
     'Development/IobeamAdmin/Sql/019_pattern_dwell_defaults.sql',
     'Development/IobeamAdmin/Sql/020_remove_profile_transition_settings.sql',
     'Development/IobeamAdmin/Sql/021_profile_runtime_snapshots.sql',
+    'Development/IobeamAdmin/Sql/022_restore_legacy_profile_data.sql',
     'Development/glasgow_service/requirements.txt',
     'Development/glasgow_service/scripts/vacuum_excursion_test.py',
     'Development/requirements.txt',

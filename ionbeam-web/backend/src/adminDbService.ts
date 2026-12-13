@@ -213,6 +213,7 @@ export const ADMIN_EXTRA_SCHEMA_FILES = [
   "019_pattern_dwell_defaults.sql",
   "020_remove_profile_transition_settings.sql",
   "021_profile_runtime_snapshots.sql",
+  "022_restore_legacy_profile_data.sql",
 ];
 
 export async function applyAdminDatabaseSetup(options: AdminDatabaseSetupOptions): Promise<AdminDatabaseSetupResult> {

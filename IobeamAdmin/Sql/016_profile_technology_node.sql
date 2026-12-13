@@ -30,11 +30,16 @@ BEGIN
         ADD COLUMN technology_node text NOT NULL CHECK (length(btrim(technology_node)) > 0 AND octet_length(technology_node) <= 2000),
         ADD PRIMARY KEY (region, equipment_id, technology_node);
 
-    -- Replay samples can identify the source node. Require consistent positive
-    -- metadata throughout the document and keep the latest plot per new key.
+    -- Replay samples can identify the source node. Older saved profiles do not
+    -- carry this metadata; preserve them under the historical default node.
+    -- Keep the latest plot per new key.
     WITH candidates AS (
         SELECT profile.region, profile.equipment_id, profile.pattern_key, profile.document, profile.updated_at,
-            trim_scale(node.minimum_nm)::text || 'nm' AS technology_node
+            CASE WHEN node.samples = node.named_samples AND node.minimum_nm > 0
+                       AND node.minimum_nm = node.maximum_nm
+                THEN trim_scale(node.minimum_nm)::text || 'nm'
+                ELSE '45nm'
+            END AS technology_node
         FROM ionbeam_asset.pattern_gray_profile_legacy AS profile
         JOIN ionbeam_asset.equipment AS equipment ON equipment.id = profile.equipment_id
             AND equipment.site = profile.region
@@ -47,7 +52,6 @@ BEGIN
                     THEN profile.document->'samples' ELSE '[]'::jsonb END) AS sample
             ) AS depths
         ) AS node
-        WHERE node.samples = node.named_samples AND node.minimum_nm > 0 AND node.minimum_nm = node.maximum_nm
     )
     INSERT INTO ionbeam_asset.pattern_gray_profile (region, equipment_id, technology_node, document, updated_at)
     SELECT DISTINCT ON (region, equipment_id, technology_node) region, equipment_id, technology_node, document, updated_at

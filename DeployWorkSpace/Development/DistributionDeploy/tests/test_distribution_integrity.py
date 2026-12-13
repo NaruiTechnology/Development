@@ -133,6 +133,7 @@ def make_workspace(base):
         "IobeamAdmin/Sql/019_pattern_dwell_defaults.sql",
         "IobeamAdmin/Sql/020_remove_profile_transition_settings.sql",
         "IobeamAdmin/Sql/021_profile_runtime_snapshots.sql",
+        "IobeamAdmin/Sql/022_restore_legacy_profile_data.sql",
         "Scripts/manage-local-system.sh",
     ):
         real[rel] = DEVELOPMENT / rel
