@@ -132,6 +132,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [playDoseGuard, setPlayDoseGuard] = useState("");
   const [controllerEdited, setControllerEdited] = useState(false);
   const [playIndex, setPlayIndex] = useState(0);
+  const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
+  const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
+  const selectedPass = useRef<{scope: string; pass: number} | null>(null);
   const [playing, setPlaying] = useState(false);
   const playback = useMemo(() => {
     if (!savedSeries) return {kind: "error", error: "Load a saved profile to configure and play the controller."} as const;
@@ -151,7 +154,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const sampleIndex = savedSeries && target ? savedSeries.samples.findIndex(sample => profileTransitionSampleKey(sample) === target) : -1;
     const sample = savedSeries?.samples[sampleIndex];
     const pass = sample && ("pass" in sample ? sample.pass : sampleIndex);
-    const index = playback.kind === "ready" ? playback.data.reference.boundaries.findIndex(boundary => boundary.pass === pass) : -1;
+    const boundaries = playback.kind === "ready" ? playback.data.reference.boundaries : [];
+    const kept = selectedPass.current?.scope === endpoint
+      ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
+    const index = kept >= 0 ? kept : boundaries.findIndex(boundary => boundary.pass === pass);
     setPlayTarget(index < 0 ? null : index);
   }, [savedSeries, playback]);
   useEffect(() => {
@@ -197,8 +203,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const loadingPlot = loadingInitialPlot || profileRequest === "load";
   const pending = loadingPlot || profileRequest === "save";
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
-  const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
-  const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   useEffect(() => () => manualPlotRead.current?.abort(), []);
   useEffect(() => {
     if (!hasScope) return;
@@ -256,10 +260,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   }, [savedSeries]);
   useEffect(() => {
     setNotchDrawings(savedSeries?.notches ?? {});
-  }, [savedSeries?.notches]);
+  }, [savedSeries]);
   useEffect(() => {
     setLayerProfileZoom(savedSeries?.layerProfileZoom ?? {});
-  }, [savedSeries?.layerProfileZoom]);
+  }, [savedSeries]);
   useEffect(() => {
     setLiveMaterials({});
   }, [firstLiveSample]);
@@ -358,6 +362,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     ("pass" in sample ? sample.pass : index) === selectedBoundary.pass) : undefined;
   const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
   const linkedCapture = linkChoices.find(choice => choice.key === boundaryKey && choice.trusted);
+  const drawingKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
   const captureKey = linkedCapture?.key;
   const captureLabel = linkedCapture?.label;
   const snapshot = linkedCapture?.snapshot;
@@ -837,6 +842,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const choice = event.target.value;
             setProfileSaveStatus(null);
             setPlayTarget(choice === "" ? null : Number(choice));
+            const pass = choice === "" ? undefined : playback.data.reference.boundaries[Number(choice)]?.pass;
+            selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
             setPlayIndex(0); setControllerEdited(true);
             if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
           }}>
@@ -848,17 +855,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </div>
         {selectedBoundary && <LayerControl key={selectedBoundary.pass}
           image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
-          notchDrawing={notchDrawings[profileTransitionSampleKey(selectedBoundary)] ?? null}
-          zoom={layerProfileZoom[profileTransitionSampleKey(selectedBoundary)] ?? 1}
+          notchDrawing={drawingKey ? notchDrawings[drawingKey] ?? null : null}
+          zoom={drawingKey ? layerProfileZoom[drawingKey] ?? 1 : 1}
           onZoomChange={zoom => {
             setProfileSaveStatus(null);
-            setLayerProfileZoom(current => ({...current, [profileTransitionSampleKey(selectedBoundary)]: zoom}));
+            if (drawingKey) setLayerProfileZoom(current => ({...current, [drawingKey]: zoom}));
           }}
           saving={profileRequest === "save"} saveStatus={profileSaveStatus}
+          saveError={profileSaveStatus === "failed" && message?.error ? message.text : null}
           onNotchDrawingChange={drawing => {
             setProfileSaveStatus(null);
-            setNotchDrawings(current => {
-            const key = profileTransitionSampleKey(selectedBoundary);
+            if (drawingKey) setNotchDrawings(current => {
+            const key = drawingKey;
             if (!drawing) {
               const next = {...current};
               delete next[key];

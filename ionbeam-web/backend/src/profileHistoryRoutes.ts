@@ -51,6 +51,11 @@ function notchDrawing(value: unknown) {
     if (typeof item !== "number" || !Number.isFinite(item) || item < -1 || item > 1) invalidDocument();
     return item;
   };
+  // The recess handle may sit just outside the image when the notch is at its border.
+  const handle = (item: unknown) => {
+    if (typeof item !== "number" || !Number.isFinite(item) || Math.abs(item) > 100_000) invalidDocument();
+    return item;
+  };
   const strength = edge.strength;
   if (typeof strength !== "number" || !Number.isFinite(strength) || strength < 0 || strength > 1_000_000) invalidDocument();
   const notch = {x: coordinate(rectangle.x), y: coordinate(rectangle.y),
@@ -58,7 +63,7 @@ function notchDrawing(value: unknown) {
   const normalizedEdge = {x: coordinate(edge.x), y: coordinate(edge.y), nx: direction(edge.nx), ny: direction(edge.ny),
     strength};
   if (notch.width < 4 || notch.height < 4 || (normalizedEdge.nx === 0 && normalizedEdge.ny === 0)) invalidDocument();
-  return {notch, edge: normalizedEdge, end: {x: coordinate(end.x), y: coordinate(end.y)}};
+  return {notch, edge: normalizedEdge, end: {x: handle(end.x), y: handle(end.y)}};
 }
 
 function contrast(value: unknown) {

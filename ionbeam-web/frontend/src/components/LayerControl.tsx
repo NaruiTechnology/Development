@@ -14,7 +14,7 @@ import type {ProfileNotchDrawing} from "../lib/profileSeries";
 export function LayerControl({image, captureStatus, captureKey,
   notchDrawing, onNotchDrawingChange,
   zoom, onZoomChange,
-  saving, saveStatus,
+  saving, saveStatus, saveError,
   busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved, canSave,
   playIndex, sampleCount, playbackResult, syntheticDose, samePattern,
   onToleranceChange, onExtraPassesChange, onDoseGuardChange, onSave, onTogglePlayback, onReset}: {
@@ -27,6 +27,7 @@ export function LayerControl({image, captureStatus, captureKey,
   onZoomChange: (zoom: number) => void;
   saving: boolean;
   saveStatus: "success" | "failed" | null;
+  saveError: string | null;
   busy: boolean;
   playing: boolean;
   tolerance: number;
@@ -103,6 +104,7 @@ export function LayerControl({image, captureStatus, captureKey,
         </button>
       </div>
     </fieldset>
+    {saveError && <p role="alert">{saveError}</p>}
     <small>{t(edited ? "processing.customPatterns.profileControllerUnsaved" : saved ? "processing.customPatterns.profileControllerSaved" : "processing.customPatterns.profileControllerDraft")}</small>
     <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>{t("processing.customPatterns.profileStatus", {
       sample: playIndex,
