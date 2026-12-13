@@ -23,6 +23,17 @@ export interface NotchExposureInputs {
   patternKey: string;
   /** Physical extent of the profile image; fixture images have none. */
   bounds: {x_start: number; x_end: number; y_start: number; y_end: number} | null;
+  /** Calibrated main-canvas width used when a saved profile has no recorded bounds. */
+  scaleExtentUM?: number | null;
+}
+
+function profileScaleBar(extentUM: number | null, pixelWidth: number) {
+  if (!extentUM || !Number.isFinite(extentUM) || extentUM <= 0 || !pixelWidth) return null;
+  const target = extentUM * 0.2;
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const ratio = target / magnitude;
+  const lengthUM = magnitude * (ratio >= 5 ? 5 : ratio >= 2 ? 2 : 1);
+  return {pixelWidth: pixelWidth * lengthUM / extentUM, label: `${Number(lengthUM.toPrecision(3))} µm`};
 }
 
 export function LayerControl({image, captureStatus, captureKey,
@@ -143,7 +154,6 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
   const pixels = useRef<ImageData | null>(null);
   const drag = useRef<{pointerId: number; origin: ImagePoint; moved: boolean} | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
-  const [sourcePixelScale, setSourcePixelScale] = useState(1);
   const [sharpness, setSharpness] = useState(50);
   const displayReady = useRef(false);
   const [notch, setNotch] = useState<NotchRect | null>(null);
@@ -160,14 +170,13 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
   const customMatch = useCustomPatternMatchState();
   useEffect(() => {
     let active = true;
-    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setSourcePixelScale(1); setNotch(notchDrawing?.notch ?? null); setEdges([]); setEdge(notchDrawing?.edge ?? null); setEnd(notchDrawing?.end ?? null); setMode(notchDrawing ? "recess" : "notch"); setSharpness(50); setError("");
+    pixels.current = null; displayReady.current = false; drag.current = null; setSize({width: 0, height: 0}); setNotch(notchDrawing?.notch ?? null); setEdges([]); setEdge(notchDrawing?.edge ?? null); setEnd(notchDrawing?.end ?? null); setMode(notchDrawing ? "recess" : "notch"); setSharpness(50); setError("");
     if (!image) return;
     const bitmap = new Image();
     bitmap.onload = () => {
       if (!active || !canvas.current) return;
       const scale = Math.min(1, 1024 / Math.max(bitmap.naturalWidth, bitmap.naturalHeight));
       const width = Math.max(1, Math.round(bitmap.naturalWidth * scale)), height = Math.max(1, Math.round(bitmap.naturalHeight * scale));
-      setSourcePixelScale(1 / scale);
       const target = canvas.current;
       target.width = width; target.height = height;
       const context = target.getContext("2d", {willReadFrequently: true});
@@ -279,14 +288,30 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
     if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
   const preview = edge && end ? recessPreview(edge, end) : null;
-  const notchSizeLabel = preview
-    ? `R ${(preview.radius * sourcePixelScale).toFixed(1)} px · Ø ${(preview.radius * 2 * sourcePixelScale).toFixed(1)} px`
-    : "";
-  let passes: ReturnType<typeof planNotchExposure> | null = null, passError = "";
   const bounds = exposure?.bounds;
+  const profileImageWidthUM = bounds
+    ? Math.abs(bounds.x_end - bounds.x_start)
+    : exposure?.scaleExtentUM ?? Number(imageWidthUM);
+  const umPerCanvasPixel = size.width > 0 && Number.isFinite(profileImageWidthUM) && profileImageWidthUM > 0
+    ? profileImageWidthUM / size.width
+    : null;
+  const notchSizeLabel = preview
+    ? umPerCanvasPixel !== null
+      ? `R ${(preview.radius * umPerCanvasPixel).toFixed(2)} µm\nØ ${(preview.radius * 2 * umPerCanvasPixel).toFixed(2)} µm`
+      : "R — µm\nØ — µm"
+    : "";
+  const notchSizeChipWidth = Math.min(160, Math.max(100, size.width - 16));
+  const notchSizeChipX = notch
+    ? Math.max(8, Math.min(size.width - notchSizeChipWidth - 8, notch.x + notch.width / 2 - notchSizeChipWidth / 2))
+    : Math.max(8, (size.width - notchSizeChipWidth) / 2);
+  const notchSizeChipY = notch
+    ? Math.min(notch.y + notch.height + 6, size.height - 38)
+    : 8;
+  let passes: ReturnType<typeof planNotchExposure> | null = null, passError = "";
   const manualScale = Number(imageWidthUM) / size.width;
   const umPerPixel = bounds ? {x: (bounds.x_end - bounds.x_start) / size.width, y: (bounds.y_end - bounds.y_start) / size.height}
     : manualScale > 0 ? {x: manualScale, y: manualScale} : null;
+  const scaleBar = size.width > 0 ? profileScaleBar(profileImageWidthUM, size.width) : null;
   if (showPasses && exposure && edge && end && size.width && umPerPixel) {
     try { passes = planNotchExposure(edge, end, umPerPixel, exposure.parameters, exposure.lookup, exposure.adcHalfPeriod); }
     catch (failure) { passError = failure instanceof Error ? failure.message : String(failure); }
@@ -331,12 +356,24 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
                 d={`M ${from.x} ${from.y} L ${to.x} ${to.y} M ${to.x - head * (ux + uy)} ${to.y - head * (uy - ux)} L ${to.x} ${to.y} L ${to.x - head * (ux - uy)} ${to.y - head * (uy + ux)}`} />;
             })}
           </g>}
-          {preview && <foreignObject x={8} y={8} width={Math.min(220, Math.max(120, size.width - 16))} height={30}
-            className="layer-control__notch-size-overlay" pointerEvents="none">
-            <div className="layer-control__notch-size-chip" role="status">{notchSizeLabel}</div>
-          </foreignObject>}
+          {preview && <g className="layer-control__notch-size-overlay" role="status" aria-label={notchSizeLabel} pointerEvents="none">
+            {notchSizeLabel.split("\n").map((line, index) => <text key={index}
+              x={notchSizeChipX + notchSizeChipWidth / 2} y={notchSizeChipY + 8 + index * 8}
+              textAnchor="middle" fill="#fff" stroke="#101820" strokeWidth={1.5} paintOrder="stroke"
+              fontSize={6.5} fontFamily="ui-monospace, monospace" fontWeight={400} opacity={0.6}>{line}</text>)}
+          </g>}
+          {scaleBar && <g pointerEvents="none" aria-label={`Scale bar: ${scaleBar.label}`}>
+            <path d={`M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 14} h ${scaleBar.pixelWidth} M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 20} v 6 M ${size.width - 14} ${size.height - 20} v 6`}
+              fill="none" stroke="#101820" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+            <path d={`M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 14} h ${scaleBar.pixelWidth} M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 20} v 6 M ${size.width - 14} ${size.height - 20} v 6`}
+              fill="none" stroke="#fff" strokeWidth={0.75} vectorEffect="non-scaling-stroke" />
+            <text x={size.width - 14 - scaleBar.pixelWidth / 2} y={size.height - 25} textAnchor="middle" fill="#fff" stroke="#101820"
+              strokeWidth={1.5} paintOrder="stroke" fontSize={6.5} fontWeight={600}>{scaleBar.label}</text>
+          </g>}
         </svg>}
       </div></div>
+      {exposure && !bounds && !exposure.scaleExtentUM && <label className="layer-control__scale-field">Image width (µm) <input className="input" type="number" min={0} step="any"
+        aria-label="Profile image width in micrometres" value={imageWidthUM} onChange={event => setImageWidthUM(event.target.value)} /></label>}
       <div className="layer-control__drawing-actions">
         <button type="button" className={`btn layer-control__match-btn${matchSucceeded ? " layer-control__match-btn--success" : matchFailed ? " layer-control__match-btn--failed" : ""}`}
           disabled={!size.width || customMatch.status === "matching"} onClick={startPatternMatch}>
@@ -352,8 +389,6 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
         {showLive && <NotchLiveViewStatus patternKey={exposure.patternKey} aligned={!!exposure.bounds} />}
         <label className="checkbox layer-control__toggle"><input type="checkbox" checked={showPasses} onChange={event => setShowPasses(event.target.checked)} /> Show exposure passes</label>
         {showPasses && <>
-          {!bounds && <label className="layer-control__scale-field">This image has no recorded coordinates. Image width (µm) <input className="input" type="number" min={0} step="any"
-            aria-label="Profile image width in micrometres" value={imageWidthUM} onChange={event => setImageWidthUM(event.target.value)} /></label>}
           {passError && <p role="alert">{passError}</p>}
           {passes && <>
             <label className="layer-control__pass-field">Pass <input className="layer-control__pass-slider" type="range" aria-label="Exposure pass" min={1} max={passes.plan.passes} step={1} value={shownPass}

@@ -25,6 +25,8 @@ import { HelpPopover } from "./HelpPopover";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
 import { LayerControl } from "./LayerControl";
+import { fullCanvasImageExtent } from "../lib/imageScale";
+import { selectGlobalPixelSize } from "../store/selectors";
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
@@ -103,6 +105,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
+  const profileImageScaleUM = useAppSelector(state => {
+    const extent = fullCanvasImageExtent(state.scan.roi, selectGlobalPixelSize(state));
+    if (!extent) return null;
+    const unitsToUM: Record<string, number> = {m: 1e6, mm: 1e3, um: 1, "µm": 1, "μm": 1, nm: 1e-3};
+    const factor = unitsToUM[extent.unit];
+    const widthUM = extent.x * factor;
+    return Number.isFinite(widthUM) && widthUM > 0 ? widthUM : null;
+  });
   const activeReviewOwner = useAppSelector(s => s.exposure.profileImageReview?.owner);
   const highlight = useAppSelector(s => s.exposure.profileHighlight?.key === scopeKey ? s.exposure.profileHighlight : null);
   const trackedTransitions = useMemo(() => new Set<string>(highlight?.transitions ?? []), [highlight?.transitions]);
@@ -820,7 +830,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }), messagesHost)}
     <fieldset className="profile-gray__layer-profile">
       <legend>
-        <span>{t("processing.customPatterns.profileGrayAnalysis")}</span>
+        <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
         <HelpPopover title={t("processing.customPatterns.profileGrayAnalysis")} ariaLabel="Layer profile edge-selection help">
           <p>Choose another edge is enabled only when at least two edge candidates are detected inside the notch rectangle. Click it to enter edge-picking mode, then click a highlighted yellow candidate inside the rectangle to select a different edge without redrawing the rectangle. The currently selected edge is excluded from the alternatives.</p>
         </HelpPopover>
@@ -832,7 +842,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <Icon name="chevronDown" />
         </button>
       </legend>
-      <div hidden={layerProfileCollapsed}>
+      <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
       <div className="profile-gray__actions profile-gray__controller">
       {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
         <div className="profile-gray__target-row">
@@ -863,7 +873,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }}
           saving={profileRequest === "save"} saveStatus={profileSaveStatus}
           exposure={profile && lensLookup ? {patternKey, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
-            bounds: snapshot?.bounds ?? null} : null}
+            bounds: snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
           saveError={profileSaveStatus === "failed" && message?.error ? message.text : null}
           onNotchDrawingChange={drawing => {
             setProfileSaveStatus(null);

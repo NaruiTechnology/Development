@@ -2181,7 +2181,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
         />
 
         {/* right column */}
-        <section>
+        <section className="app-main__right-panel">
             <div ref={imagePanelCardRef} className={`card image-panel-card${activeTopTab === "processing" ? " image-panel-card--processing" : ""}`}>
               <div className={`card__header image-panel-card__header${scanPathToggle ? " image-panel-card__header--scan-path" : ""}${kind === "roi" ? " image-panel-card__header--roi" : ""}${headerSecondRow ? " image-panel-card__header--two-row" : ""}`}>
                 <div className="image-panel-card__header-main">
