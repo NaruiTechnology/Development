@@ -877,7 +877,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }}
           saving={profileRequest === "save"} saveStatus={profileSaveStatus}
           exposure={profile && lensLookup ? {patternKey, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
-            bounds: snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
+            bounds: snapshot?.displayBounds ?? snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
           saveError={profileSaveStatus === "failed" && message?.error ? message.text : null}
           onNotchDrawingChange={drawing => {
             setProfileSaveStatus(null);

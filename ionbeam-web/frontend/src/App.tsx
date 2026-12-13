@@ -382,6 +382,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
       return null;
     }
   });
+
   const settingsTarget = useMemo(() => parseSettingsTarget(window.location.search), []);
   const hasPartialROI = isPartialROISelection(roiState);
   const showROICalibrationInControls = kind === "roi" && roiState.calibration_enabled;
@@ -400,6 +401,23 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
   const showROIPreviewSideCard =
     showROIPreviewSideCardBase && activeTopTab !== "processing" && !adcView && !showInlineSampleStage;
   const showROIThirdColumn = showROIPreviewSideCard || showInlineSampleStage;
+
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const fitPanels = () => {
+      const maxRight = maximumRightPanelWidth(main, minimumLeftPanelWidth);
+      setRightPanelWidth(current => Math.min(current, maxRight));
+    };
+    const observer = new ResizeObserver(fitPanels);
+    observer.observe(main);
+    window.addEventListener("resize", fitPanels);
+    fitPanels();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fitPanels);
+    };
+  }, [minimumLeftPanelWidth, showROIThirdColumn]);
 
   useEffect(() => {
     const reload = () => { void dispatch(fetchProcessingPatterns()); };

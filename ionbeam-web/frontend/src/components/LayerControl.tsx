@@ -379,8 +379,8 @@ function ProfileDrawing({image, status, notchDrawing, onNotchDrawingChange, zoom
           disabled={!size.width || customMatch.status === "matching"} onClick={startPatternMatch}>
           {customMatch.status === "matching" ? <><LoadingSpinner inline size={14} ariaLabel="Matching profile image" />Matching…</> : <><Icon name="search" />Match</>}
         </button>
-        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); onNotchDrawingChange(null); setError("");}}><Icon name="refresh" />Redraw notch</button>
-        <button type="button" className="btn" disabled={edges.length < 2}
+        <button type="button" className="btn" disabled={!size.width} onClick={() => {drag.current = null; setMode("notch"); setNotch(null); setEdges([]); setEdge(null); setEnd(null); onNotchDrawingChange(null); setError("");}}><Icon name="refresh" />Redraw</button>
+        <button type="button" className="btn layer-control__edge-btn" disabled={edges.length < 2}
           title={edges.length < 2 ? "Available when at least two edge candidates are detected inside the notch rectangle." : "Select a different detected edge inside the notch rectangle."}
           onClick={() => {drag.current = null; setMode("edge"); setError("");}}><Icon name="target" />Choose another edge</button>
       </div>
