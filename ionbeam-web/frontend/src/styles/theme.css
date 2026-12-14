@@ -8848,6 +8848,26 @@ body {
 .patterns-exposure__controls { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .patterns-exposure__controls > * { flex-shrink: 0; white-space: nowrap; }
 .patterns-exposure__controls > .checkbox:first-child { margin-right: 0; }
+.patterns-exposure__fit {
+  appearance: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 2px solid var(--c-warning, #ffc857);
+  border-radius: 5px;
+  background: var(--c-bg-elev);
+  cursor: pointer;
+}
+@keyframes roi-fit-blink { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: no-preference) {
+  .patterns-exposure__fit:enabled:not(:hover):not(:focus) {
+    animation: roi-fit-blink 1.4s ease-in-out infinite;
+  }
+}
+.patterns-exposure__fit:hover:not(:disabled) { box-shadow: 0 0 6px var(--c-warning, #ffc857); }
+.patterns-exposure__fit:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.patterns-exposure__fit:disabled { opacity: 0.45; cursor: not-allowed; }
 .patterns-exposure__zoom { display: flex; align-items: center; gap: 4px; margin-right: auto; font-size: 13px; }
 .patterns-exposure__zoom .number-stepper { width: 64px; }
 .patterns-exposure__zoom > .icon { width: 21px; height: 21px; flex-shrink: 0; color: var(--c-btn-primary-bord); }

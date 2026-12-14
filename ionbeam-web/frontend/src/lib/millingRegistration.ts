@@ -1,7 +1,7 @@
 import type { LatticeRequest, ROIRequest, ServerDefaults } from "../types/api";
 import { millingDacBounds, projectedDac, type MillingProjection } from "./millingLiveView.js";
 import { dacCodePitch } from "./pixelSize.js";
-import { patternBounds, type PatternRoi } from "./processingPatterns.js";
+import { lineEndpoints, lineRoi, MODEL_REGISTRY, patternBounds, type PatternRoi } from "./processingPatterns.js";
 import { transform } from "./scanGeometry.js";
 
 const DAC_MAX = 16383;
@@ -76,6 +76,44 @@ export function millingRegistrationBounds(roi: PatternRoi, field: MillingProject
     [padded.y_start, padded.y_end].map(y => worldToDac(field, x, y)));
   if (corners.some(point => point.some(v => !Number.isFinite(v) || v < -1e-7 || v > DAC_MAX + 1e-7))) return null;
   return bounds;
+}
+
+/** Largest centered reduction accepted by the same calibrated check used at Start.
+ * A line keeps its configured width, just as it does in setPatternRoi. */
+export function fitMillingRoi(roi: PatternRoi, field: MillingProjection, limitUm: number,
+  model: string, lineWidth = 0.5): PatternRoi | null {
+  if (!Number.isFinite(limitUm) || limitUm < 0 || millingRegistrationBounds(roi, field, limitUm)) return null;
+  const b = patternBounds(roi);
+  const cx = (b.x_start + b.x_end) / 2, cy = (b.y_start + b.y_end) / 2;
+  const resize = (scale: number): PatternRoi => {
+    if ("radius" in roi) return {...roi, radius: roi.radius * scale};
+    if ("r_outer" in roi) return {...roi, r_inner: roi.r_inner * scale, r_outer: roi.r_outer * scale};
+    const x = (v: number) => cx + (v - cx) * scale;
+    const y = (v: number) => cy + (v - cy) * scale;
+    if ("points" in roi) {
+      if (model === "LineModel") {
+        const [a, b] = lineEndpoints(roi);
+        return lineRoi([x(a[0]), y(a[1])], [x(b[0]), y(b[1])], lineWidth);
+      }
+      return {points: roi.points.map(([px, py]) => [x(px), y(py)])};
+    }
+    return {x_start: x(roi.x_start), x_end: x(roi.x_end), y_start: y(roi.y_start), y_end: y(roi.y_end)};
+  };
+  // Nested bounds make the fit monotone even for a rotated or skewed field.
+  let low = 0, high = 1;
+  try {
+    for (let i = 0; i < 32; i++) {
+      const mid = (low + high) / 2;
+      if (millingRegistrationBounds(resize(mid), field, limitUm)) low = mid;
+      else high = mid;
+    }
+    if (!low) return null;
+    const result = MODEL_REGISTRY[model].validateRoi(resize(low));
+    return millingRegistrationBounds(result, field, limitUm) ? result : null;
+  } catch {
+    // No non-degenerate reduction can be committed for this shape.
+    return null;
+  }
 }
 
 function worldToDac(field: MillingProjection, x: number, y: number): [number, number] {

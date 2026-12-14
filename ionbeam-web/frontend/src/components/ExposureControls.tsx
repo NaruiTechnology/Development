@@ -1,4 +1,4 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useMemo } from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { useExposureRun } from "../hooks/useExposureRun";
@@ -7,10 +7,11 @@ import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationR
   setMillingReferenceSelectionActive, setMillingReferenceSelection,
   setAdvancedMillingContext,
   setExposureMode, setExposureParallel, setExposureViewZoom, setExposureViewPauseSeconds, setExposurePauseAfterView } from "../store/exposureSlice";
-import { applyMillingPassDefaults } from "../store/processingSlice";
+import { applyMillingPassDefaults, setPatternRoi } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
 import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
-import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
+import { fitMillingRoi, millingRegistrationBounds } from "../lib/millingRegistration";
+import { patternBounds, type PatternRoi, PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { profileReplayPatternKey } from "../lib/profileScope";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
@@ -98,6 +99,12 @@ function MillingReferenceControl({busy, disabled}: {busy: boolean; disabled: boo
   </div>;
 }
 
+function roiSize(roi: PatternRoi) {
+  const b = patternBounds(roi);
+  const size = (n: number) => Number(n.toPrecision(5));
+  return `${size(b.x_end - b.x_start)} × ${size(b.y_end - b.y_start)} µm`;
+}
+
 export function ExposureControls({disabled = false, showView = true, advancedMilling = false, imageAvailable = false,
   registrationUnavailable = false, driftLimitInvalid = false}: {
   disabled?: boolean;
@@ -137,7 +144,20 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
     !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
-  const startDisabled = disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
+  const field = useAppSelector(s => s.scan.roi);
+  const spec = advancedMilling && tab === "milling" && !replayingProfile && !driftLimitInvalid ? enabled[0] : undefined;
+  const instance = spec && patterns.instances[spec.key];
+  const roi = instance?.roi;
+  const limit = state.millingDriftLimitUm;
+  const width = Number(instance?.parameters.lineWidth ?? 0.5);
+  const fit = useMemo(() => {
+    if (!roi || !spec || millingRegistrationBounds(roi, field, limit)) return null;
+    return {key: spec.key, original: roi, proposal: fitMillingRoi(roi, field, limit, spec.model, width)};
+  }, [roi, spec, field, limit, width]);
+  const fitHint = fit?.proposal
+    ? `${t("processing.advanced.fitHint", {limit})}\n${roiSize(fit.original)} → ${roiSize(fit.proposal)}`
+    : undefined;
+  const startDisabled = !!fit || disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
   return <div className="patterns-exposure" role="group" aria-label={t("processing.exposure.card")}>
       <div className="patterns-exposure__tabs" role="tablist" aria-label={t("processing.exposure.card")}>
         {(["milling", "auto"] as const).map(name => <button type="button" role="tab" key={name}
@@ -172,11 +192,19 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
           </label>
           <button type="button" className="btn btn--stop" disabled={!busy || state.phase === "stopping"}
             onClick={() => void stop()}><Icon name="hand" />{t("scan.stop")}</button>
+          {fit?.proposal && !busy && <input type="checkbox" className="patterns-exposure__fit"
+            checked={false} disabled={disabled || scanBusy || otherBusy}
+            aria-label={t("processing.advanced.fitApply")} aria-description={fitHint} data-tooltip={fitHint}
+            onChange={event => {
+              if (!event.currentTarget.checked || !fit.proposal) return;
+              event.currentTarget.blur();
+              dispatch(setPatternRoi({key: fit.key, roi: fit.proposal}));
+            }} />}
           {state.phase === "paused"
             ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
                 onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
             : <button type="button" className="btn btn--primary" disabled={startDisabled}
-                title={replayingProfile ? t("processing.customPatterns.profileReplay") :
+                title={fit ? t("processing.advanced.geometryError", {limit}) : replayingProfile ? t("processing.customPatterns.profileReplay") :
                   imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
                   ? t("processing.advanced.serviceError") : driftLimitInvalid
                     ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
@@ -247,6 +275,9 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
         </div>}
         {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
         {serialRequired && <p className="scan-inline-error">{t("processing.exposure.serialRequired")}</p>}
+        {fit && !fit.proposal && !busy && <p className="scan-inline-error" role="alert">
+          {t("processing.advanced.fitUnavailable", {limit})}
+        </p>}
         {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
       </div>
   </div>;
