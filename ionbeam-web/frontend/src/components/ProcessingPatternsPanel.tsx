@@ -41,9 +41,8 @@ import { VectorScanPathPreview } from "./VectorScanPathPreview";
 import { unitLabel } from "./ROIEditor";
 import { prepareExposureSequence, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 
-import { ExposureControls, MillingRegistrationPanel } from "./ExposureControls";
+import { ExposureControls, LiveViewPanel, MillingRegistrationPanel } from "./ExposureControls";
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
-import { LoadingSpinner } from "./LoadingSpinner";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { profileReplayPatternKey } from "../lib/profileScope";
@@ -121,38 +120,31 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const messages: string[] = [];
   if (status === "error") messages.push(t("processing.configError").replace("{error}", error ?? ""));
   else if (status === "ready" && specs.length === 0) messages.push(t("processing.noPatterns"));
+  const controlsDisabled = exposureDisabled || (!replayingProfile && (patternsLoading || countValidationFailed));
   if (entryErrors.length) messages.push(t("processing.entryErrors").replace("{errors}", entryErrors.join("; ")));
 
   return (
     <div hidden={!visible}>
-      <div className="card patterns-card" aria-busy={exposureActive || patternsLoading}>
-        <div className="card__header patterns-card__header">
-          <span className="patterns-card__heading">
-            <span className="card__title">{t("processing.actions")}</span>
-            {exposureActive && !patternsLoading && <LoadingSpinner inline size={18} className="patterns-card__spinner"
-              ariaLabel={t("processing.exposure.status.current")} />}
-          </span>
-        </div>
-        <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
-          registrationUnavailable={advancedMilling && registrationResolution === undefined}
-          driftLimitInvalid={driftLimitInvalid}
-          disabled={exposureDisabled || (!replayingProfile && (patternsLoading || countValidationFailed))} />
-        {patternsLoading && <LoadingSpinner label={t("processing.loading")} />}
-        <PatternTableCustom imageAvailable={imageAvailable}
-          onResetPatternCards={() => dispatch(selectPattern(null))}
-          hasCanvasRoi={Boolean(activeKey && processing.instances[activeKey]?.roi)}
-          registrationPanel={advancedMilling && <MillingRegistrationPanel resolutions={registrationResolutions}
-            resolution={registrationResolution} driftLimitInvalid={driftLimitInvalid}
-            onDriftLimitInvalidChange={setInvalidDriftLimit} />}
-          defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey} advanced
-            disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
-            onSelect={key => dispatch(selectPattern(key))} />} />
+      <PatternTableCustom imageAvailable={imageAvailable} patternsLoading={patternsLoading} exposureActive={exposureActive}
+        liveViewPanel={<LiveViewPanel disabled={controlsDisabled} />}
+        onResetPatternCards={() => dispatch(selectPattern(null))}
+        hasCanvasRoi={Boolean(activeKey && processing.instances[activeKey]?.roi)}
+        registrationPanel={advancedMilling && <MillingRegistrationPanel resolutions={registrationResolutions}
+          resolution={registrationResolution} driftLimitInvalid={driftLimitInvalid}
+          onDriftLimitInvalidChange={setInvalidDriftLimit} />}
+        defaultWedges={<DefaultPatternWedges specs={specs} instances={processing.instances} activeKey={activeKey} advanced
+          disabled={patternsLoading || disabled} imageAvailable={imageAvailable}
+          onSelect={key => dispatch(selectPattern(key))} />}>
         {specs.find(s => s.key === activeKey)?.model === "LineModel" && <p className="patterns-card__status">{t("processing.hint.line")}</p>}
         {specs.find(s => s.key === activeKey)?.model === "PolygonModel" && <p className="patterns-card__status">{t("processing.hint.vertices")}</p>}
         {messages.length > 0 && (
           <p className={`patterns-card__status${status === "error" ? " patterns-card__status--error" : ""}`}>{messages.join("\n")}</p>
         )}
-      </div>
+        <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
+          registrationUnavailable={advancedMilling && registrationResolution === undefined}
+          driftLimitInvalid={driftLimitInvalid}
+          disabled={controlsDisabled} />
+      </PatternTableCustom>
     </div>
   );
 }

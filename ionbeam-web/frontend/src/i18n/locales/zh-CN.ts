@@ -407,6 +407,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.exposure.card": "曝光",
   "processing.exposure.parallelLabel": "曝光并行",
   "processing.exposure.parallelHelp": "使用单束在各图形间交替曝光分段；清洁线须关闭并行。",
+  "processing.exposure.liveViewTitle": "实时视图",
   "processing.exposure.viewZoomHelp": "设置单次查看扫描窗口的大小。每个窗口均为正方形，边长等于 ROI 较长边乘以此数值。所有 ROI 区域均会并行扫描，不受“并行”开关状态影响。",
   "processing.exposure.serialRequired": "清洁线须关闭并行。",
   "processing.exposure.view": "查看",

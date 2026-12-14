@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { CustomPatternsCard } from "./CustomPatternsCard";
+export { CustomPatternsCard as PatternTableCustom } from "./CustomPatternsCard";
 import { useSyncExternalStore } from "react";
 
 /** The Advanced pattern view is now the only Patterns subcategory. */
@@ -12,11 +11,3 @@ export function usePatternTableTab(): PatternTableTab {
 }
 
 export function PatternTableTabs() { return null; }
-
-export function PatternTableCustom({ imageAvailable = false, defaultWedges, registrationPanel, onResetPatternCards, hasCanvasRoi }: {
-  imageAvailable?: boolean; defaultWedges?: ReactNode; registrationPanel?: ReactNode;
-  onResetPatternCards?: () => void; hasCanvasRoi: boolean;
-}) {
-  return <CustomPatternsCard imageAvailable={imageAvailable} defaultWedges={defaultWedges}
-    registrationPanel={registrationPanel} onResetPatternCards={onResetPatternCards} hasCanvasRoi={hasCanvasRoi} />;
-}

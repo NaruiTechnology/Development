@@ -7,8 +7,8 @@ import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
 import { PatternTechnologyNode } from "./PatternTechnologyNode";
 
-export function PatternProfilePanel({ children, imageRecognition, imageRecognitionOpen, onImageRecognitionOpenChange }: {
-  children: ReactNode; imageRecognition?: ReactNode; imageRecognitionOpen?: boolean;
+export function PatternProfilePanel({ children, liveViewPanel, imageRecognition, imageRecognitionOpen, onImageRecognitionOpenChange }: {
+  children: ReactNode; liveViewPanel?: ReactNode; imageRecognition?: ReactNode; imageRecognitionOpen?: boolean;
   onImageRecognitionOpenChange?: (open: boolean) => void;
 }) {
   const [recognitionOpen, setRecognitionOpen] = useState(false);
@@ -71,6 +71,7 @@ export function PatternProfilePanel({ children, imageRecognition, imageRecogniti
       </div>
       {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
     </section>}
+    {liveViewPanel}
     {createProfile && <div className="pattern-profile-panel__interval">
       <span>{intervalLabel}</span>
       <NumberStepperInput value={profileCaptureInterval} min={1} max={10000} inputMode="numeric"

@@ -62,9 +62,10 @@ export const resetCustomPatternMatch = () => {
 };
 export const useCustomPatternMatchState = () => useSyncExternalStore(subscribeMatch, () => matchState, () => matchState);
 
-export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailable = false, defaultWedges, registrationPanel, hasCanvasRoi = false }: {
+export function CustomPatternsCard({ children, patternsLoading, exposureActive, onSelect, onResetPatternCards, imageAvailable = false, defaultWedges, registrationPanel, liveViewPanel, hasCanvasRoi = false }: {
+  children?: ReactNode; patternsLoading?: boolean; exposureActive?: boolean;
   onSelect?: (pattern: CustomPattern) => void; onResetPatternCards?: () => void;
-  imageAvailable?: boolean; defaultWedges?: ReactNode; registrationPanel?: ReactNode; hasCanvasRoi?: boolean;
+  imageAvailable?: boolean; defaultWedges?: ReactNode; registrationPanel?: ReactNode; liveViewPanel?: ReactNode; hasCanvasRoi?: boolean;
 }) {
   const { t } = useTranslation();
   const tr = (key: string, fallback: string) => { const text = t(key as TranslationKey); return text === key ? fallback : text; };
@@ -89,7 +90,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
   useEffect(() => {
     if (hasCanvasRoi) setTilesCollapsed(true);
   }, [hasCanvasRoi]);
-  const title = tr("processing.customPatterns.title", "Custom patterns");
+  const title = t("processing.exposure.millingTab");
   const shownUpper = progressUpper ?? matchRangeMax;
   const atMinimum = shownUpper <= matchRangeMin;
   const hasMatch = match.status === "complete" && match.matches.length > 0;
@@ -256,9 +257,14 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
     return () => window.removeEventListener("ionbeam:layer-profile-match", startMatch);
   }, [highlighted, confirmedPattern, match.pattern, imageAvailable, matchRangeMax, matchRangeMin]);
 
-  return <div className="card custom-patterns-card" id="pattern-table-panel" role="tabpanel" aria-labelledby="pattern-table-tab-custom">
-    <div className="card__header">
-      <span className="card__title">{title}</span>
+  return <div className="card patterns-card custom-patterns-card" id="pattern-table-panel"
+    role="region" aria-label={title} aria-busy={exposureActive || patternsLoading}>
+    <div className="card__header patterns-card__header">
+      <span className="patterns-card__heading">
+        <span className="card__title">{title}</span>
+        {exposureActive && !patternsLoading && <LoadingSpinner inline size={18} className="patterns-card__spinner"
+          ariaLabel={t("processing.exposure.status.current")} />}
+      </span>
       <button type="button" className="card__collapse-btn" aria-expanded={!collapsed}
         aria-label={`${title}: ${t(collapsed ? "controls.expand" : "controls.collapse")}`}
         title={t(collapsed ? "controls.expand" : "controls.collapse")}
@@ -267,9 +273,10 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
       </button>
     </div>
     <div className="card__body custom-patterns-card__body" hidden={collapsed}>
+      {patternsLoading && <LoadingSpinner label={t("processing.loading")} />}
       {error && <p className="patterns-card__status patterns-card__status--error" role="alert">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="patterns-card__status">{tr("processing.table.customEmpty", "No custom patterns yet.")}</p>}
-      <PatternProfilePanel imageRecognition={<>
+      <PatternProfilePanel liveViewPanel={liveViewPanel} imageRecognition={<>
         <div className="custom-pattern-match-row">
           <div className={`custom-pattern-match-threshold${atMinimum ? " custom-pattern-match-threshold--at-limit" : ""}${matchColorClass}`}>
             <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–<span className="custom-pattern-match-threshold__upper">{shownUpper}%</span></output></span>
@@ -302,7 +309,7 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
         {!tilesCollapsed && <div className="custom-pattern-tiles-settings">
         </div>}
         {loading && !tilesCollapsed && <div className="custom-pattern-tiles-loading"><LoadingSpinner label={tr("settings.admin.customPatterns.loading", "Loading custom patterns…")} /></div>}
-        {!loading && rows.length > 0 && !tilesCollapsed && <div className="custom-pattern-tiles" role="group" aria-label={title}>
+        {!loading && rows.length > 0 && !tilesCollapsed && <div className="custom-pattern-tiles" role="group" aria-label={t("processing.customPatterns.savedPatterns")}>
         <label className="custom-pattern-search">
           <Icon name="search" />
           <input className="input" type="text" value={searchText}
@@ -374,5 +381,6 @@ export function CustomPatternsCard({ onSelect, onResetPatternCards, imageAvailab
       </p>}
       {match.status === "error" && <p className="patterns-card__status patterns-card__status--error" role="alert">{match.error}</p>}
     </div>
+    {children}
   </div>;
 }

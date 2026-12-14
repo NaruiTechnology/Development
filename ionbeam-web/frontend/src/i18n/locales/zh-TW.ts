@@ -416,6 +416,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.exposure.card": "曝光",
   "processing.exposure.parallelLabel": "曝光平行",
   "processing.exposure.parallelHelp": "使用單束在各圖形間交替曝光分段；清潔線須關閉平行。",
+  "processing.exposure.liveViewTitle": "即時檢視",
   "processing.exposure.viewZoomHelp": "設定單次檢視掃描視窗的大小。每個視窗皆為正方形，邊長等於 ROI 較長邊乘以此數值。所有 ROI 區域均會平行掃描，不受「平行」開關狀態影響。",
   "processing.exposure.serialRequired": "清潔線須關閉平行。",
   "processing.exposure.view": "檢視",

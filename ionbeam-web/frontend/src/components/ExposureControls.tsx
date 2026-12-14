@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { useExposureRun } from "../hooks/useExposureRun";
@@ -6,8 +6,8 @@ import { useOtherWorkspaceBusy } from "../hooks/useScanWorkspace";
 import { exposureBusy, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm,
   setMillingReferenceSelectionActive, setMillingReferenceSelection,
   setAdvancedMillingContext,
-  setExposureMode, setExposureParallel, setExposureViewZoom, setExposureViewPauseSeconds, setExposurePauseAfterView } from "../store/exposureSlice";
-import { applyMillingPassDefaults, setPatternRoi } from "../store/processingSlice";
+  setExposureMode, setExposureViewZoom, setExposurePauseAfterView } from "../store/exposureSlice";
+import { setPatternRoi } from "../store/processingSlice";
 import { NumberStepperInput } from "./NumberStepperField";
 import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
 import { fitMillingRoi, millingRegistrationBounds } from "../lib/millingRegistration";
@@ -35,6 +35,74 @@ function useExposureScanLocks() {
   const scanBusy = useAppSelector(s => ["running", "stopping"].includes(s.scan.phase) || s.scan.streamRestarting || s.scan.infiniteActive || s.scan.roiTargetGrayRun.status === "running");
   const otherBusy = useOtherWorkspaceBusy();
   return { scanBusy, otherBusy };
+}
+
+export function LiveViewPanel({disabled}: {disabled: boolean}) {
+  const {t} = useTranslation();
+  const dispatch = useAppDispatch();
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const zoomValue = useAppSelector(s => s.exposure.viewZoom);
+  const threshold = useAppSelector(s => s.exposure.millingChangeThresholdPercent);
+  const viewBusy = useAppSelector(s => s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning");
+  const toggle = () => setOpen(value => !value);
+  return <section className="pattern-profile-panel__recognition live-view-panel">
+    <div className="pattern-profile-panel__recognition-header">
+      <button type="button" className="pattern-profile-panel__recognition-toggle"
+        aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+        {t("processing.exposure.liveViewTitle")}
+      </button>
+      <label className="patterns-exposure__zoom"
+        title={t("processing.exposure.viewZoomHelp")}>
+        <Icon name="zoomIn" />
+        <NumberStepperInput value={zoomValue} min={1} max={MAX_SCAN_ZOOM} step={1}
+          inputMode="numeric" ariaLabel={t("scan.zoom")} disabled={disabled || viewBusy}
+          onValueChange={value => {
+            const zoom = Number(value);
+            if (Number.isInteger(zoom) && zoom >= 1 && zoom <= MAX_SCAN_ZOOM)
+              dispatch(setExposureViewZoom(zoom));
+          }} />
+      </label>
+      <button type="button" className="pattern-profile-panel__recognition-chevron-button"
+        aria-expanded={open} aria-controls={bodyId} onClick={toggle}
+        aria-label={t(open ? "controls.collapse" : "controls.expand")}>
+        <span className="pattern-profile-panel__recognition-chevron" aria-hidden="true" />
+      </button>
+    </div>
+    {open &&
+      <div id={bodyId} className="pattern-profile-panel__recognition-body patterns-exposure__change-row">
+        <div className="patterns-exposure__pause">
+          <div className="patterns-exposure__change-label">
+            <span id={`${bodyId}-change-threshold-label`}>{t("processing.exposure.changeThreshold")} <output>{threshold}%</output></span>
+            <HelpPopover title={t("processing.exposure.changeThreshold")} ariaLabel={t("processing.exposure.changeThresholdHelp.aria")}>
+              <p>{t("processing.exposure.changeThresholdHelp")}</p>
+            </HelpPopover>
+          </div>
+          <div className="patterns-exposure__pause-shell">
+            <div className="patterns-exposure__pause-slider" onClick={event => {
+              if (event.button !== 0 || event.target instanceof HTMLInputElement) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - 4) / (rect.width - 8)));
+              const next = threshold + (ratio < threshold / 100 ? -1 : 1);
+              dispatch(setMillingChangeThresholdPercent(Math.max(0, Math.min(100, next))));
+            }}>
+              <div className="patterns-exposure__pause-track" />
+              <div className="patterns-exposure__pause-ticks" aria-hidden="true">
+                {Array.from({length: 21}, (_, index) => {
+                  const value = index * 5;
+                  const major = index % 5 === 0;
+                  return <span key={index} className={major ? "patterns-exposure__pause-tick--major" : ""}
+                    style={{left:`${value}%`}}>{major && <i>{value}%</i>}</span>;
+                })}
+              </div>
+              <input type="range" min={0} max={100} step={1} value={threshold}
+                aria-labelledby={`${bodyId}-change-threshold-label`} aria-valuetext={`${threshold}%`}
+                onChange={event => dispatch(setMillingChangeThresholdPercent(Number(event.target.value)))} />
+            </div>
+          </div>
+        </div>
+      </div>}
+  </section>;
 }
 
 export function MillingRegistrationPanel({ resolutions, resolution, driftLimitInvalid, onDriftLimitInvalidChange }: {
@@ -105,28 +173,23 @@ function roiSize(roi: PatternRoi) {
   return `${size(b.x_end - b.x_start)} × ${size(b.y_end - b.y_start)} µm`;
 }
 
-export function ExposureControls({disabled = false, showView = true, advancedMilling = false, imageAvailable = false,
+export function ExposureControls({disabled = false, advancedMilling = false, imageAvailable = false,
   registrationUnavailable = false, driftLimitInvalid = false}: {
   disabled?: boolean;
-  showView?: boolean;
   advancedMilling?: boolean;
   imageAvailable?: boolean;
   registrationUnavailable?: boolean;
   driftLimitInvalid?: boolean;
 }) {
   const {t} = useTranslation(), dispatch = useAppDispatch();
-  const {state, start, stop, view, resume} = useExposureRun();
+  const {state, start, stop, resume} = useExposureRun();
   useEffect(() => {
     dispatch(setAdvancedMillingContext(advancedMilling));
     return () => { dispatch(setAdvancedMillingContext(false)); };
   }, [advancedMilling, dispatch]);
-  const tab = state.mode;
-  const setTab = (mode: "auto" | "milling") => {
-    if (exposureBusy(state.phase)) return;
-    dispatch(setExposureMode(mode));
-    if (mode === "milling") dispatch(applyMillingPassDefaults());
-  };
-  const tabId = useId();
+  useEffect(() => {
+    if (state.mode !== "milling" && !exposureBusy(state.phase)) dispatch(setExposureMode("milling"));
+  }, [dispatch, state.mode, state.phase]);
   const defaults = useAppSelector(s => s.status.defaults);
   const defaultsReady = Boolean(defaults);
   const patterns = useAppSelector(s => s.processing);
@@ -134,18 +197,17 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const { scanBusy, otherBusy } = useExposureScanLocks();
   const viewBusy = state.viewPhase === "queued" || state.viewPhase === "scanning";
   const busy = exposureBusy(state.phase) || viewBusy;
-  const enabled = patterns.specs.filter(spec => {
+  const enabled = patterns.specs.find(spec => {
     const instance = patterns.instances[spec.key];
-    return (tab !== "milling" || spec.key === patterns.activeKey) &&
+    return spec.key === patterns.activeKey &&
       instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
   });
-  const serialRequired = tab === "auto" && state.parallel && enabled.some(spec => spec.model === "CleaningLineModel");
   const replayingProfile = useAppSelector(s => profileReplayPatternKey(s, advancedMilling) !== null);
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
-    !patterns.lensLookup || !enabled.length || serialRequired || imageRequired;
+    !patterns.lensLookup || !enabled || imageRequired;
   const field = useAppSelector(s => s.scan.roi);
-  const spec = advancedMilling && tab === "milling" && !replayingProfile && !driftLimitInvalid ? enabled[0] : undefined;
+  const spec = advancedMilling && !replayingProfile && !driftLimitInvalid ? enabled : undefined;
   const instance = spec && patterns.instances[spec.key];
   const roi = instance?.roi;
   const limit = state.millingDriftLimitUm;
@@ -157,128 +219,33 @@ export function ExposureControls({disabled = false, showView = true, advancedMil
   const fitHint = fit?.proposal
     ? `${t("processing.advanced.fitHint", {limit})}\n${roiSize(fit.original)} → ${roiSize(fit.proposal)}`
     : undefined;
-  const startDisabled = !!fit || disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
-  return <div className="patterns-exposure" role="group" aria-label={t("processing.exposure.card")}>
-      <div className="patterns-exposure__tabs" role="tablist" aria-label={t("processing.exposure.card")}>
-        {(["milling", "auto"] as const).map(name => <button type="button" role="tab" key={name}
-          id={`${tabId}-${name}`} aria-controls={`${tabId}-panel`} aria-selected={tab === name}
-          disabled={exposureBusy(state.phase)} tabIndex={tab === name ? 0 : -1}
-          onClick={() => setTab(name)}
-          onKeyDown={event => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === "Home" ? "milling" : event.key === "End" ? "auto" : tab === "auto" ? "milling" : "auto";
-            setTab(next); document.getElementById(`${tabId}-${next}`)?.focus();
-          }}>{t(name === "auto" ? "processing.exposure.autoTab" : "processing.exposure.millingTab")}</button>)}
-      </div>
-      <div className="patterns-exposure__body" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
-        <div className="patterns-exposure__controls">
-          {tab === "auto" && <label className="checkbox vacuum-switch app-switch" title={t("processing.exposure.parallelHelp")}>
-            <input type="checkbox" role="switch" aria-label={t("processing.exposure.parallelLabel")}
-              checked={state.parallel} disabled={busy || disabled} onChange={e => dispatch(setExposureParallel(e.target.checked))} />
-            <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
-            <span>{t("scan.parallel")}</span>
-          </label>}
-          <label className="patterns-exposure__zoom"
-            title={t("processing.exposure.viewZoomHelp")}>
-            <Icon name="zoomIn" />
-            <NumberStepperInput value={state.viewZoom} min={1} max={MAX_SCAN_ZOOM} step={1}
-              inputMode="numeric" ariaLabel={t("scan.zoom")} disabled={disabled || viewBusy}
-              onValueChange={value => {
-                const zoom = Number(value);
-                if (Number.isInteger(zoom) && zoom >= 1 && zoom <= MAX_SCAN_ZOOM)
-                  dispatch(setExposureViewZoom(zoom));
-              }} />
-          </label>
-          <button type="button" className="btn btn--stop" disabled={!busy || state.phase === "stopping"}
-            onClick={() => void stop()}><Icon name="hand" />{t("scan.stop")}</button>
-          {fit?.proposal && !busy && <input type="checkbox" className="patterns-exposure__fit"
-            checked={false} disabled={disabled || scanBusy || otherBusy}
-            aria-label={t("processing.advanced.fitApply")} aria-description={fitHint} data-tooltip={fitHint}
-            onChange={event => {
-              if (!event.currentTarget.checked || !fit.proposal) return;
-              event.currentTarget.blur();
-              dispatch(setPatternRoi({key: fit.key, roi: fit.proposal}));
-            }} />}
-          {state.phase === "paused"
-            ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
-                onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
-            : <button type="button" className="btn btn--primary" disabled={startDisabled}
-                title={fit ? t("processing.advanced.geometryError", {limit}) : replayingProfile ? t("processing.customPatterns.profileReplay") :
-                  imageRequired ? t("processing.advanced.imageRequired") : serialRequired ? t("processing.exposure.serialRequired") : registrationUnavailable
-                  ? t("processing.advanced.serviceError") : driftLimitInvalid
-                    ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
-                onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
-        </div>
-        {tab === "milling" && <div className="patterns-exposure__view-row patterns-exposure__change-row">
-          <div className="patterns-exposure__pause">
-            <div className="patterns-exposure__change-label">
-              <span id={`${tabId}-change-threshold-label`}>{t("processing.exposure.changeThreshold")} <output>{state.millingChangeThresholdPercent}%</output></span>
-              <HelpPopover title={t("processing.exposure.changeThreshold")} ariaLabel={t("processing.exposure.changeThresholdHelp.aria")}>
-                <p>{t("processing.exposure.changeThresholdHelp")}</p>
-              </HelpPopover>
-            </div>
-            <div className="patterns-exposure__pause-shell">
-            <div className="patterns-exposure__pause-slider" onClick={event=>{
-              if(event.button!==0||event.target instanceof HTMLInputElement)return;
-              const rect=event.currentTarget.getBoundingClientRect();
-              const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left-4)/Math.max(1,rect.width-8)));
-              const next=state.millingChangeThresholdPercent+(ratio<state.millingChangeThresholdPercent/100?-1:1);
-              dispatch(setMillingChangeThresholdPercent(Math.max(0,Math.min(100,next))));
-            }}>
-                <div className="patterns-exposure__pause-track" />
-                <div className="patterns-exposure__pause-ticks" aria-hidden="true">
-                  {Array.from({length: 21}, (_, index) => {
-                  const value = index * 5;
-                    const major = index % 5 === 0;
-                    return <span key={index} className={major ? "patterns-exposure__pause-tick--major" : ""}
-                      style={{left:`${value}%`}}>{major && <i>{value}%</i>}</span>;
-                  })}
-                </div>
-                <input type="range" min={0} max={100} step={1} value={state.millingChangeThresholdPercent}
-                  aria-labelledby={`${tabId}-change-threshold-label`} aria-valuetext={`${state.millingChangeThresholdPercent}%`}
-                  onChange={event=>dispatch(setMillingChangeThresholdPercent(Number(event.target.value)))} />
-              </div>
-            </div>
-          </div>
-        </div>}
-        {tab === "auto" && <div className="patterns-exposure__view-row">
-          {showView && <span className="patterns-exposure__view-tooltip" title={t("processing.exposure.viewHelp")}>
-            <button type="button"
-              className={`patterns-exposure__view${state.viewPauseSeconds > 0 ? " patterns-exposure__view--automatic" : viewBusy ? " patterns-exposure__view--busy" : ""}`}
-              aria-label={t("processing.exposure.view")}
-              aria-busy={viewBusy}
-              disabled={!defaultsReady || scanBusy || otherBusy || ["preparing", "stopping"].includes(state.phase) || viewBusy}
-              onClick={() => void view()}>
-              <Icon name="eye" />
-            </button>
-          </span>}
-          <label className={`patterns-exposure__pause${state.viewPauseSeconds === 0 ? " patterns-exposure__pause--zero" : ""}`}>
-            <span>{t("processing.exposure.pause")}</span>
-            <div className="patterns-exposure__pause-shell">
-              <div className="patterns-exposure__pause-slider">
-                <div className="patterns-exposure__pause-track" />
-                <div className="patterns-exposure__pause-ticks" aria-hidden="true">
-                  {Array.from({length: 16}, (_, value) => {
-                    const major = value % 3 === 0 || value === 15;
-                    return <span key={value} className={major ? "patterns-exposure__pause-tick--major" : ""}
-                      style={{left: `${value / 15 * 100}%`}}>{major && <i>{value}</i>}</span>;
-                  })}
-                </div>
-                <input type="range" min={0} max={15} step={1} value={state.viewPauseSeconds}
-                  aria-label={t("processing.exposure.pause")}
-                  aria-valuetext={`${state.viewPauseSeconds} ${t("processing.exposure.seconds")}`}
-                  onChange={event => dispatch(setExposureViewPauseSeconds(Number(event.target.value)))} />
-              </div>
-            </div>
-          </label>
-        </div>}
-        {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
-        {serialRequired && <p className="scan-inline-error">{t("processing.exposure.serialRequired")}</p>}
-        {fit && !fit.proposal && !busy && <p className="scan-inline-error" role="alert">
-          {t("processing.advanced.fitUnavailable", {limit})}
-        </p>}
-        {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
-      </div>
-  </div>;
+  const startDisabled = state.mode !== "milling" || !!fit || disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
+  return <footer className="patterns-exposure patterns-exposure__body" aria-label={t("processing.exposure.millingTab")}>
+    {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
+    {fit && !fit.proposal && !busy && <p className="scan-inline-error" role="alert">
+      {t("processing.advanced.fitUnavailable", {limit})}
+    </p>}
+    {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
+    <div className="patterns-exposure__controls">
+      <button type="button" className="btn btn--stop" disabled={!busy || state.phase === "stopping"}
+        onClick={() => void stop()}><Icon name="hand" />{t("scan.stop")}</button>
+      {fit?.proposal && !busy && <input type="checkbox" className="patterns-exposure__fit"
+        checked={false} disabled={disabled || scanBusy || otherBusy}
+        aria-label={t("processing.advanced.fitApply")} aria-description={fitHint} data-tooltip={fitHint}
+        onChange={event => {
+          if (!event.currentTarget.checked || !fit.proposal) return;
+          event.currentTarget.blur();
+          dispatch(setPatternRoi({key: fit.key, roi: fit.proposal}));
+        }} />}
+      {state.phase === "paused"
+        ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
+            onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
+        : <button type="button" className="btn btn--primary" disabled={startDisabled}
+            title={fit ? t("processing.advanced.geometryError", {limit}) : replayingProfile ? t("processing.customPatterns.profileReplay") :
+              imageRequired ? t("processing.advanced.imageRequired") : registrationUnavailable
+              ? t("processing.advanced.serviceError") : driftLimitInvalid
+                ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
+            onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
+    </div>
+  </footer>;
 }

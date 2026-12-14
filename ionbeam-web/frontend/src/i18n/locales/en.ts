@@ -285,6 +285,7 @@ export const en = {
   "processing.exposure.card": "Exposure",
   "processing.exposure.parallelLabel": "Exposure Parallel",
   "processing.exposure.parallelHelp": "Alternate bounded exposure segments between patterns on one beam. Cleaning lines require Parallel off.",
+  "processing.exposure.liveViewTitle": "Live View",
   "processing.exposure.viewZoomHelp": "Sets the one-time View scan window size. Each window is square, with a side equal to the ROI's longer dimension multiplied by this value. All ROI areas scan in parallel, regardless of the Parallel switch setting.",
   "processing.exposure.serialRequired": "Cleaning lines require Parallel off.",
   "processing.exposure.view": "View",
