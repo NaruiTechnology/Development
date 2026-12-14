@@ -9235,6 +9235,7 @@ body {
 .profile-gray__layer-profile > legend > .card__collapse-btn { margin-left: auto; }
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
 .profile-gray__layer-profile-body { padding: 8px; }
+.profile-gray__footer { align-items: center; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--c-border); }
 .profile-gray__layer-profile > .profile-gray__controller {
   margin: 0;
   padding: 0;
@@ -9315,24 +9316,24 @@ body {
 }
 .profile-gray__controller-buttons > div { display: flex; flex-wrap: nowrap; justify-content: space-evenly; gap: 6px; }
 .profile-gray__controller-buttons .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--success {
+.profile-gray__footer .profile-gray__controller-save-btn--success {
   border-color: #39b86a;
   background: #176b3b;
   color: #effff4;
 }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--success:disabled { opacity: 1; }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--success:hover:not(:disabled) {
+.profile-gray__footer .profile-gray__controller-save-btn--success:disabled { opacity: 1; }
+.profile-gray__footer .profile-gray__controller-save-btn--success:hover:not(:disabled) {
   border-color: #63dc8e;
   background: #1d8249;
 }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--failed {
+.profile-gray__footer .profile-gray__controller-save-btn--failed {
   border-color: #e2a33a;
   background: #775018;
   color: #fff7e8;
 }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--failed:disabled { opacity: 1; }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--saving:disabled { opacity: 1; cursor: progress; }
-.profile-gray__controller-buttons .profile-gray__controller-save-btn--failed:hover:not(:disabled) {
+.profile-gray__footer .profile-gray__controller-save-btn--failed:disabled { opacity: 1; }
+.profile-gray__footer .profile-gray__controller-save-btn--saving:disabled { opacity: 1; cursor: progress; }
+.profile-gray__footer .profile-gray__controller-save-btn--failed:hover:not(:disabled) {
   border-color: #ffc45d;
   background: #90631d;
 }
@@ -9407,6 +9408,7 @@ body {
 }
 .profile-gray__actions .btn:not(.btn--primary) { font-size: 11px; }
 .profile-gray__loading { align-self: center; margin-inline-start: auto; }
+.profile-gray__actions .profile-gray__reload,
 .profile-gray__actions .btn[aria-pressed] { margin-inline-start: auto; }
 .profile-gray__actions .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--c-accent); }
 .profile-gray__table-wrap {

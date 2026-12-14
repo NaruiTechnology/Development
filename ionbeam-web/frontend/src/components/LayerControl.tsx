@@ -42,10 +42,9 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 export function LayerControl({image, captureStatus, captureKey,
   notchDrawing, onNotchDrawingChange,
   zoom, onZoomChange, exposure,
-  saving, saveStatus, saveError,
-  busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved, canSave,
+  busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved,
   playIndex, sampleCount, playbackResult, syntheticDose, samePattern,
-  onToleranceChange, onExtraPassesChange, onDoseGuardChange, onSave, onTogglePlayback, onReset}: {
+  onToleranceChange, onExtraPassesChange, onDoseGuardChange, onTogglePlayback, onReset}: {
   image: string | null;
   captureStatus: string;
   captureKey: string;
@@ -54,9 +53,6 @@ export function LayerControl({image, captureStatus, captureKey,
   zoom: number;
   onZoomChange: (zoom: number) => void;
   exposure?: NotchExposureInputs | null;
-  saving: boolean;
-  saveStatus: "success" | "failed" | null;
-  saveError: string | null;
   busy: boolean;
   playing: boolean;
   tolerance: number;
@@ -65,7 +61,6 @@ export function LayerControl({image, captureStatus, captureKey,
   guardValid: boolean;
   edited: boolean;
   saved: boolean;
-  canSave: boolean;
   playIndex: number;
   sampleCount: number;
   playbackResult: GrayEndpointProgress | null;
@@ -74,7 +69,6 @@ export function LayerControl({image, captureStatus, captureKey,
   onToleranceChange: (value: number) => void;
   onExtraPassesChange: (value: number) => void;
   onDoseGuardChange: (value: string) => void;
-  onSave: () => void;
   onTogglePlayback: () => void;
   onReset: () => void;
 }) {
@@ -119,11 +113,6 @@ export function LayerControl({image, captureStatus, captureKey,
     <fieldset className="profile-gray__controller-buttons">
       <legend>{t("processing.customPatterns.profileControllerGroup")}</legend>
       <div>
-        <button type="button" className={`btn profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : saveStatus ? ` profile-gray__controller-save-btn--${saveStatus}` : ""}`}
-          disabled={!canSave || disabled || saving} onClick={onSave}>
-          {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
-            : <><Icon name="save" />{t("processing.customPatterns.profileControllerSave")}</>}
-        </button>
         <button type="button" className="btn" disabled={!guardValid || busy} onClick={onTogglePlayback}>
           <Icon name={playing ? "pause" : "play"} />
           {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
@@ -133,7 +122,6 @@ export function LayerControl({image, captureStatus, captureKey,
         </button>
       </div>
     </fieldset>
-    {saveError && <p role="alert">{saveError}</p>}
     <small>{t(edited ? "processing.customPatterns.profileControllerUnsaved" : saved ? "processing.customPatterns.profileControllerSaved" : "processing.customPatterns.profileControllerDraft")}</small>
     <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>{t("processing.customPatterns.profileStatus", {
       sample: playIndex,
