@@ -16,6 +16,23 @@ import { EightPoleRuntimeInfo } from "./EightPoleRuntimeInfo";
 type Project = (x: number, y: number) => { x: number; y: number };
 const COLORS = ["#fbbf24", "#fb923c", "#f472b6", "#a78bfa", "#4ade80"];
 
+// Thin only the marker layer. Keep the full path and head in traversal order.
+function spacedMarkers<T extends {x: number; y: number}>(points: T[]) {
+  const spacing = 5;
+  const buckets = new Map<string, T>();
+  return points.filter(point => {
+    const col = Math.floor(point.x / spacing), row = Math.floor(point.y / spacing);
+    for (let x = col - 1; x <= col + 1; x++) {
+      for (let y = row - 1; y <= row + 1; y++) {
+        const other = buckets.get(`${x},${y}`);
+        if (other && Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing) return false;
+      }
+    }
+    buckets.set(`${col},${row}`, point);
+    return true;
+  });
+}
+
 const ExposureStep = memo(function ExposureStep({ node, index, depthRank, depthCount, project, budget }: {
   node: WorkflowProgress; index: number; depthRank: number; depthCount: number; project: Project; budget: number;
 }) {
@@ -36,11 +53,11 @@ const ExposureStep = memo(function ExposureStep({ node, index, depthRank, depthC
     : project, [circle, project]);
   const points = useMemo(() => spots.map(p => ({ ...projectSpot(p.x, p.y), order: p.order, connect: p.connect })), [spots, projectSpot]);
   const path = useMemo(() => points.map(p => `${p.connect ? "L" : "M"}${p.x},${p.y}`).join(" "), [points]);
+  const markers = useMemo(() => spacedMarkers(points), [points]);
+  const markerPath = (active: boolean) => markers.filter(p => (p.order <= fraction) === active)
+    .map(p => `M${p.x - 1.5},${p.y}a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0`).join("");
+  const pending = markerPath(false), painted = markerPath(true);
   const traced = points.filter(p => p.order <= fraction);
-  const activeSpots = points.filter(p => p.order <= fraction)
-    .map(p => `M${p.x - 1},${p.y}a1,1 0 1,0 2,0a1,1 0 1,0 -2,0`).join("");
-  const pendingSpots = points.filter(p => p.order > fraction)
-    .map(p => `M${p.x - 1},${p.y}a1,1 0 1,0 2,0a1,1 0 1,0 -2,0`).join("");
   const headFraction = exposureHeadFraction(e.receivedSamples ?? 0, e.plan.count);
   const headPoints = points.filter(p => p.order <= headFraction);
   const last = headPoints[headPoints.length - 1];
@@ -56,10 +73,10 @@ const ExposureStep = memo(function ExposureStep({ node, index, depthRank, depthC
     <path d={path} fill="none" stroke="#22d3ee" strokeWidth={0.8} opacity={0.5} vectorEffect="non-scaling-stroke" />
     <path d={traced.map(p => `${p.connect ? "L" : "M"}${p.x},${p.y}`).join(" ")}
       fill="none" stroke={color} strokeWidth={0.65} opacity={0.6} vectorEffect="non-scaling-stroke" />
-    {pendingSpots && <path data-exposure-spots="pending" d={pendingSpots} fill="none" stroke="#22d3ee"
-      strokeWidth={0.65} opacity={0.5} vectorEffect="non-scaling-stroke" />}
-    {activeSpots && <path data-exposure-spots="active" d={activeSpots} fill="none" stroke={color}
-      strokeWidth={0.65} opacity={0.95} vectorEffect="non-scaling-stroke" />}
+    {pending && <path data-exposure-spots="pending" d={pending} fill="none" stroke="#ffeb3b"
+      strokeWidth={0.85} opacity={0.6} vectorEffect="non-scaling-stroke" />}
+    {painted && <path data-exposure-spots="active" d={painted} fill="none" stroke="#ffeb3b"
+      strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
     {node.status === "current" && last && <circle cx={last.x} cy={last.y} r={3.5}
       fill="none" stroke="white" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
     {e.requestedDepthUM !== undefined && <text x={center.x} y={center.y} textAnchor="middle"
@@ -91,10 +108,8 @@ export function ExposureLatticeOverlay({ transforms: displayTransforms }: {
   transforms?: {rotate90: boolean; xflip: boolean; yflip: boolean};
 }) {
   const roi = useAppSelector(s => s.scan.roi);
-  const viewPhase = useAppSelector(s => s.exposure.viewPhase);
   const configuredTransforms = useAppSelector(s => s.scan.streamTransforms);
   const transforms = displayTransforms ?? configuredTransforms;
-  if (viewPhase === "queued" || viewPhase === "scanning") return null;
   const bounds = imageWorldBounds(roi);
   const project: Project = (wx,wy) => {
     let x = (wx-bounds.x_origin)/(bounds.x_end-bounds.x_origin);

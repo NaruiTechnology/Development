@@ -1703,9 +1703,10 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
       processingPreview={activeTopTab === "processing" ? scanSubTab : null}
       hideSelectionOverlay={activeTopTab === "processing"}
       renderCanvasOverlay={activeTopTab === "processing"
-        ? (api) => exposureViewActive
-          ? <ExposureViewCanvasOverlay processingViewport displayLevels={api.displayLevels} />
-          : <PatternOverlay disabled={scanControlsSafetyDisabled || phase === "stopping" || workflowRunning} api={api} />
+        ? (api) => <>
+          <PatternOverlay disabled={exposureViewActive || scanControlsSafetyDisabled || phase === "stopping" || workflowRunning} api={api} />
+          {exposureViewActive && <ExposureViewCanvasOverlay processingViewport displayLevels={api.displayLevels} />}
+        </>
         : undefined}
       onImageChange={activeTopTab === "processing" ? handleProcessingCanvasImageChange : undefined}
     />

@@ -8430,7 +8430,7 @@ body {
 .pattern-card__axis .vector-scan-path-preview { flex: 0 0 auto; }
 
 .roi-pattern-overlay {
-  z-index: 7;
+  z-index: 17;
   touch-action: none;
 }
 
@@ -8819,13 +8819,13 @@ body {
 .lens-reference-row--selected { background: var(--c-bg-elev-2); color: var(--c-accent); }
 .lens-depth-formula { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
-.exposure-lattice-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; overflow: hidden; }
+.exposure-lattice-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 17; overflow: hidden; }
 .pattern-reference-guide rect { fill: rgba(8, 15, 30, 0.92); stroke: #ef4444; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pattern-reference-guide text { fill: #fff; font: 600 12px sans-serif; }
 .pattern-reference-guide .pattern-reference-guide__hint { fill: #fecaca; font-size: 10px; font-weight: 400; }
 .pattern-reference-mark { fill: rgba(248, 113, 113, 0.12); stroke: #ef4444; stroke-width: 1.25; vector-effect: non-scaling-stroke; cursor: grab; }
 .pattern-reference-center line { stroke: #ef4444; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.exposure-view-canvas { position: absolute; inset: 0; z-index: 16; width: 100%; height: 100%; opacity: 0.9; pointer-events: none; }
+.exposure-view-canvas { position: absolute; inset: 0; z-index: 6; width: 100%; height: 100%; opacity: 0.9; pointer-events: none; }
 .exposure-lattice-message { display: grid; gap: 5px; margin-top: 8px; padding: 9px 12px; border: 1px solid var(--c-border); border-radius: 6px; background: var(--c-panel); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .exposure-lattice-message--view { border-color: color-mix(in srgb, var(--c-accent) 52%, var(--c-border)); background: color-mix(in srgb, var(--c-accent) 7%, var(--c-panel)); }
 .exposure-lattice-message--pattern { border-left: 3px solid var(--c-border); }
@@ -9670,6 +9670,18 @@ body {
 .layer-control__drawing p { margin: 0; }
 .layer-control__notch-size-overlay { overflow: visible; }
 .layer-control__canvas-wrap .layer-control__live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.layer-control__view { position: relative; min-width: 0; }
+.layer-control__inset {
+  position: absolute; top: 50%; transform: translateY(-50%); margin: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  max-width: 45%; max-height: calc(100% - 16px);
+  cursor: grab; touch-action: none; user-select: none;
+}
+.layer-control__inset:active { cursor: grabbing; }
+.layer-control__inset--left { left: 8px; }
+.layer-control__inset--right { right: 16px; }
+.layer-control__inset figcaption { padding: 1px 4px; background: rgba(0,0,0,.7); color: lawngreen; font-size: 10px; }
+.layer-control__inset canvas { object-fit: contain; min-height: 0; max-width: 100%; max-height: calc(100% - 20px); border: 1px solid lawngreen; background: rgba(0,0,0,.7); image-rendering: pixelated; }
 .layer-control__exposure { display: grid; gap: 6px; min-width: 0; }
 .layer-control__exposure [role="status"] { color: lawngreen; }
 .layer-control__exposure > .layer-control__toggle { width: fit-content; max-width: 100%; gap: 6px; padding: 1px 0; font-size: 10px; line-height: 1.35; }

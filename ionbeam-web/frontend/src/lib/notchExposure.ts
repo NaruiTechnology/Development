@@ -2,29 +2,30 @@ import {planExposure, type ExposurePlan} from "./exposurePlan.js";
 import {lookupSpotSize, type LensLookup} from "./lensLookup.js";
 import {patternDwell} from "./patternExposure.js";
 import {recessPreview, type ImagePoint, type NotchEdge} from "./notchEdges.js";
-import {patternBounds, type PatternParameters} from "./processingPatterns.js";
+import {patternBounds, polygonScanlineContains, type PatternParameters} from "./processingPatterns.js";
 
 /** Most scan lines drawn; a finer lattice is thinned for display only. */
 const MAX_DRAWN_LINES = 200;
+const MAX_DRAWN_SPOTS = 900;
 
 export interface NotchExposurePreview {
   plan: ExposurePlan;
   dwellUS: number;
   /** Scan lines in image pixels, in scan order and direction. */
   lines: {from: ImagePoint; to: ImagePoint}[];
+  /** Bounded sample of the beam lattice, in profile image pixels. */
+  spots: ImagePoint[];
   totalLines: number;
 }
 
 /** Passes over the semicircle recess, planned like a pattern Run from the Parameters card values.
  * This is a display only; nothing is sent to the beam. */
 export function planNotchExposure(edge: NotchEdge, end: ImagePoint, umPerPixel: ImagePoint,
-  parameters: PatternParameters, lookup: LensLookup, adcHalfPeriod?: number): NotchExposurePreview {
+  parameters: PatternParameters, lookup: LensLookup, adcHalfPeriod?: number, profileZoom = 1): NotchExposurePreview {
   const recess = recessPreview(edge, end);
   if (!recess) throw new Error("Draw the semicircle first.");
   if (!(umPerPixel.x > 0) || !(umPerPixel.y > 0)) throw new Error("The image scale must be positive.");
-  const numbers = recess.path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)!.map(Number);
-  const points = Array.from({length: numbers.length / 2}, (_, index): [number, number] =>
-    [numbers[2 * index] * umPerPixel.x, numbers[2 * index + 1] * umPerPixel.y]);
+  const points = recess.points.map(([x, y]): [number, number] => [x * umPerPixel.x, y * umPerPixel.y]);
   const voltage = lookup.rows[0]?.beamVoltageKV;
   const current = Number(parameters.beamCurrent);
   const spot = voltage ? lookupSpotSize(lookup, voltage, current, false) : null;
@@ -72,6 +73,23 @@ export function planNotchExposure(edge: NotchEdge, end: ImagePoint, umPerPixel: 
     };
     lines.push(row % 2 ? {from: at(last), to: at(first)} : {from: at(first), to: at(last)});
   }
+  const spotRows = Math.max(1, Math.floor(Math.sqrt(MAX_DRAWN_SPOTS * lattice.ny / Math.max(1, lattice.nx))));
+  const spotColumns = Math.max(1, Math.floor(MAX_DRAWN_SPOTS / spotRows));
+  // Keep sampled centers about five screen pixels apart even on a small profile ROI.
+  // Select real lattice cells, without changing the exposure count or pitch.
+  const step = (cells: number, limit: number, pitchPixels: number) =>
+    Math.min(cells, Math.max(1, Math.ceil(cells / limit), Math.ceil(5 / (pitchPixels * profileZoom))));
+  const rowStep = step(lattice.ny, spotRows, lattice.pitchY / umPerPixel.y);
+  const columnStep = step(lattice.nx, spotColumns, lattice.pitchX / umPerPixel.x);
+  const spots: ImagePoint[] = [];
+  for (let j = Math.floor(rowStep / 2); j < lattice.ny; j += rowStep) {
+    const y = lattice.y0 + (j + 0.5) * lattice.pitchY;
+    const contains = polygonScanlineContains(points, y);
+    for (let i = Math.floor(columnStep / 2); i < lattice.nx; i += columnStep) {
+      const x = lattice.x0 + (i + 0.5) * lattice.pitchX;
+      if (contains(x)) spots.push({x: x / umPerPixel.x, y: y / umPerPixel.y});
+    }
+  }
   if (!plan.count || !lines.length) throw new Error("The semicircle is smaller than the beam spot spacing.");
-  return {plan, dwellUS, lines, totalLines: rows};
+  return {plan, dwellUS, lines, spots, totalLines: rows};
 }

@@ -175,6 +175,8 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/profileGray.ts',
     'Development/ionbeam-web/frontend/src/lib/liveViewCapture.ts',
     'Development/ionbeam-web/frontend/src/lib/notchEdges.ts',
+    'Development/ionbeam-web/frontend/src/lib/notchExposure.ts',
+    'Development/ionbeam-web/frontend/src/components/NotchLiveView.tsx',
     'Development/ionbeam-web/frontend/src/lib/profileSeries.ts',
     'Development/ionbeam-web/frontend/src/lib/savedProfileLoader.ts',
     'Development/ionbeam-web/frontend/src/workers/savedProfile.worker.ts',

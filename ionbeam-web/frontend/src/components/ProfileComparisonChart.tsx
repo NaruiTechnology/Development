@@ -105,6 +105,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
+  const liveViewZoom = useAppSelector(s => s.exposure.viewZoom);
   const profileImageScaleUM = useAppSelector(state => {
     const extent = fullCanvasImageExtent(state.scan.roi, selectGlobalPixelSize(state));
     if (!extent) return null;
@@ -876,8 +877,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             if (drawingKey) setLayerProfileZoom(current => ({...current, [drawingKey]: zoom}));
           }}
           saving={profileRequest === "save"} saveStatus={profileSaveStatus}
-          exposure={profile && lensLookup ? {patternKey, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
-            bounds: snapshot?.displayBounds ?? snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
+          exposure={profile && lensLookup ? {patternKey, viewZoom: liveViewZoom, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
+            bounds: snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
           saveError={profileSaveStatus === "failed" && message?.error ? message.text : null}
           onNotchDrawingChange={drawing => {
             setProfileSaveStatus(null);

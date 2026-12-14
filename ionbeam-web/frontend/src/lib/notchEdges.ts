@@ -31,16 +31,17 @@ export function detectNotchEdges(data: Uint8ClampedArray, width: number, height:
 }
 
 /** The flat diameter follows the local edge tangent; the drag selects radius and side. */
-export function recessPreview(edge: NotchEdge, end: ImagePoint): {radius: number; normal: ImagePoint; path: string} | null {
+export function recessPreview(edge: NotchEdge, end: ImagePoint): {radius: number; normal: ImagePoint; path: string; points: number[][]} | null {
   const dx = end.x - edge.x, dy = end.y - edge.y, radius = Math.hypot(dx, dy);
   if (!Number.isFinite(radius) || radius < 2) return null;
-  const sign = dx * edge.nx + dy * edge.ny < 0 ? -1 : 1;
-  const normal = {x: sign * edge.nx, y: sign * edge.ny};
+  // Let the pointer control orientation continuously; the detected edge only
+  // anchors the semicircle center and its initial drag direction.
+  const normal = {x: dx / radius, y: dy / radius};
   const tangent = {x: -normal.y, y: normal.x};
   const points = Array.from({length: 33}, (_, index) => {
     const angle = Math.PI * index / 32;
     return [edge.x + radius * (tangent.x * Math.cos(angle) + normal.x * Math.sin(angle)),
       edge.y + radius * (tangent.y * Math.cos(angle) + normal.y * Math.sin(angle))];
   });
-  return {radius, normal, path: `M ${points.map(point => point.join(" ")).join(" L ")} Z`};
+  return {radius, normal, points, path: `M ${points.map(point => point.join(" ")).join(" L ")} Z`};
 }
