@@ -406,7 +406,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
           </div>
         )}
         </details>}
-        <ProcessingWorkflowPanel patternKey={spec.key} />
         {spec.model === "StairCutModel" && <StairRecipeCard patternKey={spec.key} caption={caption} instance={instance}
           disabled={disabled} nodeDisabled={locked} />}
         {expanded && spec.model !== "StairCutModel" && <section className="profile-analysis" aria-label={t("processing.customPatterns.profileGrayAnalysis")}>
@@ -419,7 +418,14 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
             setParametersOpen(open => !open);
           }}>
             <span className="pattern-parameters-card__title">{t("processing.parameters")}</span>
-            <div className="pattern-parameters-card__controls">
+            <button type="button" className="pattern-parameters-card__toggle" aria-expanded={parametersOpen}
+              aria-label={t(parametersOpen ? "processing.collapse" : "processing.expand")}
+              aria-controls={parametersId} onClick={() => setParametersOpen(open => !open)}>
+              <span className="pattern-parameters-card__chevron" aria-hidden="true"><Icon name="chevronDown" /></span>
+            </button>
+          </div>
+          <ProcessingWorkflowPanel patternKey={spec.key} />
+          <div className="pattern-parameters-card__controls">
             {[...spec.parameters.filter(p => p.name === "direction"), ...spec.parameters.filter(p => p.name === "loops" || p.name === "passes")].map(p => (
               <div className={p.name === "direction" ? "pattern-parameters-card__choice" : `pattern-parameters-card__step${p.name === "loops" ? " pattern-parameters-card__step--loops" : ""}`} key={p.name}>
                 {p.name === "passes" ? <div className="field pattern-parameters-card__pass-readout">
@@ -464,12 +470,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
                 </label>;
               })}
             </fieldset>
-            </div>
-            <button type="button" className="pattern-parameters-card__toggle" aria-expanded={parametersOpen}
-              aria-label={t(parametersOpen ? "processing.collapse" : "processing.expand")}
-              aria-controls={parametersId} onClick={() => setParametersOpen(open => !open)}>
-              <span className="pattern-parameters-card__chevron" aria-hidden="true"><Icon name="chevronDown" /></span>
-            </button>
           </div>
           <div className="pattern-parameters-card__body" id={parametersId} hidden={!parametersOpen}>
         <div className="pattern-card__parameters">

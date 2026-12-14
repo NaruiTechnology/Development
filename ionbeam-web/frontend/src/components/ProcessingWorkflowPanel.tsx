@@ -96,7 +96,7 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
     currentNodeRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
   }, [currentNode?.id]);
   const caption = specs.find(spec => spec.key === patternKey)?.caption ?? patternKey;
-  return <section className="processing-workflow" aria-label={`${caption}: Workflow progress`}>
+  return <section className="processing-workflow" data-steps={nodes.length} aria-label={`${caption}: Workflow progress`}>
     <p className="processing-workflow__elapsed"><span>{t("processing.workflow.timeLeft")}</span><time>{formatPatternTime(timeLeftMs)}</time></p>
     {!nodes.length && <p>{selectedWorkflow && selectedWorkflow.steps.length === 0
       ? "This workflow has no steps configured."
