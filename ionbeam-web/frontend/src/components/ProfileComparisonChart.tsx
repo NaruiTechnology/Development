@@ -8,11 +8,12 @@ import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivi
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
-import { useTranslation, type TranslationKey } from "../i18n";
+import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import type { ProfileNotchDrawing } from "../lib/profileSeries";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
-import { closestProfileMaterial, DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
+import { LayerType, profileLayerTypes, savedLayerType } from "../lib/layerType";
+import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
@@ -31,7 +32,7 @@ import { selectGlobalPixelSize } from "../store/selectors";
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
 const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
-const TRANSITION_COLUMNS = ["Id", "Measurement", "Material", "GrayLevel", "ContrastJump", "Depth"] as const;
+const TRANSITION_COLUMNS = ["Id", "Measurement", "LayerType", "GrayLevel", "ContrastJump", "Depth"] as const;
 export const ProfileMessagesHost = createContext<HTMLDivElement | null>(null);
 
 function samePersistedValue(expected: unknown, actual: unknown): boolean {
@@ -106,6 +107,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
   const liveViewZoom = useAppSelector(s => s.exposure.viewZoom);
+  const startMetal = useAppSelector(s => s.exposure.startMetal);
   const profileImageScaleUM = useAppSelector(state => {
     const extent = fullCanvasImageExtent(state.scan.roi, selectGlobalPixelSize(state));
     if (!extent) return null;
@@ -323,8 +325,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   };
   const label = (sample: {image: string} | {pass: number}) => "image" in sample ? sample.image :
     t("processing.customPatterns.profilePass", {pass: sample.pass});
-  const sampleId = (sample: {replayIndex: number} | {pass: number}) =>
-    fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
+  const sampleId = (sample: {replayIndex: number} | {pass: number}) => {
+    const id = fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
+    return "pass" in sample ? `${id} (M ${startMetal})` : id;
+  };
   const sampleName = (sample: {replayIndex: number} | {pass: number}) => "replayIndex" in sample
     ? t("processing.customPatterns.profileFrame", {frame: sampleId(sample)}) : label(sample);
   const transitionId = (sample: {replayIndex: number} | {pass: number}) =>
@@ -427,33 +431,29 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     });
     return () => controller.abort();
   }, [hasSelectedBoundary, captureKey, captureLabel, snapshot, replayImage, embeddedImage]);
+  const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
+  const layers = useMemo(() => profileLayerTypes(metalEvidence), [metalEvidence]);
+  const layerTypes = useAppSelector(s => s.processing.layerTypes);
   const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
     const choice = overrides[profileTransitionSampleKey(sample)];
-    if (choice === undefined) return sample;
+    const legacy = sample.materialMatches?.[0];
+    if (choice === undefined) {
+      const mapped = savedLayerType(legacy, materials);
+      return mapped && mapped !== legacy ? {...sample, materialMatches: [mapped]} : sample;
+    }
     const {materialMatches: _savedChoice, ...measurement} = sample;
     return choice ? {...measurement, materialMatches: [choice]} : measurement;
   };
   const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
     const overrides = savedSeries ? savedMaterials : liveMaterials;
     const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
-    const closest = closestProfileMaterial(sample, materials, metalRatio);
-    const savedChoice = sample?.materialMatches?.[0] ?? "";
-    const manualChoice = sample ? overrides[profileTransitionSampleKey(sample)] ?? savedChoice : "";
-    const value = manualChoice || closest;
-    const selectedMaterial = materials.find(material => material.name === value);
-    const selectedKey = selectedMaterial ? `processing.material.${selectedMaterial.name}` : "";
-    const selectedCaption = selectedMaterial && selectedKey
-      ? (() => { const localized = t(selectedKey as TranslationKey); return localized === selectedKey ? (selectedMaterial.caption || selectedMaterial.name) : localized; })()
-      : value;
-    const materialCaption = (material: (typeof materials)[number]) => {
-      const key = `processing.material.${material.name}`;
-      const localized = t(key as TranslationKey);
-      return localized === key ? (material.caption || material.name) : localized;
-    };
-    const caption = selectedCaption;
+    const key = sample && profileTransitionSampleKey(sample);
+    const closest = key ? layers[sampleIndex.get(key) ?? -1] : "";
+    const savedChoice = savedLayerType(sample?.materialMatches?.[0], materials);
+    const value = (key && (overrides[key] ?? savedChoice)) || closest || "";
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
-      aria-label={`${t("processing.customPatterns.profileMaterial")} ${rowName}`}
-      title={caption || undefined}
+      aria-label={`${t("processing.customPatterns.profileLayerType")} ${rowName}`}
+      title={value || undefined}
       onChange={event => {
         if (!sample) return;
         const key = profileTransitionSampleKey(sample);
@@ -466,11 +466,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         });
       }}>
       <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
-      {value && !materials.some(material => material.name === value) && <option value={value}>{value}</option>}
-      {materials.map(material => <option key={material.name} value={material.name}>{materialCaption(material)}</option>)}
+      {layerTypes.map(layer => <option key={layer} value={layer}>{layer}</option>)}
     </select>;
   };
-  const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
   const liveMetalEvidence = useMemo(() => savedSeries ? profileMetalEvidenceSeries(liveSamples, metalRatio) : [],
     [savedSeries, liveSamples, metalRatio]);
   const metalAt = (index: number) => {
@@ -497,16 +495,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const lastPlottedSample = samples[samples.length - 1];
   const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
   // A metal layer is listed even when no gray jump crossed the adaptive limit at that frame.
+  const entersMetal = (index: number) => layers[index] === LayerType.Metal && layers[index - 1] === LayerType.DummyM;
   const metalOnsetRows = replay ? [] : allSamples.flatMap((sample, index) => {
     if (!("pass" in sample) || candidatesByPass.has(sample.pass)) return [];
     const evidence = metalAt(index);
-    if (!evidence.metal?.onset) return [];
+    if (!evidence.metal?.onset && !entersMetal(index)) return [];
     const previous = allSamples[index - 1];
     return [{pass: sample.pass, grayLevel: sample.grayLevel, contrastJump: sample.contrastJump, depth: sample.estimatedDepthNM,
       previousGrayLevel: previous?.grayLevel ?? null, previousContrastJump: previous?.contrastJump ?? null,
       previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null, ...evidence}];
   });
-  const transitionRows = replay ? plottedRows.filter(row => row.transition || row.metal?.onset) :
+  const transitionRows = replay ? plottedRows.filter((row, i) => row.transition || row.metal?.onset || entersMetal(start + i)) :
     [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
       ...metalOnsetRows].sort((a, b) => a.pass - b.pass);
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).

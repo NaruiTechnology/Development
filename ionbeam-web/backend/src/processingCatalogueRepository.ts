@@ -4,7 +4,9 @@ import { parseProcessingPatterns } from "./processingPatternsConfig";
 
 /** Runtime initialization is database-only; a missing catalogue must never fall back to local JSON. */
 export async function getProcessingCatalogueDocument(query = queryAdminStoredStrict): Promise<Record<string, unknown>> {
-  const raw = await query("SELECT document FROM ionbeam_asset.processing_catalogue WHERE id = true;");
+  const raw = await query(`SELECT document || jsonb_build_object('LayerType',
+    (SELECT jsonb_agg(name ORDER BY position) FROM ionbeam_asset.layer_type))
+    FROM ionbeam_asset.processing_catalogue WHERE id = true;`);
   if (!raw.trim()) throw new ConfigError("Processing catalogue is missing from the database", 503);
   const document = JSON.parse(raw) as Record<string, unknown>;
   const parsed = parseProcessingPatterns(document);
@@ -31,5 +33,6 @@ export async function getProcessingCatalogueDocument(query = queryAdminStoredStr
 }
 
 export async function getProcessingCatalogue() {
-  return parseProcessingPatterns(await getProcessingCatalogueDocument());
+  const document = await getProcessingCatalogueDocument();
+  return {...parseProcessingPatterns(document), layerTypes: document.LayerType};
 }

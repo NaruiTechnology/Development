@@ -303,7 +303,7 @@ export interface ProfileMetalEvidence extends ProfileMetalContrast {
   previousMeasuredIndex: number | null;
   /** First metal-like frame after frames that were not. */
   onset: boolean;
-  /** Whether the next measured frame supports the contrast. The latest measurement has no follow-up yet. */
+  /** Both following measured frames also show metal-like contrast. */
   confirmed: boolean;
 }
 
@@ -313,41 +313,27 @@ export interface ProfileMetalEvidence extends ProfileMetalContrast {
  */
 export function profileMetalEvidence(samples: readonly ProfileSample[], index: number,
   minimumRatio = DEFAULT_METAL_RATIO): ProfileMetalEvidence | null {
-  const contrast = profileMetalContrast(samples[index], minimumRatio);
-  if (!contrast) return null;
-  let previous: ProfileMetalContrast | null = null;
-  let previousMeasuredIndex: number | null = null;
-  for (let before = index - 1; before >= 0 && !previous; before--) {
-    previous = profileMetalContrast(samples[before], minimumRatio);
-    if (previous) previousMeasuredIndex = before;
-  }
-  let next: ProfileMetalContrast | null = null;
-  for (let after = index + 1; after < samples.length && !next; after++) next = profileMetalContrast(samples[after], minimumRatio);
-  return {...contrast, previousMeasuredIndex, onset: contrast.metalLike && previous?.metalLike === false,
-    confirmed: contrast.metalLike && (next === null || next.metalLike)};
+  return profileMetalEvidenceSeries(samples, minimumRatio)[index] ?? null;
 }
 
-/**
- * profileMetalEvidence for every frame in one linear pass. Each frame's contrast is computed once and the
- * nearest measured neighbours are carried forward and backward, instead of rescanning per frame on each render.
- */
+/** Count consecutive measured positives backward, then locate onsets forward. */
 export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
   minimumRatio = DEFAULT_METAL_RATIO): (ProfileMetalEvidence | null)[] {
   const contrasts = samples.map(sample => profileMetalContrast(sample, minimumRatio));
-  const nextMeasured: (ProfileMetalContrast | null)[] = new Array(samples.length);
-  let next: ProfileMetalContrast | null = null;
+  const confirmed = new Array<boolean>(samples.length);
+  let streak = 0;
   for (let index = samples.length - 1; index >= 0; index--) {
-    nextMeasured[index] = next;
-    next = contrasts[index] ?? next;
+    const contrast = contrasts[index];
+    if (contrast) streak = contrast.metalLike ? streak + 1 : 0;
+    confirmed[index] = streak >= 3;
   }
   let previous: ProfileMetalContrast | null = null;
   let previousMeasuredIndex: number | null = null;
   return contrasts.map((contrast, index) => {
     if (!contrast) return null;
-    const following = nextMeasured[index];
     const evidence: ProfileMetalEvidence = {...contrast, previousMeasuredIndex,
       onset: contrast.metalLike && previous?.metalLike === false,
-      confirmed: contrast.metalLike && (following === null || following.metalLike)};
+      confirmed: confirmed[index]};
     previous = contrast;
     previousMeasuredIndex = index;
     return evidence;

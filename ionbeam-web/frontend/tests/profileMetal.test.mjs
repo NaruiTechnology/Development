@@ -96,7 +96,11 @@ test("the Profile fixtures expose the first metal layer at frame 9 and keep it t
     // Frames 1-8: surface, smooth oxide, faint dark stripes (5-6) and a flat dark floor with a bright window rim (7-8).
     assert.deepEqual(evidence.map(item => item.metalLike), [false, false, false, false, false, false, false, false, true, true, true]);
     assert.deepEqual(evidence.flatMap((item, index) => item.onset ? [index + 1] : []), [9]);
-    assert.ok(evidence.slice(8).every(item => item.confirmed));
+    assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
+    const {profileLayerTypes, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
+    assert.deepEqual(profileLayerTypes(evidence), [...Array(8).fill("Oxide"), "DummyM", "DummyM", "Metal"]);
+    for (const symbol of ["Al", "AU", "Pt", "Cu"]) assert.equal(savedLayerType(symbol, MATERIALS), "Metal");
+    assert.equal(savedLayerType("Oxid", MATERIALS), "Oxide");
     // Margins around the 1.47 threshold: the strongest non-metal frame stays well below it, metal frames well above.
     assert.ok(Math.max(...evidence.slice(0, 8).map(item => item.ratio)) < 1.35);
     assert.ok(Math.min(...evidence.slice(8).map(item => item.ratio)) > 1.7);
@@ -148,10 +152,9 @@ test("onset needs a preceding frame without metal contrast and skips frames with
     const evidence = samples.map((_, index) => profile.profileMetalEvidence(samples, index));
     assert.equal(evidence[1], null, "alignment gap carries no structure");
     assert.deepEqual(evidence.map(item => item?.onset ?? null), [false, null, true, false, false, true]);
-    // The first metal frame has a metal-like successor; the final lone frame is last, so it is confirmed by default.
-    assert.equal(evidence[2].confirmed, true);
+    assert.equal(evidence[2].confirmed, false);
     assert.equal(evidence[3].confirmed, false, "next frame lost the contrast");
-    assert.equal(evidence[5].confirmed, true);
+    assert.equal(evidence[5].confirmed, false);
     // Plots saved before this feature have no structure and report nothing.
     const {structure, ...legacy} = samples[2];
     assert.equal(profile.profileMetalEvidence([legacy], 0), null);

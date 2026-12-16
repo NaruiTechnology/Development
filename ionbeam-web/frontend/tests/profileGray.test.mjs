@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
-test("Profile replays in simulation while other patterns expose and analyze LiveView", async () => {
+test("Profile replays in simulation while other patterns expose and analyze LiveView", async context => {
   const previous = Object.fromEntries(["window", "document", "fetch", "Image", "createImageBitmap", "WebSocket"]
     .map(key => [key, globalThis[key]]));
   const requests = [];
@@ -250,7 +250,6 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await act(async () => {
       renderer = create(renderPanel(false));
     });
-    await act(async () => renderer.root.findByProps({id: "pattern-table-tab-custom"}).props.onClick());
     assert.equal(grayscaleToggle().props["aria-expanded"], false);
     assert.equal(grayscaleBody().props.hidden, true);
     assert.equal(startButton().props.disabled, true, "Start requires a selected target");
@@ -271,8 +270,17 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     const replayTable = grayscaleBody().findByProps({className: "profile-gray__table"});
     assert.equal(replayTable.findByType("caption").props.children, "Layer transition list");
     assert.equal(replayTable.findByProps({scope: "rowgroup"}).props.children, "2");
-    assert.deepEqual(replayTable.findAllByProps({className: "select profile-gray__material"})
-      .map(select => select.props.value), ["Si", "Al", "Al"]);
+    await context.test("layer choices share Source and After and reset to automatic Oxide", async () => {
+      const choices = () => replayTable.findAllByProps({className: "select profile-gray__material"});
+      const values = () => choices().map(select => select.props.value);
+      assert.deepEqual(choices()[0].findAllByType("option").map(o => o.props.value),
+        ["", "Oxide", "DummyM", "Metal"]);
+      assert.deepEqual(values(), ["Oxide", "Oxide", "Oxide"]);
+      for (const value of ["DummyM", "Metal", ""]) {
+        await act(async () => choices()[2].props.onChange({currentTarget: {value}}));
+        assert.deepEqual(values(), ["Oxide", value || "Oxide", value || "Oxide"]);
+      }
+    });
     assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
     const parametersCard = () => grayscaleBody().findByProps({className: "pattern-parameters-card"});
     const profileNode = () => renderer.root.findByProps({className: "field pattern-technical-node"}).findByType("select");
@@ -339,7 +347,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.ok(parameterBody.findByProps({className: "pattern-card__readout"}));
     const axisTicks = () => comparison().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
       .findAllByType("text").map(tick => tick.props.children);
-    assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"]);
     assert.equal(comparison().findAllByType("canvas").length, 0,
       "Advanced Milling shows the transitions in the chart instead of a capture thumbnail");
     assert.equal(store.getState().image.exposureViewFrames.at(-1).pass, 2,
@@ -350,9 +358,10 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       ["120", " → ", "90"]);
     const list = comparison().findByType("table");
     assert.equal(list.findByType("caption").props.children, "Layer transition list");
-    assert.ok(list.findAllByType("th").some(th => th.props.title === "Material"));
+    assert.equal(list.findByType("tbody").findByProps({scope: "rowgroup"}).props.children, "2 (M 8)");
+    assert.ok(list.findAllByType("th").some(th => th.props.title === "Layer type"));
     assert.deepEqual(list.findByType("tbody").findAllByType("tr").map(row =>
-      row.findAllByType("td").at(-4).findByType("select").props.value), ["Al", "Si", "Si"]);
+      row.findAllByType("td").at(-4).findByType("select").props.value), ["Oxide", "Oxide", "Oxide"]);
     assert.equal(list.parent.parent.type, "figure", "the table is visible in the figure without opening a disclosure");
     const grayLevels = table => table.findByType("tbody").findAllByType("tr")
       .map(row => row.findAllByType("td").at(-3).props.children);
@@ -389,14 +398,14 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
     assert.equal(button("Save").props.disabled, true, "an unchanged saved plot needs no save");
     const savedMaterialSelects = () => comparison().findByType("table").findAllByProps({className: "select profile-gray__material"});
-    await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: "Al"}}));
-    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Al", "Al", "Al"]);
+    await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: "Metal"}}));
+    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Oxide", "Metal", "Metal"]);
     assert.equal(button("Save").props.disabled, false);
     await click("Save");
-    assert.deepEqual(database.get(savedQuery).samples[2].materialMatches, ["Al"]);
+    assert.deepEqual(database.get(savedQuery).samples[2].materialMatches, ["Metal"]);
     assert.equal(savedMaterialSelects()[2].findByProps({value: ""}).props.children, "Closest match");
     await act(async () => savedMaterialSelects()[2].props.onChange({currentTarget: {value: ""}}));
-    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Al", "Si", "Si"]);
+    assert.deepEqual(savedMaterialSelects().map(select => select.props.value), ["Oxide", "Oxide", "Oxide"]);
     await click("Save");
     assert.equal(database.get(savedQuery).samples[2].materialMatches, undefined);
     assert.equal(comparison().findByType("table").findAllByType("input").length, 0);
@@ -454,7 +463,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.ok(comparison().findByProps({className: "profile-gray__saved-level-line"}), "saved gray level is overlaid in red");
     assert.equal(button("Unload saved plot").props["aria-pressed"], true);
     assert.equal(comparison().findByProps({className: "profile-gray__saved-label"}).props.children, "Saved plot");
-    assert.deepEqual(axisTicks(), ["0", "1", "2"], "the saved frame sequence drives the loaded plot");
+    assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"], "the saved frame sequence drives the loaded plot");
     const savedList = comparison().findByType("table");
     assert.deepEqual(grayLevels(savedList), ["120", "90", "90"],
       "the transition list is regenerated from the saved frame samples");
@@ -463,12 +472,12 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(button("Load saved plot").props["aria-pressed"], false);
     assert.equal(comparison().findAllByProps({className: "profile-gray__saved-line"}).length, 0,
       "the toggle hides the saved series");
-    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "unloading restores the in-memory live plot and list");
+    assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)", "3 (M 8)"], "unloading restores the in-memory live plot and list");
     await click("Load saved plot");
     assert.equal(button("Save").props.disabled, false, "the live run can be saved while history is visible");
     await click("Save");
     assert.deepEqual(database.get(savedQuery), {samples: samples()}, "Save writes the live run, not the loaded snapshot");
-    assert.deepEqual(axisTicks(), ["0", "1", "2", "3"], "the visible saved plot updates after Save");
+    assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)", "3 (M 8)"], "the visible saved plot updates after Save");
     await click("Unload saved plot");
     database.delete(savedQuery);
     await act(async () => window.dispatchEvent(new Event("focus")));
@@ -494,7 +503,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(store.getState().processing.activeKey, "box", "opening Profile does not change the milling target");
     assert.deepEqual(requests, expectedRequests);
     assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
-    assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+    assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"]);
     const [nominalRoi, firstPassRoi, secondPassRoi] = rawCaptureWindows;
     assert.deepEqual(firstPassRoi, nominalRoi);
     assert.deepEqual(secondPassRoi, {
@@ -510,7 +519,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.deepEqual(samples().map(sample => sample.estimatedDepthNM), [0, null, null]);
     assert.deepEqual(samples().map(sample => sample.cumulativeDose), [0, plan.dosePerPass, 2 * plan.dosePerPass]);
     assert.equal(comparison().findAllByType("title").length, 0);
-    assert.ok(comparison().findByType("table").findByProps({colSpan: 8}),
+    assert.ok(comparison().findByType("table").findByProps({colSpan: 6}),
       "a plot with no detected transitions displays the empty table row");
     assert.equal(comparison().findAllByProps({className: "profile-gray__replay-depth"}).length, 0);
 
@@ -565,7 +574,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       assert.deepEqual(requests, ["raster:64", "vector", "raster:64", "vector", "raster:64"],
         "Default Milling captures a baseline and each pass without drift registration");
       assert.deepEqual(samples().map(sample => sample.pass), [0, 1, 2]);
-      assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+      assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"]);
       assert.equal(store.getState().exposure.viewPhase, "idle", "Profile analysis leaves the milling canvas active");
       assert.deepEqual(store.getState().image.exposureViewFrames, []);
       assert.equal(comparison().findAllByType("canvas").length, 0);
@@ -575,7 +584,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       if (button("Load saved plot")) await click("Load saved plot");
       assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}));
       await click("Unload saved plot");
-      assert.deepEqual(axisTicks(), ["0", "1", "2"]);
+      assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"]);
     }
 
     // Normal milling does not collect or reset a layer profile.
@@ -636,7 +645,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
             }}));
           }
         });
-        assert.deepEqual(axisTicks(), ["0", "1", "2"], label);
+        assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"], label);
         await click("Save");
         if (button("Load saved plot")) await click("Load saved plot");
         assert.ok(comparison().findByProps({className: "profile-gray__saved-line"}), label);
@@ -644,7 +653,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         const params = new URLSearchParams({equipmentId: "7", region: "Beijing(北京)", technologyNode: node()});
         assert.deepEqual(database.get(`?${params}`)?.samples, samples(), label);
         await click("Unload saved plot");
-        assert.deepEqual(axisTicks(), ["0", "1", "2"], label);
+        assert.deepEqual(axisTicks(), ["0 (M 8)", "1 (M 8)", "2 (M 8)"], label);
       }
     }
 

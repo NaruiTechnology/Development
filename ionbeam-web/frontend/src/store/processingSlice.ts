@@ -1,3 +1,4 @@
+import { LayerType } from "../lib/layerType";
 import { selectedEquipmentId } from "../lib/adminActivity";
 import { parseLensLookup, type LensLookup } from "../lib/lensLookup";
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
@@ -54,6 +55,7 @@ export interface ProcessingState {
   recipeEquipmentId?: number | null;
   lensLookup: LensLookup | null;
   workflows: WorkflowSpec[];
+  layerTypes: LayerType[];
   materials: { name: string; caption?: string; brightness: number; grayValueRange?: [number, number] | null;
     removalRateUM3PerNC?: number; removalRateSource?: string }[];
   stairReceipes: Record<string, StairRecipeCollection>;
@@ -71,7 +73,7 @@ export interface ProcessingState {
     removedInstance?: PatternInstance; removedSpec?: PatternSpec; specIndex?: number }>;
 }
 
-const initialState: ProcessingState = { lensLookup: null, workflows: [DEFAULT_WORKFLOW], materials: [], stairReceipes: {}, workflowProgress: [], status: "idle", error: null, entryErrors: [], specs: [], instances: {}, activeKey: null, roiCreationOrder: [], roiHistory: [] };
+const initialState: ProcessingState = { lensLookup: null, workflows: [DEFAULT_WORKFLOW], layerTypes: Object.values(LayerType), materials: [], stairReceipes: {}, workflowProgress: [], status: "idle", error: null, entryErrors: [], specs: [], instances: {}, activeKey: null, roiCreationOrder: [], roiHistory: [] };
 
 interface PatternsResponse {
   recipeEquipmentId?: number | null;
@@ -80,6 +82,7 @@ interface PatternsResponse {
   error?: string;
   patterns?: PatternSpec[];
   workflows?: WorkflowSpec[];
+  layerTypes?: LayerType[];
   materials?: { name: string; caption?: string; brightness: number; grayValueRange?: [number, number] | null;
     removalRateUM3PerNC?: number; removalRateSource?: string }[];
   stairReceipes?: Record<string, StairRecipeCollection>;
@@ -436,6 +439,7 @@ const slice = createSlice({
       const configuredWorkflows = (a.payload.workflows ?? []).filter(w => w.name !== "default");
       const availableWorkflowNames = new Set([DEFAULT_WORKFLOW.name, ...configuredWorkflows.map(w => w.name)]);
       s.workflows = [DEFAULT_WORKFLOW, ...configuredWorkflows];
+      s.layerTypes = a.payload.layerTypes ?? Object.values(LayerType);
       s.materials = a.payload.materials ?? [];
       const equipmentChanged = s.recipeEquipmentId !== a.payload.recipeEquipmentId;
       s.recipeEquipmentId = a.payload.recipeEquipmentId;
