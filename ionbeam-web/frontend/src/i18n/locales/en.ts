@@ -1747,6 +1747,7 @@ export const en = {
   "processing.profileCreation.nominalDose": "Nominal cumulative dose",
   "processing.profileCreation.label": "Create profile",
   "processing.profileCreation.interval": "Capture every N passes",
+  "processing.profileCreation.startMetal": "Start Metal",
   "processing.profileCreation.helpAria": "Capture interval help",
   "processing.profileCreation.help": "Profile creation mills a sacrificial area and captures images. Depth is unknown without calibration. Capture interval trades detail for speed; the first and final frames are always captured.",
   "processing.customPatterns.profileGrayAnalysis": "Layer profile",

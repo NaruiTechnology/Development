@@ -238,6 +238,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.profileCreation.nominalDose": "標稱累計劑量",
   "processing.profileCreation.label": "建立剖面",
   "processing.profileCreation.interval": "每 N 遍擷取",
+  "processing.profileCreation.startMetal": "起始金屬",
   "processing.profileCreation.helpAria": "擷取間隔說明",
   "processing.profileCreation.help": "建立剖面會銑削犧牲區域並擷取影像。未校準時深度未知。擷取間隔影響細節和速度；一律擷取首幀和末幀。",
   "processing.customPatterns.profileGrayAnalysis": "層剖面",

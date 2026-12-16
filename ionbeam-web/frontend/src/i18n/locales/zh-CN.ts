@@ -230,6 +230,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.profileCreation.nominalDose": "标称累计剂量",
   "processing.profileCreation.label": "创建剖面",
   "processing.profileCreation.interval": "每 N 遍采集",
+  "processing.profileCreation.startMetal": "起始金属",
   "processing.profileCreation.helpAria": "采集间隔帮助",
   "processing.profileCreation.help": "创建剖面会铣削牺牲区域并采集图像。未校准时深度未知。采集间隔影响细节和速度；始终采集首帧和末帧。",
   "processing.customPatterns.profileGrayAnalysis": "层剖面",

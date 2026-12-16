@@ -8700,6 +8700,23 @@ body {
 }
 .pattern-parameters-card__step--repeat .number-stepper__buttons { width: 18px; }
 .pattern-parameters-card__step--repeat .number-stepper__input { padding-inline: 4px; font-size: 11px; }
+.pattern-parameters-card__step--start-metal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex-basis: 52px;
+  min-width: 52px;
+  max-width: 52px;
+}
+.pattern-parameters-card__step--start-metal > span {
+  min-height: 11px;
+  white-space: nowrap;
+  color: var(--c-text-muted);
+  font-size: 9px;
+  line-height: 11px;
+}
+.pattern-parameters-card__step--start-metal .select { width: 100%; min-width: 0; padding: 4px 5px; font-size: 11px; }
 .pattern-parameters-card__step--loops .number-stepper { grid-template-columns: minmax(0, 1fr) 18px; }
 .pattern-parameters-card__step--loops .number-stepper__buttons { width: 18px; }
 .pattern-parameters-card__step--loops .number-stepper__input { padding-inline: 4px; font-size: 11px; }
