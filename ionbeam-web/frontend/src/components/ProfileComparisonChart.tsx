@@ -11,7 +11,7 @@ import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
-import { LayerType, profileLayerTypes, savedLayerType } from "../lib/layerType";
+import { LayerType, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
 import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
@@ -118,6 +118,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const tableWrap = useRef<HTMLDivElement | null>(null);
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
+  const startMetal = useAppSelector(s => s.exposure.startMetal);
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
   const isProfileCard = useAppSelector(s => patternKey === PROFILE_PATTERN_KEY ||
     s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
@@ -158,17 +159,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setPlayTolerance((savedSeries?.controller?.tolerance ?? .35) * 100);
     setPlayExtraPasses(savedSeries?.controller?.extraPasses ?? 0);
     setPlayDoseGuard(savedSeries?.controller?.doseGuard == null ? "" : String(savedSeries.controller.doseGuard));
-    const target = savedSeries?.controller?.target
-      ?? Object.keys(savedSeries?.layerProfileZoom ?? {})[0];
-    const sampleIndex = savedSeries && target ? savedSeries.samples.findIndex(sample => profileTransitionSampleKey(sample) === target) : -1;
-    const sample = savedSeries?.samples[sampleIndex];
-    const pass = sample && ("pass" in sample ? sample.pass : sampleIndex);
     const boundaries = playback.kind === "ready" ? playback.data.reference.boundaries : [];
     const kept = selectedPass.current?.scope === endpoint
       ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
-    const index = kept >= 0 ? kept : boundaries.findIndex(boundary => boundary.pass === pass);
-    // Fall back to the first boundary when no saved target is available.
-    setPlayTarget(index >= 0 ? index : boundaries.length > 0 ? 0 : null);
+    setPlayTarget(kept >= 0 ? kept : boundaries.length > 0 ? 0 : null);
   }, [savedSeries, playback]);
   useEffect(() => {
     if (!playing || playback.kind !== "ready") return;
@@ -440,9 +434,30 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const value = (key && (overrides[key] ?? savedChoice)) || closest || "";
     return {closest, savedChoice, value};
   };
+  const metalNumbers = useMemo(() => profileMetalNumbers(layers, startMetal), [layers, startMetal]);
+  const hasMeasurements = metalEvidence.some(Boolean);
+  const boundaryLabels = new Map<number, string>();
+  const legacyNumbers = new Map<string, number>();
+  if (playback.kind === "ready") {
+    const indices = new Map(allSamples.map((sample, i) => ["pass" in sample ? sample.pass : i, i]));
+    playback.data.reference.boundaries.forEach((boundary, index) => {
+      const i = indices.get(boundary.pass);
+      if (i === undefined) return;
+      // Older profiles without contrast measurements only have gray boundaries.
+      if (!hasMeasurements) legacyNumbers.set(profileTransitionSampleKey(allSamples[i]), startMetal - index);
+      const number = hasMeasurements ? metalNumbers[i] : startMetal - index;
+      boundaryLabels.set(boundary.pass, number === undefined ? layers[i] : `M ${number}`);
+    });
+  }
+  const metalNumberForSample = (sample: ProfileSample | undefined) => {
+    if (!sample) return undefined;
+    const key = profileTransitionSampleKey(sample);
+    return hasMeasurements ? metalNumbers[sampleIndex.get(key) ?? -1] : legacyNumbers.get(key);
+  };
   const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
     const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
     const {closest, savedChoice, value} = materialChoice(sample);
+    const metalNumber = metalNumberForSample(sample);
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
       aria-label={`${t("processing.customPatterns.profileLayerType")} ${rowName}`}
       title={value || undefined}
@@ -458,7 +473,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         });
       }}>
       <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
-      {layerTypes.map(layer => <option key={layer} value={layer}>{layer}</option>)}
+      {layerTypes.map(layer => <option key={layer} value={layer}>{layer}{metalNumber === undefined || (hasMeasurements && layer !== LayerType.Metal) ? "" : ` (M ${metalNumber})`}</option>)}
     </select>;
   };
   const liveMetalEvidence = useMemo(() => savedSeries ? profileMetalEvidenceSeries(liveSamples, metalRatio) : [],
@@ -486,20 +501,20 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   });
   const lastPlottedSample = samples[samples.length - 1];
   const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
-  // A metal layer is listed even when no gray jump crossed the adaptive limit at that frame.
-  const entersMetal = (index: number) => layers[index] === LayerType.Metal && layers[index - 1] === LayerType.DummyM;
-  const metalOnsetRows = replay ? [] : allSamples.flatMap((sample, index) => {
+  // A dummy or metal layer is listed even when no gray jump crossed the adaptive limit at that frame.
+  const entersDummy = (index: number) => layers[index] === LayerType.DummyM && layers[index - 1] !== LayerType.DummyM;
+  const layerOnsetRows = replay ? [] : allSamples.flatMap((sample, index) => {
     if (!("pass" in sample) || candidatesByPass.has(sample.pass)) return [];
     const evidence = metalAt(index);
-    if (!evidence.metal?.onset && !entersMetal(index)) return [];
+    if (!evidence.metal?.onset && !entersDummy(index)) return [];
     const previous = allSamples[index - 1];
     return [{pass: sample.pass, grayLevel: sample.grayLevel, contrastJump: sample.contrastJump, depth: sample.estimatedDepthNM,
       previousGrayLevel: previous?.grayLevel ?? null, previousContrastJump: previous?.contrastJump ?? null,
       previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null, ...evidence}];
   });
-  const transitionRows = replay ? plottedRows.filter((row, i) => row.transition || row.metal?.onset || entersMetal(start + i)) :
+  const transitionRows = replay ? plottedRows.filter((row, i) => row.transition || row.metal?.onset || entersDummy(start + i)) :
     [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
-      ...metalOnsetRows].sort((a, b) => a.pass - b.pass);
+      ...layerOnsetRows].sort((a, b) => a.pass - b.pass);
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
@@ -712,7 +727,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const sample = samples[index];
             const position = x(index);
             const transition = layerTicks.has(index);
-            const tick = `${sampleId(sample)} (${materialChoice(sample).value})`;
+            const material = materialChoice(sample).value;
+            const metalNumber = !hasMeasurements || material === LayerType.Metal ? metalNumberForSample(sample) : undefined;
+            const tick = `${sampleId(sample)} (${material}${metalNumber === undefined ? "" : ` · M ${metalNumber}`})`;
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
               aria-label={tick}>
               <line x1={position} x2={position} y1={104} y2={transition ? 111 : 108} />
@@ -873,7 +890,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }}>
           <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
           {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
-            {t("processing.customPatterns.profileBoundaryOption", {boundary: index + 1, pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
+            {t("processing.customPatterns.profileBoundaryOption", {boundary: boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`,
+              pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
           </option>)}
         </select></label>
         </div>

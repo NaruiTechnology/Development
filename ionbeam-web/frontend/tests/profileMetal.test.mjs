@@ -97,8 +97,14 @@ test("the Profile fixtures expose the first metal layer at frame 9 and keep it t
     assert.deepEqual(evidence.map(item => item.metalLike), [false, false, false, false, false, false, false, false, true, true, true]);
     assert.deepEqual(evidence.flatMap((item, index) => item.onset ? [index + 1] : []), [9]);
     assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
-    const {profileLayerTypes, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
-    assert.deepEqual(profileLayerTypes(evidence), [...Array(8).fill("Oxide"), "DummyM", "DummyM", "Metal"]);
+    const {profileLayerTypes, profileMetalNumbers, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
+    const layers = profileLayerTypes(evidence);
+    assert.deepEqual(layers, [...Array(6).fill("Oxide"), "DummyM", "DummyM", "Metal", "Metal", "Metal"]);
+    assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(8).fill(undefined), 8, 8, 8]);
+    const shifted = [samples[0], ...samples, ...samples.slice(6)];
+    const repeated = profileLayerTypes(profile.profileMetalEvidenceSeries(shifted, minimumRatio));
+    assert.deepEqual(repeated, ["Oxide", ...layers, ...layers.slice(6)]);
+    assert.deepEqual(profileMetalNumbers(repeated, 4).filter(n => n !== undefined), [4, 4, 4, 3, 3, 3]);
     for (const symbol of ["Al", "AU", "Pt", "Cu"]) assert.equal(savedLayerType(symbol, MATERIALS), "Metal");
     assert.equal(savedLayerType("Oxid", MATERIALS), "Oxide");
     // Margins around the 1.47 threshold: the strongest non-metal frame stays well below it, metal frames well above.
