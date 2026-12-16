@@ -38,34 +38,6 @@ function measurement(value: unknown, minimum = -Infinity, maximum = Infinity): n
   return value;
 }
 
-function notchDrawing(value: unknown) {
-  const fields = object(value);
-  const rectangle = object(fields.notch);
-  const edge = object(fields.edge);
-  const end = object(fields.end);
-  const coordinate = (item: unknown) => {
-    if (typeof item !== "number" || !Number.isFinite(item) || item < 0 || item > 100_000) invalidDocument();
-    return item;
-  };
-  const direction = (item: unknown) => {
-    if (typeof item !== "number" || !Number.isFinite(item) || item < -1 || item > 1) invalidDocument();
-    return item;
-  };
-  // The recess handle may sit just outside the image when the notch is at its border.
-  const handle = (item: unknown) => {
-    if (typeof item !== "number" || !Number.isFinite(item) || Math.abs(item) > 100_000) invalidDocument();
-    return item;
-  };
-  const strength = edge.strength;
-  if (typeof strength !== "number" || !Number.isFinite(strength) || strength < 0 || strength > 1_000_000) invalidDocument();
-  const notch = {x: coordinate(rectangle.x), y: coordinate(rectangle.y),
-    width: coordinate(rectangle.width), height: coordinate(rectangle.height)};
-  const normalizedEdge = {x: coordinate(edge.x), y: coordinate(edge.y), nx: direction(edge.nx), ny: direction(edge.ny),
-    strength};
-  if (notch.width < 4 || notch.height < 4 || (normalizedEdge.nx === 0 && normalizedEdge.ny === 0)) invalidDocument();
-  return {notch, edge: normalizedEdge, end: {x: handle(end.x), y: handle(end.y)}};
-}
-
 function contrast(value: unknown) {
   const fields = object(value);
   return {
@@ -154,7 +126,7 @@ function snapshot(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth, patternKey, controller, notches, layerProfileZoom} = object(value);
+  const {samples, replayDepth, patternKey, controller, layerProfileZoom} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
@@ -190,15 +162,6 @@ export function parseProfileDocument(value: unknown) {
   });
   const validKeys = new Set(normalized.map(sample => "image" in sample
     ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`));
-  let normalizedNotches: Record<string, ReturnType<typeof notchDrawing>> | undefined;
-  if (notches !== undefined) {
-    const entries = object(notches);
-    normalizedNotches = {};
-    for (const [key, drawing] of Object.entries(entries)) {
-      if (!validKeys.has(key)) invalidDocument();
-      normalizedNotches[key] = notchDrawing(drawing);
-    }
-  }
   let normalizedLayerProfileZoom: Record<string, number> | undefined;
   if (layerProfileZoom !== undefined) {
     const entries = object(layerProfileZoom);
@@ -219,7 +182,6 @@ export function parseProfileDocument(value: unknown) {
     normalizedController = {target, tolerance, extraPasses: extraPasses as number, doseGuard: doseGuard as number | null};
   }
   const result = {samples: normalized, ...(normalizedController ? {controller: normalizedController} : {}),
-    ...(normalizedNotches ? {notches: normalizedNotches} : {}),
     ...(normalizedLayerProfileZoom ? {layerProfileZoom: normalizedLayerProfileZoom} : {}),
     ...(patternKey === undefined ? {} : {patternKey})};
   if (replayDepth === undefined) return result;

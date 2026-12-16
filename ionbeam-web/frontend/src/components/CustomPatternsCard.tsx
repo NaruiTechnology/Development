@@ -233,30 +233,6 @@ export function CustomPatternsCard({ children, patternsLoading, exposureActive, 
     if (patternClickTimer.current !== null) window.clearTimeout(patternClickTimer.current);
   }, []);
 
-  useEffect(() => {
-    const startMatch = (event: Event) => {
-      const detail = (event as CustomEvent<{imageData?: string}>).detail;
-      if (detail?.imageData) {
-        setImageRecognitionOpen(true);
-        if (!imageAvailable) {
-          setError(tr("processing.customPatterns.loadImage", "Load an image on the canvas first."));
-          return;
-        }
-        setError(null);
-        setProgressUpper(matchRangeMax);
-        requestCustomPatternMatch({
-          id: -1,
-          name: "Layer profile image",
-          payload: {mimeType: "image/png", data: detail.imageData},
-        }, matchRangeMax / 100, matchRangeMin / 100);
-        return;
-      }
-      select(highlighted ?? confirmedPattern ?? match.pattern);
-    };
-    window.addEventListener("ionbeam:layer-profile-match", startMatch);
-    return () => window.removeEventListener("ionbeam:layer-profile-match", startMatch);
-  }, [highlighted, confirmedPattern, match.pattern, imageAvailable, matchRangeMax, matchRangeMin]);
-
   return <div className="card patterns-card custom-patterns-card" id="pattern-table-panel"
     role="region" aria-label={title} aria-busy={exposureActive || patternsLoading}>
     <div className="card__header patterns-card__header">

@@ -61,6 +61,8 @@ test("selecting a boundary mounts inline LayerControl and a node change restores
     });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
+    assert.equal(target.props.value, 0, "a saved profile defaults to its first boundary");
+    await act(async () => target.props.onChange({target: {value: ""}}));
     assert.equal(renderer.root.findAllByType(LayerControl).length, 0);
     assert.equal(renderer.root.findAllByProps({type: "radio"}).length, 0);
     const canvas = renderer.root.findByType(ROIEditor);

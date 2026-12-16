@@ -10,7 +10,6 @@ import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
-import type { ProfileNotchDrawing } from "../lib/profileSeries";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { LayerType, profileLayerTypes, savedLayerType } from "../lib/layerType";
 import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
@@ -22,7 +21,6 @@ import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
   setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
 import { Icon } from "./Icon";
-import { HelpPopover } from "./HelpPopover";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
 import { LayerControl } from "./LayerControl";
@@ -106,7 +104,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const messagesHost = useContext(ProfileMessagesHost);
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
-  const liveViewZoom = useAppSelector(s => s.exposure.viewZoom);
   const profileImageScaleUM = useAppSelector(state => {
     const extent = fullCanvasImageExtent(state.scan.roi, selectGlobalPixelSize(state));
     if (!extent) return null;
@@ -138,7 +135,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
   const [playTarget, setPlayTarget] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
-  const [notchDrawings, setNotchDrawings] = useState<Record<string, ProfileNotchDrawing>>({});
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [playTolerance, setPlayTolerance] = useState(35);
   const [playExtraPasses, setPlayExtraPasses] = useState(0);
@@ -162,7 +158,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setPlayTolerance((savedSeries?.controller?.tolerance ?? .35) * 100);
     setPlayExtraPasses(savedSeries?.controller?.extraPasses ?? 0);
     setPlayDoseGuard(savedSeries?.controller?.doseGuard == null ? "" : String(savedSeries.controller.doseGuard));
-    const target = Object.keys(savedSeries?.notches ?? {})[0] ?? savedSeries?.controller?.target
+    const target = savedSeries?.controller?.target
       ?? Object.keys(savedSeries?.layerProfileZoom ?? {})[0];
     const sampleIndex = savedSeries && target ? savedSeries.samples.findIndex(sample => profileTransitionSampleKey(sample) === target) : -1;
     const sample = savedSeries?.samples[sampleIndex];
@@ -171,9 +167,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const kept = selectedPass.current?.scope === endpoint
       ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
     const index = kept >= 0 ? kept : boundaries.findIndex(boundary => boundary.pass === pass);
-    // Older saved profiles may have no controller target or Layer profile
-    // drawing yet. Keep the selector and LayerControl on the first boundary
-    // instead of leaving the saved profile apparently unloaded.
+    // Fall back to the first boundary when no saved target is available.
     setPlayTarget(index >= 0 ? index : boundaries.length > 0 ? 0 : null);
   }, [savedSeries, playback]);
   useEffect(() => {
@@ -281,9 +275,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setSavedMaterials({});
   }, [savedSeries]);
   useEffect(() => {
-    setNotchDrawings(savedSeries?.notches ?? {});
-  }, [savedSeries]);
-  useEffect(() => {
     setLayerProfileZoom(savedSeries?.layerProfileZoom ?? {});
   }, [savedSeries]);
   useEffect(() => {
@@ -336,11 +327,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     ? playback.data.reference.boundaries[playTarget] : undefined;
   const hasSelectedBoundary = selectedBoundary !== undefined;
   const savingController = savedSeries !== null && controllerEdited && hasSelectedBoundary;
-  const savingNotches = savedSeries !== null && JSON.stringify(notchDrawings) !== JSON.stringify(savedSeries.notches ?? {});
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
   const guardValid = !playDoseGuard.trim() || (Number.isFinite(Number(playDoseGuard)) && Number(playDoseGuard) > 0);
   const canSave = hasScope && !pending && !busy && !playing && (!savingController || guardValid) &&
-    (savingController || savingMaterials || savingNotches || savingLayerProfileZoom || hasLiveSamples);
+    (savingController || savingMaterials || savingLayerProfileZoom || hasLiveSamples);
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   type Snapshot = NonNullable<ProfileSample["snapshot"]>;
   type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
@@ -385,7 +375,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     ("pass" in sample ? sample.pass : index) === selectedBoundary.pass) : undefined;
   const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
   const linkedCapture = linkChoices.find(choice => choice.key === boundaryKey && choice.trusted);
-  const drawingKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
+  const zoomKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
   const captureKey = linkedCapture?.key;
   const captureLabel = linkedCapture?.label;
   const snapshot = linkedCapture?.snapshot;
@@ -786,14 +776,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
         return;
       }
-      const editingSavedPlot = (savingController || savingMaterials || savingNotches || savingLayerProfileZoom) && savedSeries;
+      const editingSavedPlot = (savingController || savingMaterials || savingLayerProfileZoom) && savedSeries;
       if (savingController && !boundarySample) throw new Error("The selected controller target is no longer available.");
       const controllerConfig = savingController && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
         tolerance: playTolerance / 100, extraPasses: playExtraPasses, doseGuard: playDoseGuard.trim() ? Number(playDoseGuard) : null} : savedSeries?.controller;
       const document: ProfileDocument = editingSavedPlot
         ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
-          replayDepth: editingSavedPlot.replayDepth, controller: controllerConfig, notches: notchDrawings, layerProfileZoom}
-        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, notches: notchDrawings, layerProfileZoom};
+          replayDepth: editingSavedPlot.replayDepth, controller: controllerConfig, layerProfileZoom}
+        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, layerProfileZoom};
       if (!editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
@@ -811,9 +801,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         throw new Error(body?.error || response.statusText);
       }
       const persisted = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, new AbortController().signal, {force: true});
-      if (!persisted || !samePersistedValue(document.notches ?? {}, persisted.notches ?? {}) ||
-          !samePersistedValue(document.layerProfileZoom ?? {}, persisted.layerProfileZoom ?? {})) {
-        throw new Error("The database accepted the save but did not return the saved Layer profile drawing. Please retry.");
+      if (!persisted || !samePersistedValue(document.layerProfileZoom ?? {}, persisted.layerProfileZoom ?? {})) {
+        throw new Error("The database accepted the save but did not return the saved Layer profile zoom. Please retry.");
       }
       setSavedAvailable(true);
       setControllerEdited(false);
@@ -857,9 +846,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     <fieldset className="profile-gray__layer-profile">
       <legend>
         <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
-        <HelpPopover title={t("processing.customPatterns.profileGrayAnalysis")} ariaLabel="Layer profile edge-selection help">
-          <p>Choose another edge is enabled only when at least two edge candidates are detected inside the notch rectangle. Click it to enter edge-picking mode, then click a highlighted yellow candidate inside the rectangle to select a different edge without redrawing the rectangle. The currently selected edge is excluded from the alternatives.</p>
-        </HelpPopover>
         {loadingPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
           ariaLabel={t("processing.customPatterns.profileLoading")} />}
         <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
@@ -893,26 +879,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </div>
         {selectedBoundary && <LayerControl key={selectedBoundary.pass}
           image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
-          notchDrawing={drawingKey ? notchDrawings[drawingKey] ?? null : null}
-          zoom={drawingKey ? layerProfileZoom[drawingKey] ?? 1 : 1}
+          zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
           onZoomChange={zoom => {
             setProfileSaveStatus(null);
-            if (drawingKey) setLayerProfileZoom(current => ({...current, [drawingKey]: zoom}));
+            if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
-          exposure={profile && lensLookup ? {patternKey, viewZoom: liveViewZoom, parameters: profile.parameters, lookup: lensLookup, adcHalfPeriod,
-            bounds: snapshot?.bounds ?? null, scaleExtentUM: profileImageScaleUM} : null}
-          onNotchDrawingChange={drawing => {
-            setProfileSaveStatus(null);
-            if (drawingKey) setNotchDrawings(current => {
-            const key = drawingKey;
-            if (!drawing) {
-              const next = {...current};
-              delete next[key];
-              return next;
-            }
-            return {...current, [key]: drawing};
-            });
-          }}
+          scaleExtentUM={snapshot?.bounds ? Math.abs(snapshot.bounds.x_end - snapshot.bounds.x_start) : profileImageScaleUM}
           busy={busy} playing={playing} tolerance={playTolerance} extraPasses={playExtraPasses}
           doseGuard={playDoseGuard} guardValid={guardValid} edited={controllerEdited} saved={!!savedSeries?.controller}
           playIndex={playIndex} sampleCount={playback.data.samples.length}

@@ -23,7 +23,6 @@ export function ProcessingPatternsHelp() {
     <h3>{t("help.patterns.material")}</h3>
     <p>{t("help.patterns.materialText")}</p>
     <p>{t("processing.doseTarget.help")}</p>
-    <p>{t("help.patterns.metalTargetRule")}</p>
     <h3>{t("help.patterns.latticeFit")}</h3>
     <p>{t("help.patterns.latticeFitText")}</p>
     {status === "loading" && <p role="status">{t("help.patterns.loading")}</p>}
