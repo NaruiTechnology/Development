@@ -26,9 +26,12 @@ test("inline LayerControl keeps zoom and a passive calibrated scale bar", async 
     const {LayerControl} = await vite.ssrLoadModule("/src/components/LayerControl.tsx");
     await act(async () => {renderer = create(React.createElement(Provider, {store}, React.createElement(LayerControl,
       {image: "data:image/png;base64,AQ==", captureStatus: "", captureKey: "test", scaleExtentUM: 10, zoom: 1, onZoomChange: value => {savedZoom = value;},
-        tolerance: 35, extraPasses: 0, doseGuard: "", guardValid: true, samePattern: true, playIndex: 0, sampleCount: 4})),
+        percent: 35, passes: 2})),
       {createNodeMock: node => node.type === "canvas" ? canvas : null}); await Promise.resolve();});
     assert.equal(renderer.root.findAllByProps({role: "dialog"}).length, 0);
+    assert.equal(renderer.root.findByProps({"aria-label": "Recess (%)"}).props.value, "35");
+    assert.equal(renderer.root.findByProps({"aria-label": "Passes for recess"}).props.value, "2");
+    assert.equal(renderer.root.findByProps({className: "profile-gray__controller-fields"}).findAllByType("label").length, 2);
     const zoom = renderer.root.findByProps({"aria-label": "Profile image zoom"});
     await act(async () => zoom.props.onChange({target: {value: "2"}}));
     assert.equal(renderer.root.findByProps({className: "layer-control__canvas-wrap"}).props.style.width, "64px");

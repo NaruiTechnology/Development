@@ -1,7 +1,7 @@
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { grayEndpointStep, prepareProfilePlayback, type GrayEndpointProgress } from "../lib/profileEndpoint";
+import { profileBoundaries, recessPassCount } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
@@ -134,54 +134,28 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedAvailable, setSavedAvailable] = useState<boolean | null>(null);
   const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
-  const [playTarget, setPlayTarget] = useState<number | null>(null);
+  const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
-  const [playTolerance, setPlayTolerance] = useState(35);
-  const [playExtraPasses, setPlayExtraPasses] = useState(0);
-  const [playDoseGuard, setPlayDoseGuard] = useState("");
-  const [controllerEdited, setControllerEdited] = useState(false);
-  const [playIndex, setPlayIndex] = useState(0);
+  const [recessPercent, setRecessPercent] = useState(35);
+  const [manualPasses, setManualPasses] = useState<number | null>(null);
+  const [recessEdited, setRecessEdited] = useState(false);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   const selectedPass = useRef<{scope: string; pass: number} | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const playback = useMemo(() => {
-    if (!savedSeries) return {kind: "error", error: "Load a saved profile to configure and play the controller."} as const;
-    try {
-      return {kind: "ready", data: prepareProfilePlayback(savedSeries, patternKey)} as const;
-    } catch (error) {
-      return {kind: "error", error: error instanceof Error ? error.message : String(error)} as const;
-    }
-  }, [savedSeries, patternKey]);
+  const boundaries = useMemo(() => profileBoundaries(savedSeries?.samples ?? NO_SAMPLES), [savedSeries]);
   useEffect(() => {
-    setPlaying(false); setPlayIndex(0); setControllerEdited(!!savedSeries && !savedSeries.controller);
-    setPlayTolerance((savedSeries?.controller?.tolerance ?? .35) * 100);
-    setPlayExtraPasses(savedSeries?.controller?.extraPasses ?? 0);
-    setPlayDoseGuard(savedSeries?.controller?.doseGuard == null ? "" : String(savedSeries.controller.doseGuard));
-    const boundaries = playback.kind === "ready" ? playback.data.reference.boundaries : [];
+    const saved = savedSeries?.recess;
     const kept = selectedPass.current?.scope === endpoint
       ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
-    setPlayTarget(kept >= 0 ? kept : boundaries.length > 0 ? 0 : null);
-  }, [savedSeries, playback]);
-  useEffect(() => {
-    if (!playing || playback.kind !== "ready") return;
-    const length = playback.data.samples.length;
-    const timer = window.setInterval(() => setPlayIndex(current => Math.min(current + 1, length)), 600);
-    return () => window.clearInterval(timer);
-  }, [playing, playback]);
-  const playbackResult = useMemo(() => {
-    if (playback.kind !== "ready" || playTarget === null) return null;
-    let state: GrayEndpointProgress = {next: 0, lastEventPass: -1, result: "tracking"};
-    const target = Math.min(playTarget, playback.data.reference.boundaries.length - 1);
-    for (let count = 1; count <= playIndex && state.result === "tracking"; count++)
-      state = grayEndpointStep(playback.data.reference, target, playTolerance / 100, state, playback.data.samples.slice(0, count), playExtraPasses, playDoseGuard.trim() ? Number(playDoseGuard) : null);
-    return state;
-  }, [playback, playIndex, playTarget, playTolerance, playExtraPasses, playDoseGuard]);
-  useEffect(() => {
-    if (playing && (playbackResult?.result !== "tracking" || (playback.kind === "ready" && playIndex >= playback.data.samples.length)))
-      setPlaying(false);
-  }, [playing, playback, playIndex, playbackResult]);
+    const restored = saved && savedSeries ? boundaries.findIndex(boundary =>
+      profileTransitionSampleKey(savedSeries.samples[boundary.index]) === saved.target) : -1;
+    const target = kept >= 0 ? kept : restored >= 0 ? restored : boundaries.length ? 0 : null;
+    setTargetIndex(target);
+    setRecessPercent(saved?.percent ?? 35);
+    setManualPasses(target === restored ? saved?.passes ?? null : null);
+    setRecessEdited(!!savedSeries && !saved);
+  }, [savedSeries, boundaries, endpoint]);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
   const firstLiveSample = liveSamples[0];
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
@@ -289,7 +263,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const defaultFirstDepth = firstOxideLayerDefaultNM(technologyNode ?? undefined);
   const liveReplay = hasLiveSamples && "image" in liveSamples[0];
   const rate = materials.find(material => material.name === profile?.material)?.removalRateUM3PerNC;
-  const recipeStep = (replay || liveReplay) && profile && lensLookup ?
+  const recipeStep = profile && lensLookup ?
     nominalDepthPerPassNM(profile.parameters, lensLookup, Number(rate ?? profile.parameters.removalRate), adcHalfPeriod) : null;
   const savedFirstDepth = savedSeries?.replayDepth?.first.trim();
   const startDepth = savedFirstDepth && Number.isFinite(Number(savedFirstDepth)) && Number(savedFirstDepth) >= 0
@@ -317,14 +291,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const transitionId = (sample: {replayIndex: number} | {pass: number}) =>
     `${chartId}-metal-${"replayIndex" in sample ? sample.replayIndex : sample.pass}`;
   const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
-  const selectedBoundary = playback.kind === "ready" && playTarget !== null
-    ? playback.data.reference.boundaries[playTarget] : undefined;
+  const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
   const hasSelectedBoundary = selectedBoundary !== undefined;
-  const savingController = savedSeries !== null && controllerEdited && hasSelectedBoundary;
+  const savingRecess = savedSeries !== null && recessEdited && hasSelectedBoundary;
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
-  const guardValid = !playDoseGuard.trim() || (Number.isFinite(Number(playDoseGuard)) && Number(playDoseGuard) > 0);
-  const canSave = hasScope && !pending && !busy && !playing && (!savingController || guardValid) &&
-    (savingController || savingMaterials || savingLayerProfileZoom || hasLiveSamples);
+  const canSave = hasScope && !pending && !busy &&
+    (savingRecess || savingMaterials || savingLayerProfileZoom || hasLiveSamples);
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   type Snapshot = NonNullable<ProfileSample["snapshot"]>;
   type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
@@ -365,8 +337,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       trusted: capture.snapshot.source === "liveview" || capture.snapshot.source === "fixture", snapshot: capture.snapshot});
     return choices;
   }, [savedSeries, liveSeries, runtimeCaptures]);
-  const boundarySample = selectedBoundary && savedSeries ? savedSeries.samples.find((sample, index) =>
-    ("pass" in sample ? sample.pass : index) === selectedBoundary.pass) : undefined;
+  const boundarySample = selectedBoundary && savedSamples[selectedBoundary.index];
+  const layerEnd = targetIndex === null ? undefined :
+    savedSamples[boundaries[targetIndex + 1]?.index ?? savedSamples.length - 1];
+  const passOf = (sample: ProfileSample) => "pass" in sample ? sample.pass : sample.replayIndex;
+  const computedPasses = boundarySample && layerEnd ? recessPassCount(recessPercent,
+    depthNM(boundarySample), depthNM(layerEnd), recipeStep, passOf(layerEnd) - passOf(boundarySample)) : null;
   const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
   const linkedCapture = linkChoices.find(choice => choice.key === boundaryKey && choice.trusted);
   const zoomKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
@@ -438,17 +414,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const hasMeasurements = metalEvidence.some(Boolean);
   const boundaryLabels = new Map<number, string>();
   const legacyNumbers = new Map<string, number>();
-  if (playback.kind === "ready") {
-    const indices = new Map(allSamples.map((sample, i) => ["pass" in sample ? sample.pass : i, i]));
-    playback.data.reference.boundaries.forEach((boundary, index) => {
-      const i = indices.get(boundary.pass);
-      if (i === undefined) return;
-      // Older profiles without contrast measurements only have gray boundaries.
-      if (!hasMeasurements) legacyNumbers.set(profileTransitionSampleKey(allSamples[i]), startMetal - index);
-      const number = hasMeasurements ? metalNumbers[i] : startMetal - index;
-      boundaryLabels.set(boundary.pass, number === undefined ? layers[i] : `M ${number}`);
-    });
-  }
+  boundaries.forEach(({pass, index: i}, index) => {
+    // Older profiles without contrast measurements only have gray boundaries.
+    if (!hasMeasurements) legacyNumbers.set(profileTransitionSampleKey(savedSamples[i]), startMetal - index);
+    const number = hasMeasurements ? metalNumbers[i] : startMetal - index;
+    boundaryLabels.set(pass, number === undefined ? layers[i] : `M ${number}`);
+  });
   const metalNumberForSample = (sample: ProfileSample | undefined) => {
     if (!sample) return undefined;
     const key = profileTransitionSampleKey(sample);
@@ -793,13 +764,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
         return;
       }
-      const editingSavedPlot = (savingController || savingMaterials || savingLayerProfileZoom) && savedSeries;
-      if (savingController && !boundarySample) throw new Error("The selected controller target is no longer available.");
-      const controllerConfig = savingController && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
-        tolerance: playTolerance / 100, extraPasses: playExtraPasses, doseGuard: playDoseGuard.trim() ? Number(playDoseGuard) : null} : savedSeries?.controller;
+      const editingSavedPlot = (savingRecess || savingMaterials || savingLayerProfileZoom) && savedSeries;
+      const recess = savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
+        percent: recessPercent, passes: manualPasses} : savedSeries?.recess;
       const document: ProfileDocument = editingSavedPlot
         ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
-          replayDepth: editingSavedPlot.replayDepth, controller: controllerConfig, layerProfileZoom}
+          replayDepth: editingSavedPlot.replayDepth, controller: editingSavedPlot.controller, recess, layerProfileZoom}
         : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, layerProfileZoom};
       if (!editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
@@ -818,11 +788,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         throw new Error(body?.error || response.statusText);
       }
       const persisted = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, new AbortController().signal, {force: true});
+      if (document.recess && !samePersistedValue(document.recess, persisted?.recess)) {
+        throw new Error("The saved profile did not return the requested recess settings. Check the backend version and retry.");
+      }
       if (!persisted || !samePersistedValue(document.layerProfileZoom ?? {}, persisted.layerProfileZoom ?? {})) {
         throw new Error("The database accepted the save but did not return the saved Layer profile zoom. Please retry.");
       }
       setSavedAvailable(true);
-      setControllerEdited(false);
+      setRecessEdited(false);
       window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
       lastSavedSeries.current = persisted;
       setSavedSeries(persisted);
@@ -841,6 +814,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       setProfileRequest(null);
     }
   }
+  const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
+    disabled={!canSave} onClick={() => databaseProfile(true)}>
+    {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
+      : <><Icon name="database" />{t("processing.customPatterns.profileSave")}</>}
+  </button>;
   return <>
     {messagesHost && showProfileDetails && createPortal(transitionRows.map(row => {
       const onset = row.metal?.onset ? row.metal : null;
@@ -875,23 +853,23 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </legend>
       <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
       <div className="profile-gray__actions profile-gray__controller">
-      {playback.kind === "error" ? <small role="status">{playback.error}</small> : <>
+      {boundaries.length === 0 ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
         <div className="profile-gray__target-row">
-        <label className="profile-gray__target"><span>{t("processing.customPatterns.profileTargetBoundary")}</span> <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={playing || busy}
-          value={playTarget ?? ""}
+        <label className="profile-gray__target"><span>{t("processing.customPatterns.profileTargetBoundary")}</span> <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
+          value={targetIndex ?? ""}
           onChange={event => {
             const choice = event.target.value;
             setProfileSaveStatus(null);
-            setPlayTarget(choice === "" ? null : Number(choice));
-            const pass = choice === "" ? undefined : playback.data.reference.boundaries[Number(choice)]?.pass;
+            setTargetIndex(choice === "" ? null : Number(choice));
+            const pass = choice === "" ? undefined : boundaries[Number(choice)]?.pass;
             selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
-            setPlayIndex(0); setControllerEdited(true);
+            setManualPasses(null); setRecessEdited(true);
             if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
           }}>
           <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
-          {playback.data.reference.boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
+          {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
             {t("processing.customPatterns.profileBoundaryOption", {boundary: boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`,
-              pass: boundary.pass, dose: boundary.dose.toPrecision(4)})}
+              pass: boundary.pass})}
           </option>)}
         </select></label>
         </div>
@@ -903,36 +881,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
           scaleExtentUM={snapshot?.bounds ? Math.abs(snapshot.bounds.x_end - snapshot.bounds.x_start) : profileImageScaleUM}
-          busy={busy} playing={playing} tolerance={playTolerance} extraPasses={playExtraPasses}
-          doseGuard={playDoseGuard} guardValid={guardValid} edited={controllerEdited} saved={!!savedSeries?.controller}
-          playIndex={playIndex} sampleCount={playback.data.samples.length}
-          playbackResult={playbackResult} syntheticDose={playback.data.syntheticDose}
-          samePattern={savedSeries?.patternKey === patternKey}
-          onToleranceChange={value => { setProfileSaveStatus(null); setPlayTolerance(value); setPlayIndex(0); setControllerEdited(true); }}
-          onExtraPassesChange={value => { setProfileSaveStatus(null); setPlayExtraPasses(value); setPlayIndex(0); setControllerEdited(true); }}
-          onDoseGuardChange={value => { setProfileSaveStatus(null); setPlayDoseGuard(value); setPlayIndex(0); setControllerEdited(true); }}
-          onTogglePlayback={() => {
-            if (playing) setPlaying(false);
-            else {
-              if (playIndex >= playback.data.samples.length || playbackResult?.result !== "tracking") setPlayIndex(0);
-              setPlaying(true);
-            }
-          }}
-          onReset={() => { setPlaying(false); setPlayIndex(0); }}
+          busy={busy} percent={recessPercent} passes={manualPasses ?? computedPasses}
+          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setManualPasses(null); setRecessEdited(true);}}
+          onPassesChange={value => {setProfileSaveStatus(null); setManualPasses(value); setRecessEdited(true);}}
+          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setManualPasses(null); setRecessEdited(true);}}
+          saveAction={saveAction}
         />}
       </>}
       </div>
-      <footer className="profile-gray__actions profile-gray__footer">
-        <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
-          disabled={!canSave} onClick={() => databaseProfile(true)}>
-          {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
-            : <><Icon name="database" />{t("processing.customPatterns.profileSave")}</>}
-        </button>
-        <button type="button" className="btn btn--primary profile-gray__reload" disabled={!canReload}
-          onClick={() => databaseProfile(false)}>
-          <Icon name="refresh" />{t("processing.customPatterns.profileReload")}
-        </button>
-      </footer>
+      {!selectedBoundary && <footer className="profile-gray__actions profile-gray__footer">{saveAction}</footer>}
       </div>
     </fieldset>
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">

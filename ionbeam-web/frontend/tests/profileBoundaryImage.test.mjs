@@ -33,7 +33,7 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       return Response.json({ok: true});
     }
     return String(input).includes("/snapshots?") ? Response.json({snapshots: []})
-      : Response.json({document: {patternKey: "solidBox", samples,
+      : Response.json({document: saved ?? {patternKey: "solidBox", samples,
         controller: {target: "pass:5", tolerance: 0.35, extraPasses: 0, doseGuard: null}}});
   };
   const vite = await createServer({server: {middlewareMode: true, watch: null, ws: false},
@@ -54,11 +54,16 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       React.createElement(ProfileComparisonChart, {patternKey: "solidBox"}))); await new Promise(resolve => setTimeout(resolve, 50)); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
-    assert.match(target.findAllByType("option")[1].children[0], /^M 4 · pass /);
-    assert.match(target.findAllByType("option")[2].children[0], /^M 3 · pass /);
+    assert.equal(target.findAllByType("option")[1].children[0], "M 4 · pass 2");
+    assert.equal(target.findAllByType("option")[2].children[0], "M 3 · pass 5");
     assert.equal(target.findAllByType("option")[1].props.value, 0);
     assert.equal(target.props.value, 0, "saved second-boundary target does not override the first-item default");
     assert.equal(renderer.root.findAllByType(LayerControl).length, 1);
+    const controls = renderer.root.findByProps({className: "profile-gray__controller-fields"});
+    assert.equal(controls.findAll(node => node.props.className === "number-stepper profile-gray__controller-spinner").length, 2);
+    assert.equal(controls.findAll(node => node.props.className === "btn profile-gray__controller-reset-btn").length, 1);
+    assert.equal(controls.findAll(node => node.props.className?.includes("profile-gray__controller-save-btn")).length, 1);
+    assert.equal(renderer.root.findAllByType("button").some(button => button.children.includes("Reload saved plot")), false);
     const plotTicks = renderer.root.findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
       .findAllByType("text").map(tick => tick.props.children);
     assert.ok(plotTicks.some(tick => String(tick).includes("M 4")));
@@ -71,18 +76,29 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     await act(async () => {target.props.onChange({target: {value: "0"}}); await new Promise(resolve => setTimeout(resolve, 20));});
     if (source === "legacy") {
       assert.equal(renderer.root.findByType(LayerControl).props.image, null, "legacy analysis rasters require explicit selection");
-      await act(async () => {renderer.root.findByProps({"aria-label": "Metal capture"}).props.onChange({target: {value: "Saved profile:pass:2"}});});
+      assert.equal(renderer.root.findAllByProps({"aria-label": "Metal capture"}).length, 0);
+    } else {
+      assert.equal(renderer.root.findByType(LayerControl).props.image, atTransition);
     }
-    assert.equal(renderer.root.findByType(LayerControl).props.image, atTransition);
     if (replay) {
       const {profileTransitionSampleKey} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
-      await act(async () => renderer.root.findByType(LayerControl).props.onToleranceChange(45));
+      const controls = () => renderer.root.findByType(LayerControl).props;
+      assert.equal(controls().passes, 2);
+      await act(async () => controls().onPercentChange(25));
+      assert.equal(controls().passes, 1);
+      await act(async () => controls().onPassesChange(7));
+      assert.equal(controls().passes, 7);
+      await act(async () => controls().onReset());
+      assert.equal(controls().passes, 2);
+      await act(async () => controls().onPercentChange(45));
+      await act(async () => controls().onPassesChange(3));
       const save = renderer.root.find(node => node.type === "button" && node.children.includes("Save"));
       assert.equal(save.props.disabled, false);
       await act(async () => save.props.onClick());
-      assert.equal(saved.controller.target, profileTransitionSampleKey(samples[2]));
-      assert.equal(saved.controller.tolerance, 0.45);
-      assert.equal(target.props.value, 0, "a saved controller restores the same boundary after saving");
+      assert.deepEqual(saved.recess, {target: profileTransitionSampleKey(samples[2]), percent: 45, passes: 3});
+      assert.equal(saved.controller.tolerance, 0.35, "legacy settings stay separate");
+      assert.equal(controls().passes, 3);
+      assert.equal(target.props.value, 0, "a saved recess restores the same boundary after saving");
     }
   } finally {
     if (renderer) await act(async () => renderer.unmount());

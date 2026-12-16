@@ -24,7 +24,9 @@ export interface ProfileDocument {
   /** Pattern which produced the reference; absent on legacy plots. */
   patternKey?: string;
   samples: ProfileSample[];
+  /** Retain legacy controller data independently of recess settings. */
   controller?: ProfileControllerConfig;
+  recess?: {target: ProfileTransitionSampleKey; percent: number; passes: number | null};
   replayDepth?: {first: string; step: string};
   layerProfileZoom?: Record<string, number>;
 }
@@ -39,8 +41,8 @@ export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, patternKey, controller, layerProfileZoom}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller, layerProfileZoom};
+export function buildProfileSeries({samples, replayDepth, patternKey, controller, recess, layerProfileZoom}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller, recess, layerProfileZoom};
   for (const sample of samples) recordProfileSample(series, sample);
   return series;
 }

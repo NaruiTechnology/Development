@@ -23,88 +23,25 @@ export function simulationEndpointStep(config: SimulationEndpointConfig, state: 
   return state;
 }
 
-/** Reference-derived gray boundaries for the future production controller.
- * This deliberately has no metal or Link interpretation. */
-export interface GrayBoundary {pass: number; dose: number; direction: number}
-export interface GrayEndpointReference {patternKey: string; boundaries: GrayBoundary[]}
-export interface GrayEndpointProgress {next: number; lastEventPass: number; confirmedPass?: number; result: "tracking" | "target" | "hold"; reason?: string}
-
-/** Reject legacy, replay, incomplete or ambiguous references instead of guessing. */
-export function buildGrayEndpointReference(document: import("./profileSeries").ProfileDocument,
-  patternKey: string): GrayEndpointReference {
-  if (!document.patternKey || document.patternKey !== patternKey) throw new Error("Reference pattern is missing or does not match.");
-  let previous = -1;
-  for (const sample of document.samples) {
-    if (!("pass" in sample) || sample.cumulativeDose == null || !Number.isFinite(sample.cumulativeDose) ||
-        sample.cumulativeDose < previous || sample.alignmentUnavailable)
-      throw new Error("Reference needs ordered dose values and usable pass measurements.");
-    previous = sample.cumulativeDose;
-  }
-  const boundaries: GrayBoundary[] = [];
-  for (let index = 1; index + 1 < document.samples.length; index++) {
-    const sample = document.samples[index];
-    if (!("pass" in sample)) continue;
-    const evidence = profileTransitionEvidence(document.samples, index);
-    if (!evidence?.confirmed) continue;
-    const direction = Math.sign(sample.contrastJump ?? 0);
-    if (!direction || !sample.cumulativeDose) throw new Error("Reference boundary has no usable direction or dose.");
-    boundaries.push({pass: sample.pass, dose: sample.cumulativeDose, direction});
-  }
-  if (!boundaries.length) throw new Error("Reference has no confirmed gray boundaries.");
-  return {patternKey, boundaries};
-}
-
-/** Pure decision core. A hold is terminal until an explicit re-anchoring design exists. */
-export function grayEndpointStep(reference: GrayEndpointReference, target: number, tolerance: number,
-  state: GrayEndpointProgress, samples: readonly ProfileSample[], extraPasses = 0, doseGuard: number | null = null): GrayEndpointProgress {
-  if (state.result !== "tracking") return state;
-  if (!Number.isInteger(target) || target < 0 || target >= reference.boundaries.length ||
-      !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1 || !Number.isSafeInteger(extraPasses) || extraPasses < 0 ||
-      (doseGuard !== null && (!Number.isFinite(doseGuard) || doseGuard <= 0)))
-    return {...state, result: "hold", reason: "Invalid target or tolerance"};
-  const latest = samples.at(-1);
-  if (!latest || !("pass" in latest) || latest.cumulativeDose == null || !Number.isFinite(latest.cumulativeDose))
-    return {...state, result: "hold", reason: "Dose unavailable"};
-  if (latest.alignmentUnavailable) return {...state, result: "hold", reason: "Alignment unavailable"};
-  const expected = reference.boundaries[state.next];
-  const ceiling = Math.min(reference.boundaries[target].dose * (1 + tolerance), doseGuard ?? Infinity);
-  if (latest.cumulativeDose > ceiling) return {...state, result: "hold", reason: "Dose guard"};
-  if (state.confirmedPass !== undefined) return latest.pass - state.confirmedPass >= extraPasses
-    ? {...state, result: "target"} : state;
-  if (!expected) return {...state, result: "hold", reason: "No expected boundary"};
-  const index = samples.length - 2;
-  const candidate = samples[index];
-  const evidence = index > 0 ? profileTransitionEvidence(samples, index) : null;
-  if (candidate && "pass" in candidate && candidate.pass > state.lastEventPass && evidence?.confirmed) {
-    const dose = candidate.cumulativeDose;
-    const direction = Math.sign(candidate.contrastJump ?? 0);
-    if (dose == null || direction !== expected.direction || dose < expected.dose * (1 - tolerance) ||
-        dose > expected.dose * (1 + tolerance))
-      return {...state, result: "hold", reason: "Unexpected boundary"};
-    const next = state.next + 1;
-    if (state.next === target) return {next, lastEventPass: candidate.pass, confirmedPass: latest.pass,
-      result: extraPasses === 0 ? "target" : "tracking"};
-    return {next, lastEventPass: candidate.pass, result: "tracking"};
-  }
-  if (latest.cumulativeDose > expected.dose * (1 + tolerance))
-    return {...state, result: "hold", reason: "Expected boundary missing"};
-  return state;
-}
-
-/** Convert an existing plot into an offline controller replay. Missing dose is
- * represented by sample indices only for this preview; it is never used for a live run. */
-export function prepareProfilePlayback(document: import("./profileSeries").ProfileDocument, patternKey: string) {
-  const useSyntheticDose = document.samples.some(sample => !("pass" in sample) ||
-    sample.cumulativeDose == null || !Number.isFinite(sample.cumulativeDose)) ||
-    document.samples.every(sample => "pass" in sample && sample.cumulativeDose === 0);
-  const samples: ProfileSample[] = document.samples.map((sample, index) => {
-    const pass = "pass" in sample ? sample.pass : index;
-    return {pass, estimatedDepthNM: null,
-      cumulativeDose: useSyntheticDose ? index : ("pass" in sample ? sample.cumulativeDose : null),
-      grayLevel: sample.grayLevel, referenceRelativeGray: sample.referenceRelativeGray,
-      contrastJump: sample.contrastJump, referenceThreshold: sample.referenceThreshold, regions: sample.regions,
-      ...(sample.alignmentUnavailable ? {alignmentUnavailable: true as const} : {})};
+/** Use the original sample indices so replay images and sparse live passes stay aligned. */
+export function profileBoundaries(samples: readonly ProfileSample[]) {
+  return samples.flatMap((sample, index) => {
+    if (!index || index + 1 >= samples.length || sample.alignmentUnavailable ||
+        !profileTransitionEvidence(samples, index)?.confirmed) return [];
+    return [{index, pass: "pass" in sample ? sample.pass : index,
+      dose: "pass" in sample ? sample.cumulativeDose : undefined}];
   });
-  return {samples, syntheticDose: useSyntheticDose,
-    reference: buildGrayEndpointReference({patternKey, samples}, patternKey)};
+}
+
+export function recessPassCount(percent: number, startNM: number | null, endNM: number | null,
+  depthPerPassNM: number | null, passSpan: number): number | null {
+  if (percent === 0) return 0;
+  if (!(percent > 0 && percent <= 100) || !(passSpan > 0)) return null;
+  const thickness = startNM !== null && endNM !== null ? endNM - startNM : null;
+  if (thickness !== null && !(thickness > 0)) return null;
+  // Without a calibration, use the observed pass span (one pass per replay frame).
+  const fullPasses = thickness !== null && depthPerPassNM !== null && depthPerPassNM > 0
+    ? thickness / depthPerPassNM : passSpan;
+  const passes = Math.ceil(Number((fullPasses * percent / 100).toPrecision(12)));
+  return Number.isSafeInteger(passes) ? passes : null;
 }

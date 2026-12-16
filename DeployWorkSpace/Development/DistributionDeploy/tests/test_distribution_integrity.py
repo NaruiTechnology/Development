@@ -91,6 +91,7 @@ def make_workspace(base):
         "lib/profileGray.ts",
         "lib/liveViewCapture.ts",
         "lib/profileSeries.ts",
+        "lib/profileEndpoint.ts",
         "lib/savedProfileLoader.ts",
         "workers/savedProfile.worker.ts",
         "lib/profileScope.ts",

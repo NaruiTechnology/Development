@@ -48,9 +48,9 @@ test("Layer profile footer tracks empty, live-only and saved profiles", async ()
     assert.ok(reads.includes("7nm"), "selecting a node loads its profile before an ROI is drawn");
     const body = () => renderer.root.findByProps({className:"profile-gray__layer-profile-body"});
     const button = text => body().findByType("footer").find(node => node.type === "button" && node.children.includes(text));
+    assert.equal(body().findAllByType("button").some(node => node.children.includes("Reload saved plot")), false);
     assert.equal(body().props.hidden, true);
     assert.equal(renderer.root.findAll(node => node.children.includes("No Profile frames captured yet.")).length, 0);
-    assert.equal(button("Reload saved plot").props.disabled, true);
     assert.equal(button("Save").props.disabled, true);
     const key = profileSeriesKey(patternKey, "7nm");
     await act(async () => {
@@ -59,29 +59,21 @@ test("Layer profile footer tracks empty, live-only and saved profiles", async ()
         grayLevel:10, referenceRelativeGray:0, contrastJump:null, referenceThreshold:null, regions:[]}}));
     });
     assert.equal(body().props.hidden, false);
-    assert.equal(button("Reload saved plot").props.disabled, true);
     assert.equal(button("Save").props.disabled, false);
     await act(async () => button("Save").props.onClick());
     assert.equal(saved.samples.length, 1);
-    assert.equal(button("Reload saved plot").props.disabled, false);
     assert.equal(body().children.at(-1).type, "footer");
     await act(async () => {store.dispatch(profileRunStarted({key, patternKey}));});
     assert.equal(body().props.hidden, false, "a saved profile remains visible without live samples");
-    assert.equal(button("Reload saved plot").props.disabled, false);
     await act(async () => {
       store.dispatch(setPatternRoi({key: patternKey, roi: {x_start: 1, x_end: 3, y_start: 1, y_end: 3}}));
     });
     await choose("5nm");
     assert.equal(body().props.hidden, true);
-    assert.equal(button("Reload saved plot").props.disabled, true);
     await choose("7nm");
     assert.deepEqual(reads.slice(-2), ["5nm", "7nm"]);
     assert.equal(body().props.hidden, false, "returning to a saved node opens the profile without Reload");
-    assert.equal(button("Reload saved plot").props.disabled, false);
-    saved = null;
-    await act(async () => button("Reload saved plot").props.onClick());
-    assert.equal(body().props.hidden, true);
-    assert.equal(button("Reload saved plot").props.disabled, true);
+    assert.equal(body().findAllByType("button").some(node => node.children.includes("Reload saved plot")), false);
   } finally {
     await act(async () => renderer?.unmount());
     await vite.close();

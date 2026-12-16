@@ -9265,7 +9265,6 @@ body {
 .profile-gray__controller .btn { min-height: 26px; padding: 4px 8px; font-size: 11px; }
 .profile-gray__controller [role="status"],
 .profile-gray__controller small { flex: 1 1 100%; min-width: 0; color: var(--c-text-dim); font-size: 10px; line-height: 1.4; }
-.profile-gray__controller .profile-gray__replay-status { color: lawngreen; }
 .profile-gray__controller > .profile-gray__target {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9277,15 +9276,14 @@ body {
 .profile-gray__target-row .profile-gray__target { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; color: var(--c-text); font-size: 11px; }
 
 .profile-gray__controller-fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   align-items: end;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 4px;
   flex: 1 1 100%;
   min-width: 0;
 }
-.profile-gray__controller-fields > label,
-.profile-gray__controller-fields > .profile-gray__guard-field {
+.profile-gray__controller-fields > label {
   display: grid;
   grid-template-rows: minmax(28px, auto) 26px;
   align-items: end;
@@ -9295,13 +9293,9 @@ body {
   font-size: 10px;
   line-height: 1.2;
 }
-.profile-gray__guard-heading { display: flex; align-items: end; gap: 2px; min-width: 0; }
-.profile-gray__guard-heading > span { min-width: 0; }
-.profile-gray__guard-heading > .help-btn { flex: 0 0 16px; }
-.profile-gray__guard-field .dwell-help__table caption { padding: 5px; text-align: left; font-family: var(--font-sans); }
 .profile-gray__controller-spinner {
   width: 100%;
-  max-width: 92px;
+  max-width: 58px;
   grid-template-columns: minmax(0, 1fr) 18px;
 }
 .profile-gray__controller-spinner .number-stepper__input {
@@ -9312,34 +9306,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .profile-gray__controller-spinner .number-stepper__buttons { width: 18px; }
-.profile-gray__controller-buttons {
-  flex: 1 1 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 4px 6px 6px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-}
-.profile-gray__controller-buttons > div { display: flex; flex-wrap: nowrap; justify-content: space-evenly; gap: 6px; }
-.profile-gray__controller-buttons .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-.profile-gray__footer .profile-gray__controller-save-btn--success {
+.profile-gray__controller-fields .btn { min-width: 0; padding: 3px 4px; font-size: 9px; white-space: nowrap; }
+.profile-gray__controller-reset-btn { width: 58px; }
+.profile-gray__controller-save-btn { width: 54px; }
+.profile-gray__controller-save-btn--success {
   border-color: #39b86a;
   background: #176b3b;
   color: #effff4;
 }
-.profile-gray__footer .profile-gray__controller-save-btn--success:disabled { opacity: 1; }
-.profile-gray__footer .profile-gray__controller-save-btn--success:hover:not(:disabled) {
+.profile-gray__controller-save-btn--success:disabled { opacity: 1; }
+.profile-gray__controller-save-btn--success:hover:not(:disabled) {
   border-color: #63dc8e;
   background: #1d8249;
 }
-.profile-gray__footer .profile-gray__controller-save-btn--failed {
+.profile-gray__controller-save-btn--failed {
   border-color: #e2a33a;
   background: #775018;
   color: #fff7e8;
 }
-.profile-gray__footer .profile-gray__controller-save-btn--failed:disabled { opacity: 1; }
-.profile-gray__footer .profile-gray__controller-save-btn--saving:disabled { opacity: 1; cursor: progress; }
-.profile-gray__footer .profile-gray__controller-save-btn--failed:hover:not(:disabled) {
+.profile-gray__controller-save-btn--failed:disabled { opacity: 1; }
+.profile-gray__controller-save-btn--saving:disabled { opacity: 1; cursor: progress; }
+.profile-gray__controller-save-btn--failed:hover:not(:disabled) {
   border-color: #ffc45d;
   background: #90631d;
 }
@@ -9414,7 +9401,6 @@ body {
 }
 .profile-gray__actions .btn:not(.btn--primary) { font-size: 11px; }
 .profile-gray__loading { align-self: center; margin-inline-start: auto; }
-.profile-gray__actions .profile-gray__reload,
 .profile-gray__actions .btn[aria-pressed] { margin-inline-start: auto; }
 .profile-gray__actions .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--c-accent); }
 .profile-gray__table-wrap {
@@ -9785,4 +9771,3 @@ body {
 .layer-control__canvas-wrap { position: relative; width: max-content; margin-inline: auto; line-height: 0; }
 .layer-control__canvas-wrap canvas { display: block; max-width: none; height: auto; image-rendering: pixelated; }
 .layer-control__overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.profile-gray__controller-buttons > div { justify-content: space-evenly; }

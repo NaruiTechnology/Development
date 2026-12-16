@@ -126,7 +126,7 @@ function snapshot(value: unknown) {
 }
 
 export function parseProfileDocument(value: unknown) {
-  const {samples, replayDepth, patternKey, controller, layerProfileZoom} = object(value);
+  const {samples, replayDepth, patternKey, controller, recess, layerProfileZoom} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
   if (!Array.isArray(samples) || samples.length === 0) invalidDocument();
   const replay = "image" in object(samples[0]);
@@ -181,7 +181,15 @@ export function parseProfileDocument(value: unknown) {
         (doseGuard !== null && (typeof doseGuard !== "number" || !Number.isFinite(doseGuard) || doseGuard <= 0))) invalidDocument();
     normalizedController = {target, tolerance, extraPasses: extraPasses as number, doseGuard: doseGuard as number | null};
   }
-  const result = {samples: normalized, ...(normalizedController ? {controller: normalizedController} : {}),
+  let normalizedRecess;
+  if (recess !== undefined) {
+    const {target, percent, passes} = object(recess);
+    if (typeof target !== "string" || !validKeys.has(target) || typeof percent !== "number" ||
+        !Number.isFinite(percent) || percent < 0 || percent > 100 ||
+        (passes !== null && (typeof passes !== "number" || !Number.isSafeInteger(passes) || passes < 0))) invalidDocument();
+    normalizedRecess = {target, percent, passes};
+  }
+  const result = {samples: normalized, ...(normalizedRecess ? {recess: normalizedRecess} : {}), ...(normalizedController ? {controller: normalizedController} : {}),
     ...(normalizedLayerProfileZoom ? {layerProfileZoom: normalizedLayerProfileZoom} : {}),
     ...(patternKey === undefined ? {} : {patternKey})};
   if (replayDepth === undefined) return result;

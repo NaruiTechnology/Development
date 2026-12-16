@@ -281,3 +281,13 @@ test("profile controller round-trips precise limits and rejects ambiguous target
     {...controller, extraPasses: -1}, {...controller, doseGuard: 0}])
     assert.throws(() => parseProfileDocument({samples: [sample(0), sample(1)], controller: bad}));
 });
+
+test("recess settings keep sample keys and distinguish automatic from manual passes", () => {
+  const samples = [sample(0), sample(1)];
+  for (const passes of [null, 0, 5]) {
+    const recess = {target: "frame:1", percent: 35, passes};
+    assert.deepEqual(parseProfileDocument({samples, recess}).recess, recess);
+    for (const bad of [{target: "frame:9"}, {percent: 101}, {passes: -1}, {passes: 1.5}])
+      assert.throws(() => parseProfileDocument({samples, recess: {...recess, ...bad}}));
+  }
+});

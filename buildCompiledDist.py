@@ -176,6 +176,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/liveViewCapture.ts',
     'Development/ionbeam-web/frontend/src/lib/layerType.ts',
     'Development/ionbeam-web/frontend/src/lib/profileSeries.ts',
+    'Development/ionbeam-web/frontend/src/lib/profileEndpoint.ts',
     'Development/ionbeam-web/frontend/src/lib/savedProfileLoader.ts',
     'Development/ionbeam-web/frontend/src/workers/savedProfile.worker.ts',
     'Development/ionbeam-web/frontend/src/lib/profileScope.ts',

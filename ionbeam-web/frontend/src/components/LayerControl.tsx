@@ -1,9 +1,7 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState, type ReactNode} from "react";
 import {applyGrayLut, grayHistogram, grayLevelLut, resolveLevels} from "../lib/displayLevels";
 import {sharpenGrayImage} from "../lib/sharpenGray";
 import {useTranslation} from "../i18n";
-import type {GrayEndpointProgress} from "../lib/profileEndpoint";
-import {HelpPopover} from "./HelpPopover";
 import {Icon} from "./Icon";
 import {NumberStepperInput} from "./NumberStepperField";
 function profileScaleBar(extentUM: number | null, pixelWidth: number) {
@@ -17,9 +15,7 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 
 export function LayerControl({image, captureStatus, captureKey,
   zoom, onZoomChange, scaleExtentUM,
-  busy, playing, tolerance, extraPasses, doseGuard, guardValid, edited, saved,
-  playIndex, sampleCount, playbackResult, syntheticDose, samePattern,
-  onToleranceChange, onExtraPassesChange, onDoseGuardChange, onTogglePlayback, onReset}: {
+  busy, percent, passes, onPercentChange, onPassesChange, onReset, saveAction}: {
   image: string | null;
   captureStatus: string;
   captureKey: string;
@@ -27,84 +23,37 @@ export function LayerControl({image, captureStatus, captureKey,
   onZoomChange: (zoom: number) => void;
   scaleExtentUM: number | null;
   busy: boolean;
-  playing: boolean;
-  tolerance: number;
-  extraPasses: number;
-  doseGuard: string;
-  guardValid: boolean;
-  edited: boolean;
-  saved: boolean;
-  playIndex: number;
-  sampleCount: number;
-  playbackResult: GrayEndpointProgress | null;
-  syntheticDose: boolean;
-  samePattern: boolean;
-  onToleranceChange: (value: number) => void;
-  onExtraPassesChange: (value: number) => void;
-  onDoseGuardChange: (value: string) => void;
-  onTogglePlayback: () => void;
+  percent: number;
+  passes: number | null;
+  onPercentChange: (value: number) => void;
+  onPassesChange: (value: number | null) => void;
   onReset: () => void;
+  saveAction?: ReactNode;
 }) {
   const {t} = useTranslation();
-  const disabled = playing || busy;
   return <div className="layer-control">
     <ProfileImage key={captureKey} image={image} status={captureStatus}
       zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
     <div className="profile-gray__controller-fields">
-      <label><span>{t("processing.customPatterns.profileDoseTolerance")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileDoseTolerance")}
-        value={tolerance} disabled={disabled} min={0} max={100}
+      <label><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
+        value={percent} disabled={busy} resetOnBlur min={0} max={100}
         onValueChange={value => {
           const parsed = Number(value);
           if (!value.trim() || !Number.isFinite(parsed)) return;
-          onToleranceChange(Math.max(0, Math.min(100, parsed)));
+          onPercentChange(Math.max(0, Math.min(100, parsed)));
         }} /></label>
-      <label><span>{t("processing.customPatterns.profileControllerExtraPasses")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileControllerExtraPasses")}
-        value={extraPasses} disabled={disabled} min={0} max={1000} step={1}
-        onValueChange={value => { const parsed = Number(value); if (value.trim() && Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 1000) onExtraPassesChange(parsed); }} /></label>
-      <div className="profile-gray__guard-field">
-        <div className="profile-gray__guard-heading"><span>{t("processing.customPatterns.profileControllerGuard")}</span>
-          <HelpPopover title={t("processing.customPatterns.profileControllerGuard")} ariaLabel={t("processing.customPatterns.profileGuardHelpAria")} size="fit">
-            <p>{t("processing.customPatterns.profileGuardHelpIntro")}</p>
-            <p>{t("processing.customPatterns.profileGuardHelpFormula")}</p>
-            <div className="dwell-help__table-wrap"><table className="dwell-help__table">
-              <caption>{t("processing.customPatterns.profileGuardHelpExample")}</caption>
-              <thead><tr><th scope="col">{t("processing.customPatterns.profileGuardHelpEntry")}</th><th scope="col">{t("processing.customPatterns.profileGuardHelpLimit")}</th></tr></thead>
-              <tbody><tr><td>{t("processing.customPatterns.profileGuardHelpBlank")}</td><td>13.5</td></tr>
-                <tr><td>12</td><td>12</td></tr><tr><td>16</td><td>13.5</td></tr></tbody>
-            </table></div>
-            <p>{t("processing.customPatterns.profileGuardHelpBehavior")}</p>
-            <p>{t("processing.customPatterns.profileGuardHelpUnits")}</p>
-            <p>{t("processing.customPatterns.profileGuardHelpScope")}</p>
-          </HelpPopover>
-        </div>
-        <NumberStepperInput className="profile-gray__controller-spinner"
-          value={doseGuard} disabled={disabled} min={0} step={0.01} invalid={!guardValid}
-          ariaLabel={t("processing.customPatterns.profileControllerGuard")} onValueChange={onDoseGuardChange} />
-      </div>
+      <label><span>{t("processing.customPatterns.profileRecessPasses")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPasses")}
+        value={passes ?? ""} disabled={busy} resetOnBlur min={0} step={1}
+        onValueChange={value => {
+          const parsed = Number(value);
+          if (!value.trim()) onPassesChange(null);
+          else if (Number.isSafeInteger(parsed) && parsed >= 0) onPassesChange(parsed);
+        }} /></label>
+      <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy} onClick={onReset}>
+        <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
+      </button>
+      {saveAction}
     </div>
-    {!guardValid && <small role="alert">{t("processing.customPatterns.profileControllerGuardInvalid")}</small>}
-    <fieldset className="profile-gray__controller-buttons">
-      <legend>{t("processing.customPatterns.profileControllerGroup")}</legend>
-      <div>
-        <button type="button" className="btn" disabled={!guardValid || busy} onClick={onTogglePlayback}>
-          <Icon name={playing ? "pause" : "play"} />
-          {playing ? t("processing.customPatterns.profilePausePlayback") : playIndex ? t("processing.customPatterns.profileReplayButton") : t("processing.customPatterns.profilePlay")}
-        </button>
-        <button type="button" className="btn" onClick={onReset}>
-          <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
-        </button>
-      </div>
-    </fieldset>
-    <small>{t(edited ? "processing.customPatterns.profileControllerUnsaved" : saved ? "processing.customPatterns.profileControllerSaved" : "processing.customPatterns.profileControllerDraft")}</small>
-    <span role="status" className={playIndex ? "profile-gray__replay-status" : undefined}>{t("processing.customPatterns.profileStatus", {
-      sample: playIndex,
-      total: sampleCount,
-      result: playbackResult?.result === "tracking" ? t("processing.customPatterns.profileTracking") : playbackResult?.result ?? t("processing.customPatterns.profileTracking"),
-      reason: playbackResult?.reason ? `: ${playbackResult.reason}` : "",
-      matched: playbackResult?.next ?? 0,
-    })}</span>
-    <small>{t(syntheticDose ? "processing.customPatterns.profileSyntheticDose" : "processing.customPatterns.profileSavedDose")} {t("processing.customPatterns.profilePlaybackOffline")}</small>
-    {!samePattern && <small>{t("processing.customPatterns.profileProvenance")}</small>}
   </div>;
 }
 
