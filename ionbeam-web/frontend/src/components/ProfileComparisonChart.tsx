@@ -107,7 +107,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const {t, fmt} = useTranslation();
   const dispatch = useAppDispatch();
   const liveViewZoom = useAppSelector(s => s.exposure.viewZoom);
-  const startMetal = useAppSelector(s => s.exposure.startMetal);
   const profileImageScaleUM = useAppSelector(state => {
     const extent = fullCanvasImageExtent(state.scan.roi, selectGlobalPixelSize(state));
     if (!extent) return null;
@@ -326,8 +325,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const label = (sample: {image: string} | {pass: number}) => "image" in sample ? sample.image :
     t("processing.customPatterns.profilePass", {pass: sample.pass});
   const sampleId = (sample: {replayIndex: number} | {pass: number}) => {
-    const id = fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
-    return "pass" in sample ? `${id} (M ${startMetal})` : id;
+    return fmt("replayIndex" in sample ? sample.replayIndex + 1 : sample.pass, {useGrouping: false});
   };
   const sampleName = (sample: {replayIndex: number} | {pass: number}) => "replayIndex" in sample
     ? t("processing.customPatterns.profileFrame", {frame: sampleId(sample)}) : label(sample);
@@ -444,13 +442,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const {materialMatches: _savedChoice, ...measurement} = sample;
     return choice ? {...measurement, materialMatches: [choice]} : measurement;
   };
-  const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
+  const materialChoice = (sample: ProfileSample | undefined) => {
     const overrides = savedSeries ? savedMaterials : liveMaterials;
-    const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
     const key = sample && profileTransitionSampleKey(sample);
     const closest = key ? layers[sampleIndex.get(key) ?? -1] : "";
     const savedChoice = savedLayerType(sample?.materialMatches?.[0], materials);
     const value = (key && (overrides[key] ?? savedChoice)) || closest || "";
+    return {closest, savedChoice, value};
+  };
+  const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
+    const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
+    const {closest, savedChoice, value} = materialChoice(sample);
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
       aria-label={`${t("processing.customPatterns.profileLayerType")} ${rowName}`}
       title={value || undefined}
@@ -574,9 +576,20 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     // Stretch the current run's visible window over the same width as the saved reference.
     const liveX = (index: number) => plotX(index, livePlotSamples.length);
     const y = (counts: number) => 58 - 46 * counts / range;
-    const tickCount = Math.min(samples.length, 11, 1 + Math.floor((plotEnd - plotStart) / 28));
-    const frameTicks = Array.from({length: tickCount}, (_, index) =>
-      Math.round(index * (samples.length - 1) / Math.max(1, tickCount - 1)));
+    const spacing = (plotEnd - plotStart) / Math.max(1, samples.length - 1);
+    const angled = spacing < 84;
+    const extraHeight = angled ? 80 : 0;
+    const layerTicks = new Set<number>();
+    for (const row of transitionRows) {
+      const index = (sampleIndex.get(profileTransitionSampleKey(row)) ?? -1) - start;
+      if (samples[index]) layerTicks.add(index);
+    }
+    // Give transition labels priority when a dense window cannot fit every label.
+    const labels = new Set<number>();
+    const frameTicks = samples.map((_, index) => index);
+    for (const index of [...layerTicks, ...frameTicks]) {
+      if (![...labels].some(other => Math.abs(x(index) - x(other)) < 15)) labels.add(index);
+    }
     const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
       let continuous = false;
       return samples.map((sample, index) => {
@@ -687,7 +700,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </g>];
     });
     return (
-      <svg viewBox={`0 ${plotTop} ${plotWidth} ${138 - plotTop}`}
+      <svg viewBox={`0 ${plotTop} ${plotWidth} ${138 + extraHeight - plotTop}`}
         role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
         {metalWindow(plottedRows, x, start)}
         {metalWindow(liveMetalRows, liveX, livePlotStart)}
@@ -701,18 +714,21 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             <text x={plotEnd + 4} y="15">255</text>
             <text x={plotEnd + 4} y="107">0</text>
           </g>
-          <text x={plotWidth / 2} y="133" textAnchor="middle">{t(replay
+          <text x={plotWidth / 2} y={133 + extraHeight} textAnchor="middle">{t(replay
             ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
         </g>
         <g className="profile-gray__ticks profile-gray__frame-ticks">
           {frameTicks.map(index => {
             const sample = samples[index];
             const position = x(index);
-            return <g key={index}>
-              <line x1={position} x2={position} y1={104} y2={108} />
-              <text x={position} y={119} textAnchor={index === samples.length - 1 && tickCount > 1 ? "end" : "middle"}>
-                {sampleId(sample)}
-              </text>
+            const transition = layerTicks.has(index);
+            const tick = `${sampleId(sample)} (${materialChoice(sample).value})`;
+            return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
+              aria-label={tick}>
+              <line x1={position} x2={position} y1={104} y2={transition ? 111 : 108} />
+              {labels.has(index) && <text x={position} y={angled ? 115 : 122}
+                transform={angled ? `rotate(-70 ${position} 115)` : undefined}
+                textAnchor={angled ? "end" : "middle"}>{tick}</text>}
             </g>;
           })}
         </g>

@@ -9156,6 +9156,8 @@ body {
 .profile-gray__ticks { fill: var(--c-text-muted); font-size: 10px; }
 .profile-gray__frame-ticks line { stroke: var(--c-text-muted); }
 .profile-gray__frame-ticks text { fill: var(--c-text); }
+.profile-gray__layer-tick line { stroke: var(--c-accent); stroke-width: 2; }
+.profile-gray__layer-tick text { fill: var(--c-accent); font-weight: 600; }
 .profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 3.25; filter: drop-shadow(0 0 1.5px var(--c-bg-elev)); vector-effect: non-scaling-stroke; }
 .profile-gray__watermark-layer { opacity: .65; }
 .profile-gray__saved-level-line,
