@@ -71,6 +71,13 @@ function useTr() {
   return { t, fmt, tr };
 }
 
+function PatternActions({children}: {children: import("react").ReactNode}) {
+  const saving = useAppSelector(s => s.exposure.profileSaving);
+  // Native disabling covers form fields. Inert also blocks custom click targets and links.
+  return <fieldset style={{display: "contents"}} disabled={saving} aria-busy={saving}
+    {...(saving ? {inert: ""} : {})}>{children}</fieldset>;
+}
+
 export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled, visible = true, imageAvailable = false }: {
   disabled: boolean;
   exposureDisabled?: boolean;
@@ -124,7 +131,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   if (entryErrors.length) messages.push(t("processing.entryErrors").replace("{errors}", entryErrors.join("; ")));
 
   return (
-    <div hidden={!visible}>
+    <div hidden={!visible}><PatternActions>
       <PatternTableCustom imageAvailable={imageAvailable} patternsLoading={patternsLoading} exposureActive={exposureActive}
         liveViewPanel={<LiveViewPanel disabled={controlsDisabled} />}
         onResetPatternCards={() => dispatch(selectPattern(null))}
@@ -145,7 +152,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
           driftLimitInvalid={driftLimitInvalid}
           disabled={controlsDisabled} />
       </PatternTableCustom>
-    </div>
+    </PatternActions></div>
   );
 }
 
@@ -214,14 +221,14 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
     group.push(spec);
     groups.set(typeKey, group);
   }
-  return <>
+  return <PatternActions>
     {limitMessage && <p className="patterns-card__status patterns-card__status--error" role="alert">{limitMessage}</p>}
     {totalLimitMessage && <p className="patterns-card__status patterns-card__status--error" role="alert">{totalLimitMessage}</p>}
     {[...groups.entries()].map(([typeKey, group]) => <PatternInstanceCards key={typeKey}
       typeKey={typeKey} specs={group} instances={instances} activeKey={activeKey}
       countInvalid={Boolean(totalLimitMessage)} disabled={disabled || viewLocked}
       enableDisabled={enableDisabled || viewLocked} onEnabledChange={setEnabled} />)}
-  </>;
+  </PatternActions>;
 }
 
 /** A single card becomes a numbered tab group as soon as its type has multiple ROIs. */

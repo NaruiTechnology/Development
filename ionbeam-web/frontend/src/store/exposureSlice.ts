@@ -46,6 +46,7 @@ export interface MillingProgress {
 export interface ExposureState {
   mode: "auto" | "milling";
   profileCreation: boolean;
+  profileSaving: boolean;
   startMetal: number;
   simulationEndpoint: {enabled: boolean; targetFrame: number; passesPerFrame: number; extraPasses: number; status: string};
   profileCaptureInterval: number;
@@ -88,6 +89,7 @@ export interface ExposureState {
   viewExpectedSamples: number;
 }
 const initialState: ExposureState = {
+  profileSaving: false,
   simulationEndpoint: {enabled: false, targetFrame: 7, passesPerFrame: 2, extraPasses: 0, status: ""},
   mode: "milling", profileCreation: false, startMetal: 8, profileCaptureInterval: 1, millingChangeThresholdPercent: 50, parallel: false, repeat: 1, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
@@ -129,6 +131,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   setMillingReferenceSelectionActive(s, a: PayloadAction<boolean>) {
     if (!exposureBusy(s.phase)) s.millingReferenceSelectionActive = a.payload;
   },
+  setProfileSaving(s, a: PayloadAction<boolean>) { s.profileSaving = a.payload; },
   setAdvancedMillingContext(s, a: PayloadAction<boolean>) {
     s.advancedMillingContext = a.payload;
     if (!a.payload) s.millingReferenceSelectionActive = false;
@@ -327,7 +330,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileSaving, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

@@ -19,7 +19,7 @@ import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLooku
 import { profilePointReached, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
-  setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
+  setProfileSaving, setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -124,7 +124,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     s.exposure.mode === "milling" && !scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
   const progress = useAppSelector(s => s.exposure.profileProgress?.key === scopeKey ? s.exposure.profileProgress : null);
   const completed = useAppSelector(s => s.exposure.phase === "completed");
-  const showProfileDetails = true;
   const endpointAvailable = useAppSelector(s => s.status.defaults?.is_production === false &&
     profileTestEnabled(s.settings.draft ?? s.settings.source, s.status.defaults?.is_production) &&
     s.exposure.mode === "milling" && s.exposure.profileCreation &&
@@ -132,8 +131,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
-  const lastSavedSeries = useRef<ReturnType<typeof buildProfileSeries> | null>(null);
-  const manualPlotRead = useRef<AbortController | null>(null);
   const [savedAvailable, setSavedAvailable] = useState<boolean | null>(null);
   const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
@@ -184,14 +181,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
   const hasScope = equipmentId !== null && region !== "" && technologyNode !== null;
   const [loadingInitialPlot, setLoadingInitialPlot] = useState(hasScope);
-  const [profileRequest, setProfileRequest] = useState<"load" | "save" | null>(null);
+  const [saving, setSaving] = useState(false);
   const [profileSaveStatus, setProfileSaveStatus] = useState<"success" | "failed" | null>(null);
-  const loadingPlot = loadingInitialPlot || profileRequest === "load";
-  const saving = profileRequest === "save";
-  const pending = loadingPlot || saving;
-  const canReload = hasScope && !pending && savedAvailable === true;
+  const profileSaving = useAppSelector(s => s.exposure.profileSaving);
+  const pending = loadingInitialPlot || saving || profileSaving;
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
-  useEffect(() => () => manualPlotRead.current?.abort(), []);
   useEffect(() => {
     if (!hasScope) return;
     let activeRequest: AbortController | undefined;
@@ -203,9 +197,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       try {
         const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal);
         if (controller.signal.aborted) return;
-        lastSavedSeries.current = saved;
         setSavedAvailable(!!saved?.samples.length);
-        setSavedSeries(lastSavedSeries.current);
+        setSavedSeries(saved);
         setSavedDepthStep(saved?.replayDepth?.step ?? null);
       } catch (error) {
         if (!controller.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
@@ -222,7 +215,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         });
         if (!response.ok) return;
         const available = (await response.json()).available === true;
-        if (!available) lastSavedSeries.current = null;
         setSavedAvailable(available);
       } catch {
         // A failed availability check does not invalidate the last successful load.
@@ -782,33 +774,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </svg>
     );
   }
-  async function databaseProfile(save: boolean) {
-    if (!hasScope || pending) return;
-    if (save ? !canSave : !canReload) return;
+  async function saveProfile() {
+    if (!canSave) return;
     const saveStartedAt = performance.now();
-    setProfileRequest(save ? "save" : "load");
-    if (save) setProfileSaveStatus(null);
+    setSaving(true);
+    dispatch(setProfileSaving(true));
+    setProfileSaveStatus(null);
     setMessage(null);
-    const controller = save ? null : new AbortController();
     try {
-      if (controller) {
-        manualPlotRead.current = controller;
-        const cached = lastSavedSeries.current;
-        if (cached) {
-          setSavedSeries(cached);
-          setSavedDepthStep(cached.replayDepth?.step ?? null);
-          setWindowEnd(null);
-        }
-        const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal, {force: true});
-        if (controller.signal.aborted) return;
-        lastSavedSeries.current = saved;
-        setSavedAvailable(!!saved?.samples.length);
-        setSavedSeries(lastSavedSeries.current);
-        setSavedDepthStep(saved?.replayDepth?.step ?? null);
-        setWindowEnd(null);
-        setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
-        return;
-      }
       const editingSavedPlot = (profileCreation ? !hasLiveSamples && savingMaterials
         : savingRecess || savingMaterials || savingLayerProfileZoom) && savedSeries;
       const recess = !profileCreation && savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
@@ -844,30 +817,29 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       setSavedAvailable(true);
       setRecessEdited(false);
       window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
-      lastSavedSeries.current = persisted;
       setSavedSeries(persisted);
       setSavedDepthStep(persisted.replayDepth?.step ?? null);
       setWindowEnd(null);
       setMessage({text: t("processing.customPatterns.profileSaved")});
-      if (save) setProfileSaveStatus("success");
+      setProfileSaveStatus("success");
     } catch (error) {
-      if (!controller?.signal.aborted) setMessage({text: t("processing.customPatterns.profileDbError", {
+      setMessage({text: t("processing.customPatterns.profileDbError", {
         error: error instanceof Error ? error.message : String(error),
       }), error: true});
-      if (save) setProfileSaveStatus("failed");
+      setProfileSaveStatus("failed");
     } finally {
-      if (controller) manualPlotRead.current = null;
-      if (save) await new Promise(resolve => window.setTimeout(resolve, Math.max(0, 500 - (performance.now() - saveStartedAt))));
-      setProfileRequest(null);
+      await new Promise(resolve => window.setTimeout(resolve, Math.max(0, 500 - (performance.now() - saveStartedAt))));
+      setSaving(false);
+      dispatch(setProfileSaving(false));
     }
   }
   const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
-    disabled={!canSave} onClick={() => databaseProfile(true)}>
+    disabled={!canSave} onClick={saveProfile}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
       : <><Icon name="database" />{t(profileCreation && savedSeries ? "recipes.update" : "processing.customPatterns.profileSave")}</>}
   </button>;
   return <>
-    {messagesHost && showProfileDetails && createPortal(transitionRows.map(row => {
+    {messagesHost && createPortal(transitionRows.map(row => {
       const onset = row.metal?.onset ? row.metal : null;
       if (!onset) return null;
       const before = row.metalBefore;
@@ -891,7 +863,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     </div> : <fieldset className="profile-gray__layer-profile">
       <legend>
         <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
-        {loadingPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
+        {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
           ariaLabel={t("processing.customPatterns.profileLoading")} />}
         <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
           aria-expanded={!layerProfileCollapsed}
@@ -974,7 +946,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </>}
     </fieldset>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
-    {(showProfileDetails || !savedSeries) && <>
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {(samples.length > 0 || savedPlotSamples.length > 0) &&
     <figure className="profile-gray">
@@ -1015,7 +986,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")}</span>
       </>}
     </div>
-    {showProfileDetails && <><div ref={tableWrap} className="profile-gray__table-wrap" role="region"
+    <div ref={tableWrap} className="profile-gray__table-wrap" role="region"
       aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
       <table className="profile-gray__table">
         <caption id={`${chartId}-transition-caption`}>{t("processing.customPatterns.profileTable")}</caption>
@@ -1073,7 +1044,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {regional && <span>{t("processing.customPatterns.profileRegionalStep",
         {value: number(regional.step), tiles: regional.tiles})}</span>}
       {step !== null && <span>{t("processing.customPatterns.profileFourFrameStep", {value: number(step)})}</span>}
-    </p>}</>}
+    </p>}
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}
@@ -1123,6 +1094,5 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     <small className="profile-gray__depth-note">{t(replay
       ? "processing.customPatterns.profileReplayDepthNote" : "processing.customPatterns.profileLiveDepthNote")}</small>
     </figure>}
-    </>}
   </>;
 }

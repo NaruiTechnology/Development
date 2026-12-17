@@ -100,6 +100,21 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       assert.equal(save.props.disabled, false);
       await act(async () => save.props.onClick());
       assert.deepEqual(saved.samples.map(sample => sample.grayLevel), [91]);
+      assert.equal(store.getState().exposure.profileSaving, false);
+      const fetchProfile = globalThis.fetch;
+      let finish;
+      globalThis.fetch = () => new Promise(resolve => { finish = resolve; });
+      let request;
+      await act(async () => { request = save.props.onClick(); });
+      assert.equal(store.getState().exposure.profileSaving, true);
+      assert.equal(save.props.disabled, true);
+      await act(async () => {
+        finish(Response.json({error: "Save failed"}, {status: 500}));
+        await request;
+      });
+      globalThis.fetch = fetchProfile;
+      assert.equal(store.getState().exposure.profileSaving, false);
+      assert.equal(save.props.disabled, false);
       assert.equal(saved.recess, undefined);
     }
     if (replay) {

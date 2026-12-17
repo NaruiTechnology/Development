@@ -9250,14 +9250,6 @@ body {
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
 .profile-gray__layer-profile-body { padding: 8px; }
 .profile-gray__footer { align-items: center; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--c-border); }
-.profile-gray__layer-profile > .profile-gray__controller {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.profile-gray__layer-profile > .profile-gray__controller > legend { padding-inline: 0; }
 .profile-gray__controller {
   align-items: center;
   gap: 6px 8px;
