@@ -47,11 +47,12 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     const {LayerControl} = await vite.ssrLoadModule("/src/components/LayerControl.tsx");
     store.dispatch(fetchProcessingPatterns.fulfilled({patterns: [{key: "solidBox", caption: "Solid box", model: "SolidBoxModel",
       roi: "rect", icon: "patternSolidBox", parameters: []}], materials: [], lensLookup: null}, "boundary"));
-    store.dispatch(setPatternTechnicalNode({key: "solidBox", nodeName: "7nm"}));
-    store.dispatch(setProfileCreation(true));
+    const patternKey = replay ? "profile" : "solidBox";
+    store.dispatch(setPatternTechnicalNode({key: patternKey, nodeName: "7nm"}));
+    store.dispatch(setProfileCreation(!replay));
     store.dispatch(setStartMetal(4));
     await act(async () => { renderer = create(React.createElement(Provider, {store},
-      React.createElement(ProfileComparisonChart, {patternKey: "solidBox"}))); await new Promise(resolve => setTimeout(resolve, 50)); });
+      React.createElement(ProfileComparisonChart, {patternKey}))); await new Promise(resolve => setTimeout(resolve, 50)); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
     assert.equal(target.findAllByType("option")[1].children[0], "M 4 · pass 2");
@@ -83,11 +84,15 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     if (replay) {
       const {profileTransitionSampleKey} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
       const controls = () => renderer.root.findByType(LayerControl).props;
+      const limit = () => Object.values(store.getState().exposure.profileGates)[0].stopPass;
       assert.equal(controls().passes, 2);
+      assert.equal(limit(), 4, "displayed pass 2 plus two calculated passes");
       await act(async () => controls().onPercentChange(25));
+      assert.equal(limit(), 3);
       assert.equal(controls().passes, 1);
       await act(async () => controls().onPassesChange(7));
       assert.equal(controls().passes, 7);
+      assert.equal(limit(), 9, "unsaved override");
       await act(async () => controls().onReset());
       assert.equal(controls().passes, 2);
       await act(async () => controls().onPercentChange(45));
@@ -98,6 +103,10 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       assert.deepEqual(saved.recess, {target: profileTransitionSampleKey(samples[2]), percent: 45, passes: 3});
       assert.equal(saved.controller.tolerance, 0.35, "legacy settings stay separate");
       assert.equal(controls().passes, 3);
+      assert.equal(limit(), 5);
+      await act(async () => target.props.onChange({target: {value: ""}}));
+      assert.equal(limit(), undefined);
+      await act(async () => target.props.onChange({target: {value: "0"}}));
       assert.equal(target.props.value, 0, "a saved recess restores the same boundary after saving");
     }
   } finally {

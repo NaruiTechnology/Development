@@ -267,6 +267,8 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileTargetBoundary": "目标灰度界面",
   "processing.customPatterns.profileSelectBoundary": "选择界面",
   "processing.customPatterns.profileRecessPercent": "凹进比例（%）",
+  "processing.customPatterns.profileStopAt": "将在第 {pass} 遍后停止 ({boundary} + {recess})",
+  "processing.customPatterns.profileStoppedAt": "已在第 {pass} 遍后停止 ({boundary} + {recess})",
   "processing.customPatterns.profileRecessPasses": "凹进遍数",
   "processing.customPatterns.profileReset": "重置",
   "processing.customPatterns.profileVirtualSpecimen": "启用虚拟试样",

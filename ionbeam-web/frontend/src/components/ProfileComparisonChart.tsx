@@ -9,6 +9,7 @@ import { scanAuthHeaders } from "../lib/authIdentity";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
+import { scansUseHardware } from "../lib/takeoverTiming";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { LayerType, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
@@ -122,6 +123,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
   const isProfileCard = useAppSelector(s => patternKey === PROFILE_PATTERN_KEY ||
     s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
+  const simulatedProfile = useAppSelector(s => isProfileCard && !s.exposure.profileCreation &&
+    s.exposure.mode === "milling" && !scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
+  const progress = useAppSelector(s => s.exposure.profileProgress?.key === scopeKey ? s.exposure.profileProgress : null);
+  const completed = useAppSelector(s => s.exposure.phase === "completed");
   const showProfileDetails = isProfileCard || profileCreation;
   const endpointAvailable = useAppSelector(s => s.status.defaults?.is_production === false &&
     profileTestEnabled(s.settings.draft ?? s.settings.source, s.status.defaults?.is_production) &&
@@ -248,7 +253,22 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   useEffect(() => {
     setLiveMaterials({});
   }, [firstLiveSample]);
-  const end = Math.min(windowEnd ?? allSamples.length, allSamples.length);
+  const cursorPass = simulatedProfile && progress && progress.boundary === boundaries[targetIndex ?? -1]?.pass
+    ? progress.pass : null;
+  // Replay pass zero is the first image. Live profiles can skip passes between captures.
+  const cursorIndex = useMemo(() => {
+    if (cursorPass === null || !allSamples.length) return null;
+    const next = allSamples.findIndex((sample, i) => ("pass" in sample ? sample.pass : i) >= cursorPass);
+    if (next < 0) return allSamples.length - 1;
+    const before = allSamples[next - 1], after = allSamples[next];
+    if (!before || !("pass" in before) || !("pass" in after)) return next;
+    return next - 1 + (cursorPass - before.pass) / (after.pass - before.pass);
+  }, [cursorPass, allSamples]);
+  const followEnd = cursorIndex === null ? null : (Math.floor(cursorIndex / PLOT_WINDOW) + 1) * PLOT_WINDOW;
+  const end = Math.min((busy ? followEnd : null) ?? windowEnd ?? allSamples.length, allSamples.length);
+  useEffect(() => {
+    if (followEnd !== null && busy) setWindowEnd(followEnd >= allSamples.length ? null : followEnd);
+  }, [followEnd, busy, allSamples.length]);
   const start = Math.max(0, end - PLOT_WINDOW);
   const samples = allSamples.slice(start, end);
   const savedWindowEnd = windowEnd === null || !allSamples.length ? savedSamples.length :
@@ -341,8 +361,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const layerEnd = targetIndex === null ? undefined :
     savedSamples[boundaries[targetIndex + 1]?.index ?? savedSamples.length - 1];
   const passOf = (sample: ProfileSample) => "pass" in sample ? sample.pass : sample.replayIndex;
+  // In simulated PNG profiles one frame represents one pass. A different current
+  // recipe must not rescale the recorded spacing between two target passes.
+  const recessStep = simulatedProfile && replay ? null : recipeStep;
   const computedPasses = boundarySample && layerEnd ? recessPassCount(recessPercent,
-    depthNM(boundarySample), depthNM(layerEnd), recipeStep, passOf(layerEnd) - passOf(boundarySample)) : null;
+    depthNM(boundarySample), depthNM(layerEnd), recessStep, passOf(layerEnd) - passOf(boundarySample)) : null;
   const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
   const linkedCapture = linkChoices.find(choice => choice.key === boundaryKey && choice.trusted);
   const zoomKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
@@ -489,27 +512,36 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
+  const recessPasses = manualPasses ?? computedPasses;
+  const stopPass = isProfileCard && selectedBoundary && recessPasses !== null
+    ? selectedBoundary.pass + recessPasses : undefined;
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
-    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus,
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, boundaryPass: selectedBoundary?.pass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, transitionSignature]);
+  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, selectedBoundary?.pass]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
-  const reachedSignature = highlight?.tracking ? transitionRows.flatMap(row => {
+  const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
     const key = profileTransitionSampleKey(row);
-    if (!trackedTransitions.has(key)) return [];
     const index = sampleIndex.get(key) ?? -1;
+    if (cursorIndex !== null) return index >= 0 && index <= cursorIndex ? [key] : [];
+    if (!trackedTransitions.has(key)) return [];
     const reached = savedSeries ? profilePointReached(liveSamples, allSamples[index], index) : index >= 0;
     return reached ? [key] : [];
   }).join(" ") : "";
   const highlighted = useMemo(() => new Set(reachedSignature ? reachedSignature.split(" ") : []), [reachedSignature]);
-  const reachedCount = highlighted.size;
+  const currentTransition = reachedSignature.split(" ").at(-1);
   useEffect(() => {
-    if (!reachedCount) return;
-    const rows = tableWrap.current?.querySelectorAll(".profile-gray__row--highlight");
-    rows?.[rows.length - 1]?.scrollIntoView({block: "nearest"});
-  }, [reachedCount]);
+    const wrap = tableWrap.current;
+    const row = wrap?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!wrap || !row) return;
+    const top = wrap.getBoundingClientRect().top;
+    const rect = row.getBoundingClientRect();
+    const header = wrap.querySelector("thead")?.offsetHeight ?? 0;
+    if (rect.top < top + header || rect.bottom > top + wrap.clientHeight)
+      wrap.scrollTop += rect.top - top - (wrap.clientHeight + header - rect.height) / 2;
+  }, [currentTransition]);
   const number = (value: number | null) => value === null ? "—" :
     fmt(Math.abs(value) < 0.05 ? 0 : value, {maximumFractionDigits: 1});
   const formatDepth = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 3});
@@ -734,6 +766,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             latestMetal && latestMetalSpan ? {sample: latestMetal, text: latestMetalSpan} : undefined)}
         </g>
         {metalRail(liveMetalRows, liveX, -5)}
+        {cursorIndex !== null && cursorIndex >= start && cursorIndex < end && (
+          <g className="profile-gray__cursor" data-pass={cursorPass}
+            style={{transform: `translateX(${x(cursorIndex - start)}px)`}}>
+            <line y1={12} y2={104} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            <path d="M-4 7H4L0 13Z" />
+            <circle cy={104} r={3} />
+          </g>
+        )}
       </svg>
     );
   }
@@ -873,6 +913,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           </option>)}
         </select></label>
         </div>
+        {simulatedProfile && selectedBoundary && stopPass !== undefined && <small role="status" className="profile-gray__stop">
+          {t(completed && cursorPass === stopPass
+            ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
+            {pass: stopPass, boundary: selectedBoundary.pass, recess: recessPasses ?? 0})}
+        </small>}
         {selectedBoundary && <LayerControl key={selectedBoundary.pass}
           image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
           zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
@@ -881,7 +926,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
           scaleExtentUM={snapshot?.bounds ? Math.abs(snapshot.bounds.x_end - snapshot.bounds.x_start) : profileImageScaleUM}
-          busy={busy} percent={recessPercent} passes={manualPasses ?? computedPasses}
+          busy={busy} percent={recessPercent} passes={recessPasses}
           onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setManualPasses(null); setRecessEdited(true);}}
           onPassesChange={value => {setProfileSaveStatus(null); setManualPasses(value); setRecessEdited(true);}}
           onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setManualPasses(null); setRecessEdited(true);}}
@@ -979,7 +1024,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
             </tr>
-            <tr className={`profile-gray__source-row${highlighted.has(key) ? " profile-gray__row--highlight" : ""}`}>
+            <tr aria-current={key === currentTransition ? "step" : undefined}
+              className={`profile-gray__source-row${highlighted.has(key) ? " profile-gray__row--highlight" : ""}`}>
               <th scope="row" title={label(row)}>{t("processing.customPatterns.profileSource")}</th>
               <td>{materialSelect(currentSample, `${sampleName(row)} ${t("processing.customPatterns.profileSource")}`)}</td>
               <td>{number(row.grayLevel)}</td>

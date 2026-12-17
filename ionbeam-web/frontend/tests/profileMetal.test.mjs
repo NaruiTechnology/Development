@@ -90,6 +90,12 @@ test("the Profile fixtures expose the first metal layer at frame 9 and keep it t
       const {gray, width, height} = decodePng(readFileSync(new URL(`${frame}.png`, profileDirectory)));
       samples.push({image: `${frame}.png`, replayIndex: frame - 1, recordedDepthNM: null, ...comparison.measure(gray, width, height)});
     }
+    const {profileBoundaries, recessPassCount} = await vite.ssrLoadModule("/src/lib/profileEndpoint.ts");
+    const boundaries = profileBoundaries(samples);
+    const target = boundaries.findIndex(boundary => boundary.pass === 4);
+    assert.ok(target >= 0);
+    const span = boundaries[target + 1].pass - boundaries[target].pass;
+    assert.equal(boundaries[target].pass + recessPassCount(35, null, null, null, span), 5);
     const minimumRatio = materials.weakestMetalRatio(MATERIALS);
     assert.equal(minimumRatio, 1.4706);
     const evidence = samples.map((_, index) => profile.profileMetalEvidence(samples, index, minimumRatio));

@@ -15,7 +15,7 @@ import { simulationEndpointStep, type SimulationEndpointState } from "../lib/pro
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
-  shouldCreateProfile, shouldCaptureProfilePass } from "../lib/profileScope";
+  shouldCreateProfile, shouldCaptureProfilePass, simulationProfileStopPass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
@@ -24,7 +24,7 @@ import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
   exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  profileHighlightSet, profileRunStarted, profileSampleRecorded, profileSnapshotAttached, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
+  profileHighlightSet, profileProgressStarted, profileRunStarted, profileSampleRecorded, profileSnapshotAttached, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
 import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
 import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
@@ -404,6 +404,7 @@ export function useExposureRun() {
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
     // The test pattern replays PNGs independently of live milling capture.
+    const stopPass = simulationProfileStopPass(snapshot, selected);
     const selectedSpec = snapshot.processing.specs.find(spec => spec.key === selected);
     const createProfile = shouldCreateProfile(milling, snapshot.exposure.profileCreation, selectedSpec?.model);
     const replayPattern = profileReplayPatternKey(snapshot, advancedMilling);
@@ -475,7 +476,9 @@ export function useExposureRun() {
     };
     let profileCaptureTotalMs = 0, profileCaptureCount = 0;
     let failure: string | null = null;
-    const endpointConfig = snapshot.exposure.simulationEndpoint;
+    // A virtual specimen setting left over from Create profile must not override the loaded target.
+    const endpointConfig = stopPass === undefined ? snapshot.exposure.simulationEndpoint
+      : {...snapshot.exposure.simulationEndpoint, enabled: false};
     let endpointState: SimulationEndpointState = {confirmedPass: null, result: "tracking"};
     let virtualSpecimen: Awaited<ReturnType<typeof loadVirtualProfileSpecimen>> | null = null;
     if (endpointConfig.enabled) dispatch(simulationEndpointStatus("Preparing simulation endpoint…"));
@@ -709,7 +712,8 @@ export function useExposureRun() {
       const mask = registrationBounds && registrationResolution !== undefined
         ? registrationMask(registrationBounds, field, registrationResolution, limitUm, referenceSelection) : null;
       let captureRegistrationFrame: (() => Promise<string>) | undefined;
-      const totalPasses = plannedEntries.reduce((total, entry) => total + entry.request.lattice!.passes, 0);
+      const plannedPasses = plannedEntries.reduce((total, entry) => total + entry.request.lattice!.passes, 0);
+      const totalPasses = stopPass === undefined ? plannedPasses : Math.min(stopPass, plannedPasses * repeatCount);
       if (advancedMilling && registrationResolution !== undefined) {
         if (!plannedEntries.every(e => latticeFitsWithOffset(e.request.lattice!, [0, 0])))
           throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
@@ -802,9 +806,14 @@ export function useExposureRun() {
         } else await captureProfile(0, 0, undefined, 0);
       }
       if (cancelled.current) return;
+      if (stopPass !== undefined && selected) {
+        const key = profileSeriesKey(selected, gateNode, profileRegion, profileEquipment);
+        const boundary = snapshot.exposure.profileGates[key]?.boundaryPass;
+        if (boundary !== undefined) dispatch(profileProgressStarted({key, boundary}));
+      }
       dispatch(exposurePrepared(plannedEntries.map(e => e.node.exposure
         ? {...e.node, exposure: {...e.node.exposure,
-          plan: {...e.node.exposure.plan, passes: e.node.exposure.plan.passes * repeatCount}}}
+          plan: {...e.node.exposure.plan, passes: stopPass === undefined ? e.node.exposure.plan.passes * repeatCount : totalPasses}}}
         : e.node)));
       // Yield so the pattern cards can render their calculated spot counts before the first lattice starts.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
@@ -820,7 +829,9 @@ export function useExposureRun() {
         while (!upcoming.done) {
         const round = upcoming.value;
         upcoming = rounds.next();
-        const processDone = upcoming.done === true && repeatCycle + 1 === repeatCount;
+        // Count complete passes across repeats. Never interrupt a segmented pass.
+        const atTarget = stopPass !== undefined && pass + 1 === stopPass;
+        const processDone = atTarget || (upcoming.done === true && repeatCycle + 1 === repeatCount);
         if (cancelled.current) break;
         pass++;
         const cycleStarted = performance.now();
@@ -946,7 +957,7 @@ export function useExposureRun() {
           if (!skipped.has(run.entry.node.id)) dispatch(exposurePassCompleted(run.entry.node.id));
         }
         const finished = processDone
-          ? queues.filter(({run}) => run.final && !skipped.has(run.entry.node.id)).map(({run}) => run.entry.node)
+          ? queues.filter(({run}) => (run.final || atTarget) && !skipped.has(run.entry.node.id)).map(({run}) => run.entry.node)
           : [];
         for (const node of finished) dispatch(exposureStepCompleted(node.id));
         // Automatic View runs once after each completed exposure pass/round.
@@ -975,6 +986,7 @@ export function useExposureRun() {
               profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
+        if (atTarget) break exposureCycles;
         const pauseNode = finished.find(n => n.exposure?.after === "viewPause");
         // Nothing left to expose: pausing after the last step would only delay completion.
         if (pauseNode && !processDone && !cancelled.current) await waitForResume(pauseNode.id);

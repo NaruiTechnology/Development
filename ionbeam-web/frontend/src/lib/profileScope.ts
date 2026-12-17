@@ -1,4 +1,5 @@
 import { selectedEquipmentId, selectedEquipmentRegion } from "./adminActivity";
+import { scansUseHardware } from "./takeoverTiming";
 import { PROFILE_PATTERN_KEY } from "./processingPatterns";
 import { profileTestEnabled } from "./profileTestSetting";
 import type { RootState } from "../store";
@@ -50,6 +51,22 @@ export type ProfileGateStatus = "loading" | "available" | "unavailable" | "error
 export interface ProfileGateState {
   status: ProfileGateStatus;
   transitions: ProfileTransitionSampleKey[];
+  /** The displayed target pass plus the current recess spinner, including unsaved edits. */
+  stopPass?: number;
+  boundaryPass?: number;
+}
+
+export function simulationProfileStopPass({processing, exposure, status}:
+  Pick<RootState, "processing" | "exposure" | "status">, selected: string | null): number | undefined {
+  if (!selected || exposure.mode !== "milling" || exposure.profileCreation ||
+      scansUseHardware(status.defaults?.is_production, status.sessionSimulation)) return;
+  const pattern = processing.instances[selected];
+  if (pattern?.typeKey !== PROFILE_PATTERN_KEY) return;
+  const node = profileTechnologyNode(pattern);
+  if (!node) return;
+  const gate = exposure.profileGates[profileSeriesKey(selected, node)];
+  if (gate?.status === "available" && gate.stopPass !== undefined &&
+      Number.isSafeInteger(gate.stopPass) && gate.stopPass > 0) return gate.stopPass;
 }
 
 /**

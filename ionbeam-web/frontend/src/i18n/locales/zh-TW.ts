@@ -275,6 +275,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileTargetBoundary": "目標灰階界面",
   "processing.customPatterns.profileSelectBoundary": "選擇界面",
   "processing.customPatterns.profileRecessPercent": "凹進比例（%）",
+  "processing.customPatterns.profileStopAt": "將在第 {pass} 遍後停止 ({boundary} + {recess})",
+  "processing.customPatterns.profileStoppedAt": "已在第 {pass} 遍後停止 ({boundary} + {recess})",
   "processing.customPatterns.profileRecessPasses": "凹進遍數",
   "processing.customPatterns.profileReset": "重置",
   "processing.customPatterns.profileEndpoint": "模擬：層終點",

@@ -1783,6 +1783,8 @@ export const en = {
   "processing.customPatterns.profileTargetBoundary": "Target gray boundary",
   "processing.customPatterns.profileSelectBoundary": "Select a boundary",
   "processing.customPatterns.profileRecessPercent": "Recess (%)",
+  "processing.customPatterns.profileStopAt": "Stop after pass {pass} ({boundary} + {recess})",
+  "processing.customPatterns.profileStoppedAt": "Stopped after pass {pass} ({boundary} + {recess})",
   "processing.customPatterns.profileRecessPasses": "Passes for recess",
   "processing.customPatterns.profileReset": "Reset",
   "processing.customPatterns.profileEndpoint": "Simulation: layer endpoint",

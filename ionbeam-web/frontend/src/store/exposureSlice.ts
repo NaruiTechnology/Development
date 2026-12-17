@@ -70,6 +70,7 @@ export interface ExposureState {
   profileExpandedKey: string | null;
   profileImageReview: ProfileImageReview | null;
   /** Saved gray layer profile availability and detected transitions, published by each mounted Profile card per scope key. */
+  profileProgress: {key: string; boundary: number; pass: number} | null;
   profileGates: Record<string, ProfileGateState | undefined>;
   /**
    * Layer transition list rows that Start accepted for this exposure (scope key from profileSeriesKey).
@@ -92,7 +93,7 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileGates: {}, profileHighlight: null,
+  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileGates: {}, profileProgress: null, profileHighlight: null,
 };
 
 export function selectProfileImageReview({exposure, scan}: {exposure: ExposureState; scan: {phase: ScanPhase}}) {
@@ -175,7 +176,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   },
   exposurePreparing(s) {
     s.phase = "preparing"; s.error = null; s.activeStepIds = []; s.pausedAfterId = null;
-    s.millingProgress = null; s.profileHighlight = null;
+    s.millingProgress = null; s.profileHighlight = null; s.profileProgress = null;
     s.viewPhase = "idle"; s.viewError = null;
   },
   setProfileExpanded(s, a: PayloadAction<string | null>) { s.profileExpandedKey = a.payload; },
@@ -261,6 +262,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     const exposure = s.progress.find(node => node.id === a.payload)?.exposure;
     if (!exposure) return;
     exposure.completedPasses = (exposure.completedPasses ?? 0) + 1;
+    if (s.profileProgress) s.profileProgress.pass = exposure.completedPasses;
     exposure.completedPassExposureMs = (exposure.completedPassExposureMs ?? 0) + (exposure.currentPassExposureMs ?? 0);
     exposure.currentPassExposureMs = 0;
   },
@@ -283,6 +285,9 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   exposurePaused(s, a: PayloadAction<string>) { if (s.phase === "running") { s.phase = "paused"; s.pausedAfterId = a.payload; } },
   exposureResumed(s) { if (s.phase === "paused") { s.phase = "running"; s.pausedAfterId = null; } },
   exposureStopping(s) { s.phase = "stopping"; s.pausedAfterId = null; },
+  profileProgressStarted(s, a: PayloadAction<{key: string; boundary: number}>) {
+    s.profileProgress = {...a.payload, pass: 0};
+  },
   exposureFinished: {
     prepare(result: {phase: "completed" | "stopped" | "error"; error?: string}) {
       return {payload: {...result, at: Date.now()}};
@@ -323,7 +328,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   });
 } });
 export const { setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
-  exposureStepCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
+  exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
   setProfileExpanded, profileGatePublished, profileHighlightSet, profileRunStarted, profileSampleRecorded, profileSnapshotAttached,
