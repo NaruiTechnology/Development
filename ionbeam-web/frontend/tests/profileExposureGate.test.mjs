@@ -16,7 +16,7 @@ test("gray layer profile gate: simulation only, detected transitions highlight",
     assert.equal(profileExposureGateApplies({...base, isProduction: undefined}), false, "unknown mode is not simulation");
     assert.equal(profileExposureGateApplies({...base, profileSwitchOn: false}), false, "slide switch off");
     assert.equal(profileExposureGateApplies({...base, technologyNode: null}), false, "no Tech node selected");
-    assert.equal(profileExposureGateApplies({...base, model: "StairCutModel"}), false, "Stair Cut has no Create profile switch");
+    assert.equal(profileExposureGateApplies({...base, model: "StairCutModel"}), true, "Stair Cut uses the same profile gate");
 
     assert.deepEqual(profileExposureGateDecision({status: "unavailable", transitions: []}), {kind: "proceed"});
     assert.deepEqual(profileExposureGateDecision({status: "available", transitions: ["pass:3"]}),

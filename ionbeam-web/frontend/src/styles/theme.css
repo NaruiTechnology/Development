@@ -9165,6 +9165,7 @@ body {
 .profile-gray__frame-ticks text { fill: var(--c-text); }
 .profile-gray__layer-tick line { stroke: var(--c-accent); stroke-width: 2; }
 .profile-gray__layer-tick text { fill: var(--c-accent); font-weight: 600; }
+.profile-gray__metal-sequence { fill: white; font-weight: 700; }
 .profile-gray__line { fill: none; stroke: var(--c-accent); stroke-width: 3.25; filter: drop-shadow(0 0 1.5px var(--c-bg-elev)); vector-effect: non-scaling-stroke; }
 .profile-gray__watermark-layer { opacity: .65; }
 .profile-gray__saved-level-line,
@@ -9280,7 +9281,14 @@ body {
 }
 .profile-gray__target .select { width: min(100%, 200px); }
 .profile-gray__target-row { display: flex; align-items: end; gap: 6px; flex: 1 1 100%; min-width: 0; }
-.profile-gray__target-row .profile-gray__target { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; color: var(--c-text); font-size: 11px; }
+.profile-gray__target-row .profile-gray__target { display: grid; gap: 3px; min-width: 0; flex: 0 1 200px; color: var(--c-text); font-size: 11px; }
+.profile-gray__image-toggle { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: lawngreen; cursor: pointer; }
+.profile-gray__image-toggle > .icon { width: 1.5em; height: 1.5em; }
+.profile-gray__image-toggle[aria-expanded="false"] { color: gray; }
+.profile-gray__image-toggle:disabled { opacity: .45; cursor: default; }
+.layer-control__saved-card { margin: 6px 0; border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.layer-control__saved-title { padding: 6px 8px; color: var(--c-text-dim); font-size: 11px; font-weight: 600; }
+.layer-control__saved-card > div:not(.layer-control__saved-title) { padding: 0 6px 6px; }
 
 .profile-gray__controller-fields {
   display: flex;
@@ -9316,6 +9324,13 @@ body {
 .profile-gray__controller-fields .btn { min-width: 0; padding: 3px 4px; font-size: 9px; white-space: nowrap; }
 .profile-gray__controller-reset-btn { width: 58px; }
 .profile-gray__controller-save-btn { width: 54px; }
+.profile-gray__creation .profile-gray__controller-save-btn {
+  margin-inline-start: auto;
+  width: auto;
+  min-width: 84px;
+  min-height: 30px;
+}
+.profile-gray__creation .profile-gray__controller-save-btn:disabled { opacity: .8; }
 .profile-gray__controller-save-btn--success {
   border-color: #39b86a;
   background: #176b3b;
@@ -9431,9 +9446,8 @@ body {
 .profile-gray__table :is(th, td) { padding: 3px; border-bottom: 1px solid var(--c-border); text-align: center; }
 .profile-gray__table td:not([colspan]) { white-space: nowrap; }
 .profile-gray__material {
-  width: 9ch;
-  min-width: 4ch;
-  max-width: 10ch;
+  width: 8.5em;
+  max-width: 8.5em;
   padding: 2px;
   font: inherit;
   color-scheme: dark;

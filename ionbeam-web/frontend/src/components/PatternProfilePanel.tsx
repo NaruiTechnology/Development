@@ -23,7 +23,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const driftLimit = useAppSelector(s => s.exposure.millingDriftLimitUm);
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
-  const createProfile = profileCreation && !stairCut;
+  const createProfile = profileCreation;
   const intervalLabel = t("processing.profileCreation.interval");
   const recognitionExpanded = imageRecognitionOpen ?? recognitionOpen;
   const toggleRecognition = () => {
@@ -38,7 +38,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
       <PatternTechnologyNode patternKey={stairCut ? null : selectedPattern?.key ?? null} disabled={locked} />
       <label className="checkbox vacuum-switch app-switch">
         <input type="checkbox" role="switch" aria-label={t("processing.profileCreation.label")}
-          checked={createProfile} disabled={locked || stairCut}
+          checked={createProfile} disabled={locked}
           onChange={event => dispatch(setProfileCreation(event.target.checked))} />
         <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
         <span>{t("processing.profileCreation.label")}</span>

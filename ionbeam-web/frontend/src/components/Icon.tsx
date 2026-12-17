@@ -59,6 +59,7 @@ type IconName =
   | "fileText"
   | "folder"
   | "eye"
+  | "eyeOff"
   | "sheet"
   | "trash"
   | "upload"
@@ -330,6 +331,13 @@ const paths: Partial<Record<IconName, JSX.Element>> = {
     <>
       <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
       <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  eyeOff: (
+    <>
+      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M3 3l18 18" />
     </>
   ),
   sheet: (

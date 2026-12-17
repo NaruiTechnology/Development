@@ -6,7 +6,6 @@ import { profileTestEnabled } from "../lib/profileTestSetting";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
-import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
 import { useTranslation } from "../i18n";
 import { scansUseHardware } from "../lib/takeoverTiming";
@@ -17,7 +16,7 @@ import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, 
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
-import { profilePointReached, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
+import { profilePointReached, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
   setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
@@ -121,16 +120,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
   const startMetal = useAppSelector(s => s.exposure.startMetal);
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
-  const isProfileCard = useAppSelector(s => patternKey === PROFILE_PATTERN_KEY ||
-    s.processing.instances[patternKey]?.typeKey === PROFILE_PATTERN_KEY);
-  const simulatedProfile = useAppSelector(s => isProfileCard && !s.exposure.profileCreation &&
+  const simulatedProfile = useAppSelector(s => !s.exposure.profileCreation &&
     s.exposure.mode === "milling" && !scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
   const progress = useAppSelector(s => s.exposure.profileProgress?.key === scopeKey ? s.exposure.profileProgress : null);
   const completed = useAppSelector(s => s.exposure.phase === "completed");
-  const showProfileDetails = isProfileCard || profileCreation;
+  const showProfileDetails = true;
   const endpointAvailable = useAppSelector(s => s.status.defaults?.is_production === false &&
     profileTestEnabled(s.settings.draft ?? s.settings.source, s.status.defaults?.is_production) &&
-    s.exposure.mode === "milling" && s.exposure.profileCreation);
+    s.exposure.mode === "milling" && s.exposure.profileCreation &&
+    profileReplayPatternKey(s, s.exposure.advancedMillingContext) === null);
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
@@ -141,6 +139,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
   const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
+  const [savedImageExpanded, setSavedImageExpanded] = useState(false);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
   const [manualPasses, setManualPasses] = useState<number | null>(null);
@@ -316,7 +315,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const savingRecess = savedSeries !== null && recessEdited && hasSelectedBoundary;
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
   const canSave = hasScope && !pending && !busy &&
-    (savingRecess || savingMaterials || savingLayerProfileZoom || hasLiveSamples);
+    (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   type Snapshot = NonNullable<ProfileSample["snapshot"]>;
   type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
@@ -454,7 +453,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const metalNumber = metalNumberForSample(sample);
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
       aria-label={`${t("processing.customPatterns.profileLayerType")} ${rowName}`}
-      title={value || undefined}
+      title={value === LayerType.Metal && metalNumber !== undefined ? `Metal (M ${metalNumber})` : value || undefined}
       onChange={event => {
         if (!sample) return;
         const key = profileTransitionSampleKey(sample);
@@ -467,7 +466,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         });
       }}>
       <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
-      {layerTypes.map(layer => <option key={layer} value={layer}>{layer}{metalNumber === undefined || (hasMeasurements && layer !== LayerType.Metal) ? "" : ` (M ${metalNumber})`}</option>)}
+      {layerTypes.map(layer => <option key={layer} value={layer}>
+        {layer === LayerType.Metal && metalNumber !== undefined ? `Metal (M ${metalNumber})` : layer}
+      </option>)}
     </select>;
   };
   const liveMetalEvidence = useMemo(() => savedSeries ? profileMetalEvidenceSeries(liveSamples, metalRatio) : [],
@@ -513,7 +514,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
   const recessPasses = manualPasses ?? computedPasses;
-  const stopPass = isProfileCard && selectedBoundary && recessPasses !== null
+  const stopPass = selectedBoundary && recessPasses !== null
     ? selectedBoundary.pass + recessPasses : undefined;
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
@@ -732,13 +733,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const transition = layerTicks.has(index);
             const material = materialChoice(sample).value;
             const metalNumber = !hasMeasurements || material === LayerType.Metal ? metalNumberForSample(sample) : undefined;
-            const tick = `${sampleId(sample)} (${material}${metalNumber === undefined ? "" : ` · M ${metalNumber}`})`;
+            const prefix = `${sampleId(sample)} (${material}`;
+            const sequence = metalNumber === undefined ? "" : `M ${metalNumber}`;
+            const tick = sequence ? `${prefix} · ${sequence})` : `${prefix})`;
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
               aria-label={tick}>
               <line x1={position} x2={position} y1={104} y2={transition ? 111 : 108} />
               {labels.has(index) && <text x={position} y={angled ? 115 : 122}
                 transform={angled ? `rotate(-70 ${position} 115)` : undefined}
-                textAnchor={angled ? "end" : "middle"}>{tick}</text>}
+                textAnchor={angled ? "end" : "middle"}>{sequence
+                  ? <>{prefix} · <tspan className="profile-gray__metal-sequence">{sequence}</tspan>)</>
+                  : tick}</text>}
             </g>;
           })}
         </g>
@@ -804,12 +809,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         setMessage({text: t(saved ? "processing.customPatterns.profileLoaded" : "processing.customPatterns.profileNoSaved")});
         return;
       }
-      const editingSavedPlot = (savingRecess || savingMaterials || savingLayerProfileZoom) && savedSeries;
-      const recess = savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
+      const editingSavedPlot = (profileCreation ? !hasLiveSamples && savingMaterials
+        : savingRecess || savingMaterials || savingLayerProfileZoom) && savedSeries;
+      const recess = !profileCreation && savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
         percent: recessPercent, passes: manualPasses} : savedSeries?.recess;
       const document: ProfileDocument = editingSavedPlot
         ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
-          replayDepth: editingSavedPlot.replayDepth, controller: editingSavedPlot.controller, recess, layerProfileZoom}
+          replayDepth: editingSavedPlot.replayDepth, controller: editingSavedPlot.controller, recess,
+          layerProfileZoom: profileCreation ? editingSavedPlot.layerProfileZoom : layerProfileZoom}
         : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, layerProfileZoom};
       if (!editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
@@ -857,7 +864,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
     disabled={!canSave} onClick={() => databaseProfile(true)}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
-      : <><Icon name="database" />{t("processing.customPatterns.profileSave")}</>}
+      : <><Icon name="database" />{t(profileCreation && savedSeries ? "recipes.update" : "processing.customPatterns.profileSave")}</>}
   </button>;
   return <>
     {messagesHost && showProfileDetails && createPortal(transitionRows.map(row => {
@@ -878,7 +885,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
       </section>;
     }), messagesHost)}
-    <fieldset className="profile-gray__layer-profile">
+    {profileCreation ? <div className="profile-gray__actions profile-gray__controller profile-gray__creation">
+      <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
+      {saveAction}
+    </div> : <fieldset className="profile-gray__layer-profile">
       <legend>
         <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
         {loadingPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
@@ -912,6 +922,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               pass: boundary.pass})}
           </option>)}
         </select></label>
+        <button type="button" className="profile-gray__image-toggle" aria-expanded={savedImageExpanded}
+          aria-controls={`${chartId}-saved-image`} disabled={!selectedBoundary}
+          aria-label={t(savedImageExpanded ? "processing.customPatterns.profileHideSavedImage" : "processing.customPatterns.profileShowSavedImage")}
+          title={t(savedImageExpanded ? "processing.customPatterns.profileHideSavedImage" : "processing.customPatterns.profileShowSavedImage")}
+          onClick={() => setSavedImageExpanded(value => !value)}>
+          <Icon name={savedImageExpanded ? "eye" : "eyeOff"} />
+        </button>
         </div>
         {simulatedProfile && selectedBoundary && stopPass !== undefined && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
@@ -919,6 +936,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             {pass: stopPass, boundary: selectedBoundary.pass, recess: recessPasses ?? 0})}
         </small>}
         {selectedBoundary && <LayerControl key={selectedBoundary.pass}
+          imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
           image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
           zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
           onZoomChange={zoom => {
@@ -936,10 +954,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </div>
       {!selectedBoundary && <footer className="profile-gray__actions profile-gray__footer">{saveAction}</footer>}
       </div>
-    </fieldset>
+    </fieldset>}
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
       <legend>{t("processing.customPatterns.profileEndpoint")}</legend>
       <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> {t("processing.customPatterns.profileVirtualSpecimen")}</label>
+      {simulationEndpoint.enabled && <>
       <div className="profile-gray__endpoint-fields">
         <label><span>{t("processing.customPatterns.profileFixtureFrame")}</span><NumberStepperInput className="profile-gray__endpoint-spinner" ariaLabel={t("processing.customPatterns.profileFixtureFrame")}
           value={simulationEndpoint.targetFrame} min={2} max={11} step={1}
@@ -952,6 +971,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           onValueChange={value => dispatch(setSimulationEndpoint({extraPasses: Number(value)}))} /></label>
       </div>
       <small>{t("processing.customPatterns.profileEndpointHelp")}</small>
+      </>}
     </fieldset>}
     {message && <p className="profile-gray__empty" role={message.error ? "alert" : "status"}>{message.text}</p>}
     {(showProfileDetails || !savedSeries) && <>

@@ -262,7 +262,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     const exposure = s.progress.find(node => node.id === a.payload)?.exposure;
     if (!exposure) return;
     exposure.completedPasses = (exposure.completedPasses ?? 0) + 1;
-    if (s.profileProgress) s.profileProgress.pass = exposure.completedPasses;
+    if (s.profileProgress) s.profileProgress.pass++;
     exposure.completedPassExposureMs = (exposure.completedPassExposureMs ?? 0) + (exposure.currentPassExposureMs ?? 0);
     exposure.currentPassExposureMs = 0;
   },

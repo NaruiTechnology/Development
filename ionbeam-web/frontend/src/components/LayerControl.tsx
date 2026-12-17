@@ -15,7 +15,7 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 
 export function LayerControl({image, captureStatus, captureKey,
   zoom, onZoomChange, scaleExtentUM,
-  busy, percent, passes, onPercentChange, onPassesChange, onReset, saveAction}: {
+  busy, percent, passes, onPercentChange, onPassesChange, onReset, saveAction, imageExpanded, imageCardId}: {
   image: string | null;
   captureStatus: string;
   captureKey: string;
@@ -29,11 +29,18 @@ export function LayerControl({image, captureStatus, captureKey,
   onPassesChange: (value: number | null) => void;
   onReset: () => void;
   saveAction?: ReactNode;
+  imageExpanded?: boolean;
+  imageCardId?: string;
 }) {
   const {t} = useTranslation();
   return <div className="layer-control">
-    <ProfileImage key={captureKey} image={image} status={captureStatus}
-      zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
+    <section className="layer-control__saved-card" aria-label={t("processing.customPatterns.profileViewSavedImage")}>
+      <div className="layer-control__saved-title">{t("processing.customPatterns.profileViewSavedImage")}</div>
+      <div id={imageCardId} hidden={!imageExpanded}>
+        <ProfileImage key={captureKey} image={image} status={captureStatus}
+          zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
+      </div>
+    </section>
     <div className="profile-gray__controller-fields">
       <label><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
         value={percent} disabled={busy} resetOnBlur min={0} max={100}

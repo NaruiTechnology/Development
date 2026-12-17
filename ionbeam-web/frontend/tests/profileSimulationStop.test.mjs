@@ -128,6 +128,19 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     assert.equal(cursor.props["data-pass"], 5, "the plot cursor follows the completed pass");
     const currentRow = renderer.root.findByProps({"aria-current": "step"});
     assert.match(currentRow.props.className, /profile-gray__row--highlight/);
+
+    store.dispatch(processing.createPatternRoi({key: "solidBox", roi: {x_start: .1, x_end: .3, y_start: .1, y_end: .3}}));
+    store.dispatch(processing.setPatternTechnicalNode({key: "solidBox", nodeName: "7nm"}));
+    store.dispatch(processing.selectPattern("solidBox"));
+    store.dispatch(exposure.setExposureRepeat(10));
+    const boxKey = profileSeriesKey("solidBox", "7nm");
+    store.dispatch(exposure.profileGatePublished({key: boxKey, gate: {status: "available", transitions: [], stopPass: 3, boundaryPass: 2}}));
+    assert.equal(simulationProfileStopPass(store.getState(), "solidBox"), 3);
+    vectors = 0;
+    await act(async () => run.start());
+    assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
+    assert.equal(vectors, 3, "ordinary patterns stop at the selected profile pass");
+    assert.equal(store.getState().exposure.profileProgress?.pass, 3);
   } finally {
     if (renderer) await act(async () => renderer.unmount());
     await vite.close();

@@ -72,6 +72,16 @@ test("selecting a boundary mounts inline LayerControl and a node change restores
     await act(async () => { target.props.onChange({target: {value: "0"}}); await new Promise(resolve => setTimeout(resolve, 20)); });
     assert.match(grid().props.className, /image-panel-grid--1/);
     assert.equal(renderer.root.findByType(LayerControl).props.image, png);
+    const showImage = renderer.root.findByProps({"aria-label": "Show saved image"});
+    assert.equal(showImage.props["aria-expanded"], false);
+    const imageBody = () => renderer.root.findByProps({id: showImage.props["aria-controls"]});
+    assert.equal(imageBody().props.hidden, true);
+    await act(async () => showImage.props.onClick());
+    const hideImage = renderer.root.findByProps({"aria-label": "Hide saved image"});
+    assert.equal(hideImage.props["aria-expanded"], true);
+    assert.equal(imageBody().props.hidden, false);
+    await act(async () => hideImage.props.onClick());
+    assert.equal(imageBody().props.hidden, true);
     assert.equal(renderer.root.findAllByProps({role: "dialog"}).length, 0);
     assert.equal(renderer.root.findByType(ROIEditor), canvas, "the original editor stays in place");
     assert.equal(renderer.root.findAllByProps({"aria-label": "Metal capture"}).length, 0);

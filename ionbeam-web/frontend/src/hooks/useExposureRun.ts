@@ -476,8 +476,8 @@ export function useExposureRun() {
     };
     let profileCaptureTotalMs = 0, profileCaptureCount = 0;
     let failure: string | null = null;
-    // A virtual specimen setting left over from Create profile must not override the loaded target.
-    const endpointConfig = stopPass === undefined ? snapshot.exposure.simulationEndpoint
+    // PNG replay and exposure without profile capture bypass the virtual specimen.
+    const endpointConfig = createProfile && !replayPattern ? snapshot.exposure.simulationEndpoint
       : {...snapshot.exposure.simulationEndpoint, enabled: false};
     let endpointState: SimulationEndpointState = {confirmedPass: null, result: "tracking"};
     let virtualSpecimen: Awaited<ReturnType<typeof loadVirtualProfileSpecimen>> | null = null;
@@ -811,10 +811,17 @@ export function useExposureRun() {
         const boundary = snapshot.exposure.profileGates[key]?.boundaryPass;
         if (boundary !== undefined) dispatch(profileProgressStarted({key, boundary}));
       }
-      dispatch(exposurePrepared(plannedEntries.map(e => e.node.exposure
-        ? {...e.node, exposure: {...e.node.exposure,
-          plan: {...e.node.exposure.plan, passes: stopPass === undefined ? e.node.exposure.plan.passes * repeatCount : totalPasses}}}
-        : e.node)));
+      let precedingPasses = 0;
+      dispatch(exposurePrepared(plannedEntries.map(e => {
+        if (!e.node.exposure) return e.node;
+        const passes = e.node.exposure.plan.passes;
+        const fullCycles = Math.floor(totalPasses / plannedPasses);
+        const remaining = totalPasses % plannedPasses;
+        const limitedPasses = fullCycles * passes + Math.max(0, Math.min(passes, remaining - precedingPasses));
+        precedingPasses += passes;
+        return {...e.node, exposure: {...e.node.exposure,
+          plan: {...e.node.exposure.plan, passes: stopPass === undefined ? passes * repeatCount : limitedPasses}}};
+      })));
       // Yield so the pattern cards can render their calculated spot counts before the first lattice starts.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       if (cancelled.current) return;

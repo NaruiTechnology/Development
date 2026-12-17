@@ -49,11 +49,17 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       roi: "rect", icon: "patternSolidBox", parameters: []}], materials: [], lensLookup: null}, "boundary"));
     const patternKey = replay ? "profile" : "solidBox";
     store.dispatch(setPatternTechnicalNode({key: patternKey, nodeName: "7nm"}));
-    store.dispatch(setProfileCreation(!replay));
+    store.dispatch(setProfileCreation(true));
     store.dispatch(setStartMetal(4));
     await act(async () => { renderer = create(React.createElement(Provider, {store},
       React.createElement(ProfileComparisonChart, {patternKey}))); await new Promise(resolve => setTimeout(resolve, 50)); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+    assert.equal(renderer.root.findAllByProps({"aria-label": "Target gray boundary"}).length, 0);
+    assert.equal(renderer.root.findAllByProps({className: "profile-gray__image-toggle"}).length, 0);
+    assert.equal(renderer.root.findAllByType(LayerControl).length, 0);
+    const creationSave = renderer.root.find(node => node.type === "button" && node.children.includes("Update"));
+    assert.equal(creationSave.props.disabled, true, "saved data alone is not a new capture");
+    await act(async () => {store.dispatch(setProfileCreation(false));});
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
     assert.equal(target.findAllByType("option")[1].children[0], "M 4 · pass 2");
     assert.equal(target.findAllByType("option")[2].children[0], "M 3 · pass 5");
@@ -66,7 +72,7 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(controls.findAll(node => node.props.className?.includes("profile-gray__controller-save-btn")).length, 1);
     assert.equal(renderer.root.findAllByType("button").some(button => button.children.includes("Reload saved plot")), false);
     const plotTicks = renderer.root.findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
-      .findAllByType("text").map(tick => tick.props.children);
+      .findAllByProps({className: "profile-gray__metal-sequence"}).map(tick => tick.props.children);
     assert.ok(plotTicks.some(tick => String(tick).includes("M 4")));
     assert.ok(plotTicks.some(tick => String(tick).includes("M 3")));
     const materialOptions = renderer.root.findAllByProps({className: "select profile-gray__material"})
@@ -80,6 +86,21 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       assert.equal(renderer.root.findAllByProps({"aria-label": "Metal capture"}).length, 0);
     } else {
       assert.equal(renderer.root.findByType(LayerControl).props.image, atTransition);
+    }
+    if (source === "live") {
+      const {profileRunStarted, profileSampleRecorded} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+      const [key] = Object.keys(store.getState().exposure.profileGates);
+      await act(async () => renderer.root.findByType(LayerControl).props.onPassesChange(7));
+      await act(async () => {
+        store.dispatch(setProfileCreation(true));
+        store.dispatch(profileRunStarted({key, patternKey}));
+        store.dispatch(profileSampleRecorded({key, sample: {...samples[0], grayLevel: 91}}));
+      });
+      const save = renderer.root.find(node => node.type === "button" && node.children.includes("Update"));
+      assert.equal(save.props.disabled, false);
+      await act(async () => save.props.onClick());
+      assert.deepEqual(saved.samples.map(sample => sample.grayLevel), [91]);
+      assert.equal(saved.recess, undefined);
     }
     if (replay) {
       const {profileTransitionSampleKey} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");

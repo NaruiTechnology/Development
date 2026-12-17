@@ -37,9 +37,9 @@ export function subscribeProfileEquipment(listener: () => void) {
   };
 }
 
-/** Profile captures are separate from milling; Stair Cut has its own layered recipe. */
+/** Profile captures are separate from milling. */
 export function shouldCreateProfile(milling: boolean, enabled: boolean, model: string | undefined): boolean {
-  return milling && enabled && model !== "StairCutModel";
+  return milling && enabled && model !== undefined;
 }
 
 /**
@@ -61,7 +61,7 @@ export function simulationProfileStopPass({processing, exposure, status}:
   if (!selected || exposure.mode !== "milling" || exposure.profileCreation ||
       scansUseHardware(status.defaults?.is_production, status.sessionSimulation)) return;
   const pattern = processing.instances[selected];
-  if (pattern?.typeKey !== PROFILE_PATTERN_KEY) return;
+  if (!pattern) return;
   const node = profileTechnologyNode(pattern);
   if (!node) return;
   const gate = exposure.profileGates[profileSeriesKey(selected, node)];
@@ -71,13 +71,13 @@ export function simulationProfileStopPass({processing, exposure, status}:
 
 /**
  * The gray layer profile gate applies only in simulation (IsProduction === false), with the
- * Create profile switch on, a pattern that shows that switch (not Stair Cut), and a selected Tech node.
+ * Create profile switch on, a selected pattern, and a selected Tech node.
  * It covers both live exposure and the simulation PNG replay of the Profile pattern.
  */
 export function profileExposureGateApplies({isProduction, profileSwitchOn, model, technologyNode}: {
   isProduction: boolean | undefined; profileSwitchOn: boolean; model: string | undefined; technologyNode: string | null;
 }): boolean {
-  return isProduction === false && profileSwitchOn && model !== "StairCutModel" && technologyNode !== null;
+  return isProduction === false && profileSwitchOn && model !== undefined && technologyNode !== null;
 }
 
 export type ProfileExposureGateDecision =
