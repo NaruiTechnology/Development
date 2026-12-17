@@ -173,6 +173,8 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/lensLookup.ts',
     'Development/ionbeam-web/frontend/src/lib/patternExposure.ts',
     'Development/ionbeam-web/frontend/src/lib/profileGray.ts',
+    'Development/ionbeam-web/frontend/src/lib/displayLevels.ts',
+    'Development/ionbeam-web/frontend/src/lib/sharpenGray.ts',
     'Development/ionbeam-web/frontend/src/lib/liveViewCapture.ts',
     'Development/ionbeam-web/frontend/src/lib/layerType.ts',
     'Development/ionbeam-web/frontend/src/lib/profileSeries.ts',

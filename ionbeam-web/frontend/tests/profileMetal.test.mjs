@@ -81,7 +81,7 @@ const MATERIALS = [
   {name: "Cu", brightness: 1.8824, grayValueRange: [140, 180]},
 ];
 
-test("the Profile fixtures expose the first metal layer at frame 9 and keep it through frame 11", async () => {
+test("Profile fixtures separate the stripe pair at 5–6 from bright metal at 9–11", async () => {
   const {vite, profile, materials} = await load();
   try {
     const comparison = new profile.ProfileComparison();
@@ -99,21 +99,39 @@ test("the Profile fixtures expose the first metal layer at frame 9 and keep it t
     const minimumRatio = materials.weakestMetalRatio(MATERIALS);
     assert.equal(minimumRatio, 1.4706);
     const evidence = samples.map((_, index) => profile.profileMetalEvidence(samples, index, minimumRatio));
-    // Frames 1-8: surface, smooth oxide, faint dark stripes (5-6) and a flat dark floor with a bright window rim (7-8).
-    assert.deepEqual(evidence.map(item => item.metalLike), [false, false, false, false, false, false, false, false, true, true, true]);
-    assert.deepEqual(evidence.flatMap((item, index) => item.onset ? [index + 1] : []), [9]);
+    assert.deepEqual(evidence.map(item => item.stripeAxis ?? "-"),
+      ["-", "-", "-", "-", "X", "X", "-", "-", "X", "X", "X"]);
+    assert.equal(evidence[4].confirmed, true);
+    assert.equal(evidence[5].stripeAxis, "X");
+    assert.ok(profile.profileSnapshotCandidateIndices(samples.slice(0, 6), []).includes(4));
+    const weak = samples[4], strong = samples[5];
+    const onset = pair => profile.profileMetalEvidenceSeries([samples[3], ...pair], minimumRatio)[1].confirmed;
+    assert.equal(onset([weak, weak]), false);
+    assert.equal(onset([weak, comparison.alignmentGap(), strong]), false);
+    assert.equal(onset([weak, {...strong, structure: {...strong.structure, stripeX: 0, stripeY: 6}}]), false);
+    const horizontal = [5, 6].map(n => {
+      const {gray, width, height} = decodePng(readFileSync(new URL(`${n}.png`, profileDirectory)));
+      // Preserve the same 120 × 71 signal window when transposing into the middle half.
+      const transposed = new Float64Array(height * 240);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) transposed[(x + 36) * height + y] = gray[y * width + x];
+      return comparison.measure(transposed, height, 240, {left: 34 / height, right: 105 / height});
+    });
+    assert.ok(horizontal[1].structure.stripeY > horizontal[0].structure.stripeY);
+    assert.equal(profile.profileMetalEvidenceSeries([samples[3], ...horizontal], minimumRatio)[1].stripeAxis, "Y");
+    assert.deepEqual(evidence.map(item => item.metalLike), [false, false, false, false, true, true, false, false, true, true, true]);
+    assert.deepEqual(evidence.flatMap((item, index) => item.onset ? [index + 1] : []), [5, 9]);
     assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
     const {profileLayerTypes, profileMetalNumbers, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     const layers = profileLayerTypes(evidence);
-    assert.deepEqual(layers, [...Array(6).fill("Oxide"), "DummyM", "DummyM", "Metal", "Metal", "Metal"]);
-    assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(8).fill(undefined), 8, 8, 8]);
+    assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "DummyM", "DummyM", "Metal", "Metal", "Metal"]);
+    assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(4).fill(undefined), 8, 8, undefined, undefined, 7, 7, 7]);
     const shifted = [samples[0], ...samples, ...samples.slice(6)];
     const repeated = profileLayerTypes(profile.profileMetalEvidenceSeries(shifted, minimumRatio));
     assert.deepEqual(repeated, ["Oxide", ...layers, ...layers.slice(6)]);
-    assert.deepEqual(profileMetalNumbers(repeated, 4).filter(n => n !== undefined), [4, 4, 4, 3, 3, 3]);
+    assert.deepEqual(profileMetalNumbers(repeated, 4).filter(n => n !== undefined), [4, 4, 3, 3, 3, 2, 2, 2]);
     for (const symbol of ["Al", "AU", "Pt", "Cu"]) assert.equal(savedLayerType(symbol, MATERIALS), "Metal");
     assert.equal(savedLayerType("Oxid", MATERIALS), "Oxide");
-    // Margins around the 1.47 threshold: the strongest non-metal frame stays well below it, metal frames well above.
+    // Margins around the 1.47 threshold: the strongest early frame stays well below it, metal frames well above.
     assert.ok(Math.max(...evidence.slice(0, 8).map(item => item.ratio)) < 1.35);
     assert.ok(Math.min(...evidence.slice(8).map(item => item.ratio)) > 1.7);
     // Absolute matching of the window median fails twice: the bare surface (frame 1, median 114) lands inside Al's
@@ -213,6 +231,98 @@ test("metal evidence for a whole plot matches per-frame evidence, including gaps
           assert.deepEqual(series[index], profileMetalEvidence(samples, index, ratio), `run ${run} frame ${index}`));
       }
     }
+  } finally {
+    await vite.close();
+  }
+});
+
+test("saved replay plots recover stripe layers from embedded or matching fixture pixels", async () => {
+  const {vite, profile} = await load();
+  const original = {window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch,
+    createImageBitmap: globalThis.createImageBitmap, Worker: globalThis.Worker};
+  try {
+    globalThis.Worker = undefined;
+    globalThis.window = {location: {hostname: "example.test"}, localStorage: {getItem: () => null}};
+    globalThis.createImageBitmap = async blob => {
+      const {width, height, gray} = decodePng(Buffer.from(await blob.arrayBuffer()));
+      const data = new Uint8ClampedArray(gray.length * 4);
+      gray.forEach((v, i) => {
+        data.fill(Math.round(v), 4 * i, 4 * i + 3);
+        data[4 * i + 3] = 255;
+      });
+      return {width, height, data, close() {}};
+    };
+    globalThis.document = {createElement: () => {
+      let bitmap;
+      return {getContext: () => ({drawImage(image) { bitmap = image; }, getImageData: () => bitmap})};
+    }};
+    const {loadSavedProfile} = await vite.ssrLoadModule("/src/lib/savedProfileLoader.ts");
+    const {profileLayerTypes} = await vite.ssrLoadModule("/src/lib/layerType.ts");
+    const samples = Array.from({length: 11}, (_, replayIndex) => {
+      const image = `${replayIndex + 1}.png`;
+      const file = readFileSync(new URL(image, profileDirectory));
+      const {width, height, gray} = decodePng(file);
+      const {structure: {floor, peak, brightFraction}, grayLevel} = new profile.ProfileComparison().measure(gray, width, height);
+      return {image, replayIndex, grayLevel, recordedDepthNM: null,
+        imageData: "data:image/png;base64," + file.toString("base64"),
+        structure: {floor, peak, brightFraction: Number(brightFraction.toFixed(2))}};
+    });
+    for (const format of ["embedded", "fixture", "legacy", "mismatch"]) {
+      const endpoint = "/saved/" + format;
+      const stored = structuredClone(samples);
+      if (format !== "embedded") stored.forEach(s => {delete s.imageData;});
+      if (format === "legacy") stored.forEach(s => {delete s.structure;});
+      let requests = 0;
+      globalThis.fetch = async path => {
+        if (path === endpoint) return Response.json({document: {samples: stored}});
+        requests++;
+        const name = path.split("/").at(-1);
+        return new Response(readFileSync(new URL(format === "mismatch" && name === "5.png" ? "1.png" : name, profileDirectory)));
+      };
+      const series = await loadSavedProfile({endpoint, headers: {}}, new AbortController().signal);
+      assert.equal(requests, format === "embedded" ? 0 : 11);
+      assert.deepEqual(series.samples.map(s => s.grayLevel), stored.map(s => s.grayLevel));
+      const layers = profileLayerTypes(profile.profileMetalEvidenceSeries(series.samples));
+      assert.deepEqual(layers.slice(4, 6), format === "mismatch" ? ["Oxide", "Oxide"] : ["Metal", "Metal"], format);
+      assert.deepEqual(layers.slice(8), ["Metal", "Metal", "Metal"]);
+    }
+  } finally {
+    Object.assign(globalThis, original);
+    await vite.close();
+  }
+});
+
+test("full-sequence X/Y scoring detects plateaus, fading layers, rotations and exits without gray jumps", async () => {
+  const {vite, profile} = await load();
+  try {
+    const {profileLayerTypes, profileMetalNumbers} = await vite.ssrLoadModule("/src/lib/layerType.ts");
+    const frame = (stripeX, stripeY, relief = 14) => ({
+      grayLevel: 80, contrastJump: 0, referenceRelativeGray: 0, referenceThreshold: 3, regions: [],
+      structure: {floor: 73, peak: 73 + relief, brightFraction: 0.5, stripeX, stripeY},
+    });
+    const flat = frame(0, 0), x = frame(5, 0), y = frame(0, 6), weakY = frame(0, 3, 8);
+    const sequence = [flat, x, x, x, y, y, weakY, flat, flat, y, weakY, flat, x, x, flat];
+    for (const replay of [false, true]) {
+      const samples = sequence.map((s, i) => replay
+        ? {...s, image: `scan-${100 + i}.png`, replayIndex: i, recordedDepthNM: null}
+        : {...s, pass: 100 + i, estimatedDepthNM: null});
+      const evidence = profile.profileMetalEvidenceSeries(samples);
+      assert.deepEqual(evidence.flatMap((v, i) => v.onset ? [i] : []), [1, 4, 9, 12]);
+      const layers = profileLayerTypes(evidence);
+      assert.deepEqual(layers, sequence.map(s => s === flat ? "Oxide" : "Metal"));
+      assert.deepEqual(profileMetalNumbers(layers, 8, evidence),
+        [undefined, 8, 8, 8, 7, 7, 7, undefined, undefined, 6, 6, undefined, 5, 5, undefined]);
+      assert.deepEqual(profile.profileSnapshotCandidateIndices(samples.slice(0, 4), []), []);
+      assert.deepEqual(profile.profileSnapshotCandidateIndices(samples.slice(0, 6), []), [4]);
+    }
+    const initial = profile.profileMetalEvidenceSeries([x, x, flat]);
+    assert.equal(initial[0].onset, false);
+    assert.deepEqual(profileLayerTypes(initial), ["Metal", "Metal", "Oxide"]);
+    for (const pair of [[x, y], [weakY, weakY], [x, profileGap(), x], [frame(6, 0, 5), frame(6, 0, 5)]]) {
+      const evidence = profile.profileMetalEvidenceSeries([flat, ...pair, flat]);
+      assert.ok(!evidence.some(v => v?.confirmed));
+    }
+    function profileGap() { return new profile.ProfileComparison().alignmentGap(); }
   } finally {
     await vite.close();
   }

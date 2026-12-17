@@ -54,7 +54,14 @@ function structure(value: unknown) {
   const floor = measurement(fields.floor, 0, 255);
   const peak = measurement(fields.peak, 0, 255);
   if (brightFraction === null || floor === null || peak === null || peak < floor) invalidDocument();
-  return {floor, peak, brightFraction};
+  const stripes: {stripeX?: number; stripeY?: number} = {};
+  for (const axis of ["stripeX", "stripeY"] as const) {
+    if (!(axis in fields)) continue;
+    const value = measurement(fields[axis], 0, 255);
+    if (value === null) invalidDocument();
+    stripes[axis] = value;
+  }
+  return {floor, peak, brightFraction, ...stripes};
 }
 
 function pngData(value: unknown, expectedWidth?: unknown, expectedHeight?: unknown): string {

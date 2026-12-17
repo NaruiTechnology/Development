@@ -18,14 +18,15 @@ export function savedLayerType(choice: string | undefined, materials: readonly B
     ? LayerType.Metal : "";
 }
 
-/** Confirmation belongs to the onset, even though it needs two later measurements. */
+/** Classify the first measured run without inventing an entry boundary. */
 export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | null)[]): LayerType[] {
   const layers: LayerType[] = [];
   let layer = LayerType.Oxide;
   for (const item of evidence) {
-    if (item?.onset && item.confirmed) {
+    if (item?.confirmed && (item.onset || item.previousMeasuredIndex === null)) {
       // Infer the dummy layer from up to two preceding measured non-metal samples.
-      let previous = item.previousMeasuredIndex;
+      // A short stripe transition does not establish a preceding dummy layer.
+      let previous = item.stripeAxis && !item.contrastConfirmed ? null : item.previousMeasuredIndex;
       for (let count = 0; count < 2 && previous !== null; count++) {
         const prior = evidence[previous];
         if (!prior || prior.metalLike) break;
@@ -43,11 +44,13 @@ export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | nul
   return layers;
 }
 
-/** Only a new metal run consumes a metal number. Gray jumps within it do not. */
-export function profileMetalNumbers(layers: readonly LayerType[], startMetal: number) {
+/** A confirmed change in stripe orientation can separate adjacent metal layers. */
+export function profileMetalNumbers(layers: readonly LayerType[], startMetal: number,
+  evidence?: readonly (ProfileMetalEvidence | null)[]) {
   let next = startMetal;
   let current: number | undefined;
-  return layers.map(layer => {
+  return layers.map((layer, index) => {
+    if (evidence?.[index]?.onset && evidence[index]?.confirmed) current = undefined;
     if (layer !== LayerType.Metal) current = undefined;
     else if (current === undefined && next > 0) current = next--;
     return current;

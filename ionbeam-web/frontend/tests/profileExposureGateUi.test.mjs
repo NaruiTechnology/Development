@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
-async function harness({replay = false, hasTransition = true} = {}) {
+async function harness({replay = false, hasTransition = true, profile = null} = {}) {
   const storage = new Map([
     ["ionbeam:selectedEquipmentId", "7"],
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({ id: 7, region: "Test region" })],
@@ -19,6 +19,9 @@ async function harness({replay = false, hasTransition = true} = {}) {
     ...sample, regions: [], referenceThreshold: 4, estimatedDepthNM: null,
     structure: {floor: 50, peak, brightFraction: 0.4},
   }));
+  if (profile) samples.splice(0, samples.length, ...profile.map(([grayLevel, floor, peak, stripeX], pass) => ({
+    ...samples[Math.min(pass, 2)], grayLevel, pass, structure: {floor, peak, brightFraction: 0.5, stripeX, stripeY: 0}
+  })));
   const calls = { profile: 0, replay: 0 };
   const plotContainer = {clientWidth: 640};
   let onPlotResize;
@@ -212,6 +215,48 @@ test("Create profile ON without detected transitions: Start continues without hi
     assert.match(exposure.error, /stop after gate/);
     assert.equal(exposure.profileHighlight, null);
     assert.equal(h.rows().length, 0);
+  } finally {
+    await act(async () => h.renderer.unmount());
+    await h.vite.close();
+  }
+});
+
+test("Layer Profile marks the stripe pair and keeps the fine Z-score trace aligned", async () => {
+  const h = await harness({profile: [
+    [114, 106, 123, 0], [84, 80, 90, 0], [80, 77, 85, 0], [80, 76, 83, 0],
+    [75, 70, 78, 3], [71, 60, 78, 7], [49, 47, 59, 0], [49, 47, 56, 0],
+    [63, 49, 88, 13], [72, 48, 93, 11], [80, 50, 100, 3],
+  ]});
+  try {
+    await h.resizePlot(460);
+    const chart = () => h.renderer.root.findByProps({className: "profile-gray"});
+    const plot = () => chart().findByProps({className: "profile-gray__plot"});
+    const bars = () => plot().findByProps({className: "profile-gray__change"}).findAllByType("rect");
+    assert.ok(plot().findAllByType("title").some(n => n.children.join("").includes("Repeated stripes along X")));
+    assert.equal(bars().length, 7);
+    assert.ok(bars()[0].props.height > 7 && bars()[1].props.height > 6);
+    function checkProfile() {
+      const path = plot().findByProps({className: "profile-gray__z-profile"});
+      assert.equal(path.props.strokeDasharray, "6 3 0.5 3");
+      const points = path.props.d.trim().split(/[ML]/).slice(1);
+      assert.equal(points.length, bars().length);
+      points.forEach((point, i) => {
+        const [cx, cy] = point.trim().split(" ").map(Number);
+        const {x, y, width, height} = bars()[i].props;
+        assert.ok(Math.abs(cx - (x + width / 2)) < 1e-6);
+        assert.ok(Math.abs(cy - (y < 166 ? y : y + height)) <= 1);
+      });
+    }
+    checkProfile();
+    const fine = chart().findAllByType("input").find(node => node.parent.children.includes("Expand ±0.5σ (8×)"));
+    await act(async () => fine.props.onChange({target: {checked: false}}));
+    await h.resizePlot(476);
+    checkProfile();
+    const mode = chart().findAllByType("select").find(node => node.props.value === "z");
+    await act(async () => mode.props.onChange({target: {value: "raw"}}));
+    await h.resizePlot(420);
+    assert.equal(bars().length, 10);
+    assert.equal(plot().findAllByProps({className: "profile-gray__z-profile"}).length, 0);
   } finally {
     await act(async () => h.renderer.unmount());
     await h.vite.close();

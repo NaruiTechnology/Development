@@ -1,3 +1,5 @@
+import { AUTO_LEVELS, ROI_GRAY_FULL_SCALE, ROI_GRAY_SAMPLE_SCALE, applyGrayLut, grayHistogram, grayLevelLut, resolveLevels } from "./displayLevels";
+import { sharpenGrayImage } from "./sharpenGray";
 import { scanAuthHeaders } from "./authIdentity";
 import { apiUrl } from "./backendUrl";
 import { nearestGrayMaterials, nearestMetalByRatio, type BrightnessMaterial } from "./materialGrayLookup";
@@ -34,6 +36,9 @@ export interface ProfileStructure {
   peak: number;
   /** Share of window pixels at or above the midpoint of floor and peak (raw samples, before scaling). */
   brightFraction: number;
+  /** Repeated ridge or valley prominence across columns and rows, in gray levels. */
+  stripeX?: number;
+  stripeY?: number;
 }
 
 export interface ProfileMeasurement extends ProfileContrast {
@@ -60,6 +65,40 @@ function median(values: number[]): number {
   return (sorted[middle] + sorted[Math.ceil(sorted.length / 2) - 1]) / 2;
 }
 
+// Project along each axis in three independent bands. Two separated bars must
+// each stand out from both shoulders in every band, rejecting rims and specks.
+function stripeProminence(values: number[], columns: number, vertical: boolean, toGray: (v: number) => number) {
+  const rows = values.length / columns;
+  const length = vertical ? columns : rows, cross = vertical ? rows : columns;
+  const bins = 24;
+  if (length < bins || cross < 12) return 0;
+  const sums = new Float64Array(3 * bins);
+  const counts = new Uint32Array(3 * bins);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      const band = Math.floor((vertical ? y : x) * 3 / cross);
+      const bin = Math.floor((vertical ? x : y) * bins / length);
+      const i = band * bins + bin;
+      sums[i] += values[y * columns + x];
+      counts[i]++;
+    }
+  }
+  const means = sums.map((v, i) => toGray(v / counts[i]));
+  let best = 0;
+  for (const sign of [-1, 1]) {
+    const strengths: number[] = [];
+    for (let i = 2; i < bins - 2; i++) {
+      let strength = Infinity;
+      for (let j = i; j < means.length; j += bins) {
+        strength = Math.min(strength, sign * (means[j] - means[j - 2]), sign * (means[j] - means[j + 2]));
+      }
+      for (let k = 0; k <= strengths.length - 4; k++) best = Math.max(best, Math.min(strength, strengths[k]));
+      strengths.push(strength);
+    }
+  }
+  return best;
+}
+
 function signalStructure(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
   top: number, bottom: number, toGray: (value: number) => number): ProfileStructure | undefined {
   const stride = Math.max(1, Math.ceil(width / MAX_ANALYSIS_SIDE));
@@ -71,13 +110,30 @@ function signalStructure(pixels: ArrayLike<number>, width: number, height: numbe
     for (let x = left; x < right; x += stride) values.push(pixels[y * width + x]);
   }
   if (values.length < 16) return undefined;
+  const columns = Math.ceil((right - left) / stride);
+  // Process a separate copy for geometry only. Never feed enhanced pixels
+  // back to the calibrated gray, contrast, Z-score or endpoint measurements.
+  const rgba = new Uint8ClampedArray(values.length * 4);
+  for (let i = 0; i < values.length; i++) {
+    const p = 4 * i;
+    rgba[p] = rgba[p + 1] = rgba[p + 2] = toGray(values[i]);
+    rgba[p + 3] = 255;
+  }
+  const levels = resolveLevels(grayHistogram(rgba), AUTO_LEVELS, ROI_GRAY_FULL_SCALE);
+  applyGrayLut(rgba, grayLevelLut(levels));
+  sharpenGrayImage(rgba, columns, values.length / columns, 50);
+  const enhanced = values.map((_, i) => rgba[4 * i]);
+  // Undo per-image gain for prominence comparisons across successive frames.
+  const restore = (v: number) => Math.round((levels.low + v * (levels.high - levels.low) / 255) / ROI_GRAY_SAMPLE_SCALE);
+  const stripeX = stripeProminence(enhanced, columns, true, restore);
+  const stripeY = stripeProminence(enhanced, columns, false, restore);
   values.sort((a, b) => a - b);
   const at = (fraction: number) => values[Math.floor(fraction * (values.length - 1))];
   const floor = at(STRUCTURE_FLOOR_PERCENTILE), peak = at(STRUCTURE_PEAK_PERCENTILE);
   const middle = (floor + peak) / 2;
   let bright = values.length;
   while (bright > 0 && values[bright - 1] >= middle) bright--;
-  return {floor: toGray(floor), peak: toGray(peak), brightFraction: (values.length - bright) / values.length};
+  return {stripeX, stripeY, floor: toGray(floor), peak: toGray(peak), brightFraction: (values.length - bright) / values.length};
 }
 
 function horizontalStrip(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
@@ -268,7 +324,10 @@ export function profileTransitionEvidence(samples: readonly ProfileSample[], ind
 export function profileSnapshotCandidateIndices(samples: readonly ProfileSample[], metalOnsets: readonly boolean[]): number[] {
   const candidates: number[] = [];
   for (let index = Math.max(0, samples.length - 2); index < samples.length; index++) {
-    if (metalOnsets[index] || profileTransitionEvidence(samples, index)) candidates.push(index);
+    const axis = stripePair(samples, index);
+    // Save a new stripe run once, not every pair along a plateau.
+    if (metalOnsets[index] || (axis && axis !== stripePair(samples, index - 1)) ||
+        profileTransitionEvidence(samples, index)) candidates.push(index);
   }
   return candidates;
 }
@@ -278,7 +337,7 @@ export interface ProfileMetalContrast {
   ratio: number;
   /** Peak minus floor in gray levels. */
   relief: number;
-  /** The ratio reaches the weakest metal and the window holds both a dark and a bright population. */
+  /** A single frame uses brightness. Sequence evidence also includes stripe structure. */
   metalLike: boolean;
 }
 
@@ -301,14 +360,51 @@ export function closestProfileMaterial(sample: ProfileSample | undefined, materi
 export interface ProfileMetalEvidence extends ProfileMetalContrast {
   /** Last frame with a usable metal-contrast measurement. */
   previousMeasuredIndex: number | null;
-  /** First metal-like frame after frames that were not. */
+  /** Entry from a nonmetal frame or a sustained change of stripe direction. */
   onset: boolean;
-  /** Both following measured frames also show metal-like contrast. */
+  /** Dominant direction of repeated spatial evidence. */
+  stripeAxis?: "X" | "Y";
+  /** Three consecutive brightness positives independently support this layer. */
+  contrastConfirmed: boolean;
+  /** Confirmation belongs to the first sample of the run. */
   confirmed: boolean;
 }
 
+type StripeAxis = "X" | "Y";
+
+// Score both projections for every measurement. Normalize stripe prominence and
+// histogram relief separately so neither can overwhelm the other.
+function stripeScore(sample: ProfileSample | undefined, axis: StripeAxis): number {
+  const s = sample?.structure;
+  if (!s || sample?.alignmentUnavailable ||
+      s.brightFraction < MIN_BRIGHT_FRACTION || s.brightFraction > MAX_BRIGHT_FRACTION) return 0;
+  const strength = (axis === "X" ? s.stripeX : s.stripeY) ?? 0;
+  const relief = s.peak - s.floor;
+  if (strength < 3 || relief < 8) return 0;
+  return 0.6 * Math.min(1, strength / 6) + 0.4 * Math.min(1, relief / MIN_METAL_RELIEF);
+}
+
+// Require support on the same axis, in either order. Two moderate but
+// persistent frames can also qualify. Do not bridge missing measurements.
+function stripePair(samples: readonly ProfileSample[], i: number): StripeAxis | undefined {
+  const a = samples[i], b = samples[i + 1];
+  if (!a?.structure || !b?.structure) return;
+  let best: StripeAxis | undefined;
+  let bestScore = 0;
+  for (const axis of ["X", "Y"] as const) {
+    const left = stripeScore(a, axis), right = stripeScore(b, axis);
+    if (Math.min(left, right) < 0.55) continue;
+    if (Math.max(left, right) < 0.9 && Math.min(left, right) < 0.8) continue;
+    if (left + right > bestScore) {
+      bestScore = left + right;
+      best = axis;
+    }
+  }
+  return best;
+}
+
 /**
- * Metal layer exposure is the frame where bright metal lines first stand out from the dark dielectric floor.
+ * Metal exposure can be supported by sustained brightness or repeated X/Y structure.
  * Frames without a measurement (alignment gaps, plots saved earlier) are skipped when looking for the preceding frame.
  */
 export function profileMetalEvidence(samples: readonly ProfileSample[], index: number,
@@ -320,6 +416,7 @@ export function profileMetalEvidence(samples: readonly ProfileSample[], index: n
 export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
   minimumRatio = DEFAULT_METAL_RATIO): (ProfileMetalEvidence | null)[] {
   const contrasts = samples.map(sample => profileMetalContrast(sample, minimumRatio));
+  const axes = samples.map((_, index) => stripePair(samples, index));
   const confirmed = new Array<boolean>(samples.length);
   let streak = 0;
   for (let index = samples.length - 1; index >= 0; index--) {
@@ -327,14 +424,23 @@ export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
     if (contrast) streak = contrast.metalLike ? streak + 1 : 0;
     confirmed[index] = streak >= 3;
   }
-  let previous: ProfileMetalContrast | null = null;
+  let previous: ProfileMetalEvidence | null = null;
   let previousMeasuredIndex: number | null = null;
   return contrasts.map((contrast, index) => {
     if (!contrast) return null;
-    const evidence: ProfileMetalEvidence = {...contrast, previousMeasuredIndex,
-      onset: contrast.metalLike && previous?.metalLike === false,
-      confirmed: confirmed[index]};
-    previous = contrast;
+    const stripeAxis = axes[index - 1] ?? axes[index];
+    // An axis change needs two non-overlapping pairs. A mixed frame alone
+    // must not split a continuous layer or consume another metal number.
+    const rotated = !!axes[index] && !axes[index - 1] && !!axes[index - 2] && axes[index - 2] !== axes[index];
+    const metalLike = contrast.metalLike || !!stripeAxis;
+    const onset = metalLike && (previous?.metalLike === false || rotated);
+    const initial = previousMeasuredIndex === null;
+    const stripeConfirmed = !!axes[index] && (initial || (onset && previousMeasuredIndex === index - 1));
+    const evidence: ProfileMetalEvidence = {...contrast, previousMeasuredIndex, metalLike,
+      ...(stripeAxis ? {stripeAxis} : {}),
+      onset, contrastConfirmed: confirmed[index],
+      confirmed: confirmed[index] || stripeConfirmed};
+    previous = evidence;
     previousMeasuredIndex = index;
     return evidence;
   });
@@ -371,6 +477,54 @@ async function pngPixels(blob: Blob, signal: AbortSignal) {
   } finally {
     bitmap.close();
   }
+}
+
+/** Restore missing geometry on old replay plots without changing the recorded signals. */
+export async function restoreReplayStructure(samples: ProfileSample[], signal: AbortSignal): Promise<boolean> {
+  const pending = samples.filter(sample => "image" in sample && !sample.alignmentUnavailable &&
+    sample.grayLevel != null && (sample.structure?.stripeX == null || sample.structure.stripeY == null));
+  if (!pending.length) return true;
+  if (typeof createImageBitmap !== "function") return false;
+  const measured = new Map<string, ProfileMeasurement>();
+  let complete = true;
+  for (const sample of pending) {
+    if (!("image" in sample)) continue;
+    signal.throwIfAborted();
+    const key = sample.imageData ?? sample.image;
+    try {
+      let frame = measured.get(key);
+      if (!frame) {
+        let blob: Blob;
+        if (sample.imageData) {
+          const prefix = "data:image/png;base64,";
+          if (!sample.imageData.startsWith(prefix)) return false;
+          const bytes = Uint8Array.from(atob(sample.imageData.slice(prefix.length)), c => c.charCodeAt(0));
+          blob = new Blob([bytes], {type: "image/png"});
+        } else {
+          const response = await profileResponse(`/${encodeURIComponent(sample.image)}`, signal);
+          blob = await response.blob();
+        }
+        const {gray, width, height} = await pngPixels(blob, signal);
+        frame = new ProfileComparison().measure(gray, width, height);
+        measured.set(key, frame);
+      }
+      const old = sample.structure, current = frame.structure;
+      // Filenames may be reused. Check the saved signal and all available
+      // distribution measurements, allowing for two-decimal storage.
+      if (!current || frame.grayLevel !== sample.grayLevel || (old &&
+          (old.floor !== current.floor || old.peak !== current.peak ||
+            Math.abs(old.brightFraction - current.brightFraction) > 0.00501))) {
+        complete = false;
+        continue;
+      }
+      sample.structure = old ? {...old, stripeX: current.stripeX, stripeY: current.stripeY} : current;
+    } catch {
+      signal.throwIfAborted();
+      // A missing or undecodable PNG must not prevent opening a saved plot.
+      complete = false;
+    }
+  }
+  return complete;
 }
 
 async function fixtureFrame(response: Response, signal: AbortSignal) {

@@ -1,3 +1,4 @@
+import {restoreReplayStructure} from "./profileGray";
 import {fetchSavedProfile, type ProfileSeries, type SavedProfileRequest, type SavedProfileResponse,
   type SavedProfileResult} from "./profileSeries";
 import type {SavedProfileWorkerRequest, SavedProfileWorkerResult} from "../workers/savedProfile.worker";
@@ -76,8 +77,12 @@ export async function loadSavedProfile(request: SavedProfileRequest, signal: Abo
     // The server answered for a version this tab no longer holds; read the plot in full.
     return loadSavedProfile({endpoint: request.endpoint, headers: request.headers}, signal);
   }
+  // Decode on the main thread where the same canvas path as live replay is available.
+  // A 304 can reuse the repaired series, but incomplete repairs must remain retryable.
+  const complete = !result.series || await restoreReplayStructure(result.series.samples, signal);
+  signal.throwIfAborted();
   remembered.delete(request.endpoint);
-  if (result.series && result.version) {
+  if (complete && result.series && result.version) {
     remembered.set(request.endpoint, {version: result.version, series: result.series});
     if (remembered.size > REMEMBERED_PLOTS) remembered.delete(remembered.keys().next().value!);
   }
