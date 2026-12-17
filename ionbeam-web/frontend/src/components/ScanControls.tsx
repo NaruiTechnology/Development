@@ -1619,7 +1619,11 @@ export function ScanControls({
       .then(async (r) => {
         const data = (await r.json().catch(() => null)) as EquipmentResponse | null;
         if (!r.ok || !data?.ok) throw new Error(`equipment: HTTP ${r.status}`);
-        return Array.isArray(data.equipment) ? data.equipment : [];
+        if (!Array.isArray(data.equipment)) return [];
+        return data.equipment.filter(row =>
+          row?.id != null && Number.isSafeInteger(row.id) && row.id > 0 &&
+          typeof row.name === "string" && row.name.trim().length > 0
+        );
       })
       .then((rows) => {
         if (cancelled) return;

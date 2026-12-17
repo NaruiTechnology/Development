@@ -204,6 +204,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/store/statusSlice.ts',
     'Development/ionbeam-web/frontend/src/types/api.ts',
     'Development/ionbeam-web/frontend/src/App.tsx',
+    'Development/ionbeam-web/frontend/src/components/ScanControls.tsx',
     'Development/ionbeam-web/frontend/src/components/ProcessingPatternsPanel.tsx',
     'Development/ionbeam-web/frontend/src/components/ProcessingWorkflowPanel.tsx',
     'Development/ionbeam-web/frontend/src/components/CustomPatternsCard.tsx',

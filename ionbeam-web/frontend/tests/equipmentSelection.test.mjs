@@ -14,6 +14,9 @@ test("Scan restores the region and equipment after remounting", async () => {
   const storage = new Map([[idKey, "3"]]);
   let equipment = [
     { id: 3, name: "Beijing 1", site: beijing },
+    { id: 6, name: "   ", site: shanghai },
+    { id: 7, name: "", site: shanghai },
+    { id: 8, name: null, site: shanghai },
     { id: 4, name: "Shanghai 1", site: shanghai },
     { id: 5, name: "Shanghai 2", site: shanghai },
   ];
@@ -53,6 +56,9 @@ test("Scan restores the region and equipment after remounting", async () => {
     await remount();
     assert.deepEqual(selectedValues(), [beijing, "3"], "restore an older equipment-only preference");
     await select(0, shanghai);
+    assert.deepEqual(selectedValues(), [shanghai, "4"]);
+    assert.deepEqual(selectors()[1].findAllByType("option").map(option => option.children.join("")),
+      ["Shanghai 1", "Shanghai 2"]);
     await select(1, "5");
     assert.equal(storage.get(idKey), "5");
     assert.deepEqual(JSON.parse(storage.get(regionKey)), {id: 5, region: shanghai});
