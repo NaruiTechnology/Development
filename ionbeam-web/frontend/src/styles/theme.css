@@ -7659,6 +7659,12 @@ body {
   transition: transform .15s ease;
 }
 
+.save-results-card > .card__header > .card__collapse-btn {
+  width: 100%;
+  justify-content: space-between;
+  font: inherit;
+}
+
 .card__collapse-btn:disabled {
   opacity: .4;
   cursor: not-allowed;
@@ -9202,14 +9208,14 @@ body {
 }
 .profile-gray__saved-level-line,
 .profile-gray__saved-line { fill: none; stroke: #ff7878; stroke-width: 2.2; vector-effect: non-scaling-stroke; }
-.profile-gray__saved-level-line, .profile-gray__limit { opacity: .65; }
-.profile-gray__saved-level-line { stroke-width: 1.5; stroke-dasharray: 3 3; }
+.profile-gray__saved-level-line, .profile-gray__limit { opacity: .65; stroke-width: 1px; }
+.profile-gray__saved-level-line { stroke-dasharray: 3 3; }
 .profile-gray__saved-line { opacity: .9; }
 
 .profile-gray__level-line { fill: none; stroke: var(--c-success); stroke-width: 3; filter: drop-shadow(0 0 1.5px var(--c-bg-elev)); vector-effect: non-scaling-stroke; }
 .profile-gray__level-ticks { fill: var(--c-success); }
 .profile-gray__level-legend { color: var(--c-success); }
-.profile-gray__limit { fill: none; stroke: #cbd5e1; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.profile-gray__limit { fill: none; stroke: #cbd5e1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .profile-gray__marker { color: var(--c-warn); }
 .profile-gray__marker path { stroke: currentColor; stroke-dasharray: 3 3; }
 .profile-gray__marker circle { fill: currentColor; }

@@ -2137,20 +2137,20 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
                   </WorkspaceProvider>
                   {activeTopTab === "scan" && <div className="card save-results-card">
                     <div className="card__header">
-                      <span className="card__title">{t("card.runReport")}</span>
                       <button
                         type="button"
                         className="card__collapse-btn"
-                        disabled={previewMode}
+                        aria-controls="scan-save-results"
                         aria-expanded={!saveResultsCollapsed}
                         aria-label={saveResultsCollapsed ? t("saveResults.expand") : t("saveResults.collapse")}
                         title={saveResultsCollapsed ? t("saveResults.expand") : t("saveResults.collapse")}
                         onClick={() => setSaveResultsCollapsed((collapsed) => !collapsed)}
                       >
+                        <span className="card__title">{t("card.runReport")}</span>
                         <Icon name="chevronDown" />
                       </button>
                     </div>
-                    <div hidden={saveResultsCollapsed}>
+                    <div id="scan-save-results" hidden={saveResultsCollapsed}>
                       <ValidationPanel
                         disabled={panelDisabled}
                         previewMode={previewMode}
