@@ -32,18 +32,20 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
     onImageRecognitionOpenChange?.(next);
   };
 
+  const profileSettings = <div className="pattern-profile-panel__controls">
+    <PatternTechnologyNode patternKey={stairCut ? null : selectedPattern?.key ?? null} disabled={locked} />
+    <label className="checkbox vacuum-switch app-switch">
+      <input type="checkbox" role="switch" aria-label={t("processing.profileCreation.label")}
+        checked={createProfile} disabled={locked}
+        onChange={event => dispatch(setProfileCreation(event.target.checked))} />
+      <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+      <span>{t("processing.profileCreation.label")}</span>
+    </label>
+  </div>;
+
   return <div className="pattern-profile-panel">
     {children}
-    <div className="pattern-profile-panel__controls">
-      <PatternTechnologyNode patternKey={stairCut ? null : selectedPattern?.key ?? null} disabled={locked} />
-      <label className="checkbox vacuum-switch app-switch">
-        <input type="checkbox" role="switch" aria-label={t("processing.profileCreation.label")}
-          checked={createProfile} disabled={locked}
-          onChange={event => dispatch(setProfileCreation(event.target.checked))} />
-        <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
-        <span>{t("processing.profileCreation.label")}</span>
-      </label>
-    </div>
+    {profileSettings}
     {imageRecognition && <section className="pattern-profile-panel__recognition">
       <div className="pattern-profile-panel__recognition-header">
         <button type="button" className="pattern-profile-panel__recognition-toggle"

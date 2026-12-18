@@ -1828,7 +1828,7 @@ export const en = {
   "processing.customPatterns.profileRecipeDepthUnavailable": "Load the Profile recipe, spot-size lookup, and removal rate.",
   "processing.customPatterns.profileRecipeDepthNote": "Unrecorded depths use the current Profile recipe and assume one pass per frame in replay order.",
   "processing.customPatterns.profileFirstFrameDepth": "First replay frame (nm)",
-  "processing.customPatterns.profileFrameDepthStep": "Change per frame (nm)",
+  "processing.customPatterns.profileFrameDepthStep": "Change / frame (nm)",
   "processing.customPatterns.profileDepthStepHelp": "Enter a known spacing for evenly spaced frames. Use a negative step if depth decreases in replay order.",
   "processing.technicalNode.label": "Tech node",
   "processing.customPatterns.profileLiveDepthNote": "Depth is estimated from completed passes and the recipe removal rate.",

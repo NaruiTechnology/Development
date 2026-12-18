@@ -232,7 +232,13 @@ test("Layer Profile marks the stripe pair and keeps the fine Z-score trace align
     const chart = () => h.renderer.root.findByProps({className: "profile-gray"});
     const plot = () => chart().findByProps({className: "profile-gray__plot"});
     const bars = () => plot().findByProps({className: "profile-gray__change"}).findAllByType("rect");
+    const controls = () => chart().findByProps({className: "profile-gray__plot-controls"});
     assert.ok(plot().findAllByType("title").some(n => n.children.join("").includes("Repeated stripes along X")));
+    assert.ok(controls().findAllByType("select").some(select => select.props.value === "auto"), "Auto scale is the default");
+    const rawMode = controls().findAllByType("select").find(select => select.props.value === "raw");
+    assert.ok(rawMode, "Raw ΔGray is the default");
+    await act(async () => rawMode.props.onChange({target: {value: "z"}}));
+    await h.resizePlot(460);
     assert.equal(bars().length, 7);
     assert.ok(bars()[0].props.height > 7 && bars()[1].props.height > 6);
     function checkProfile() {
@@ -252,8 +258,8 @@ test("Layer Profile marks the stripe pair and keeps the fine Z-score trace align
     await act(async () => fine.props.onChange({target: {checked: false}}));
     await h.resizePlot(476);
     checkProfile();
-    const mode = chart().findAllByType("select").find(node => node.props.value === "z");
-    await act(async () => mode.props.onChange({target: {value: "raw"}}));
+    const zMode = controls().findAllByType("select").find(node => node.props.value === "z");
+    await act(async () => zMode.props.onChange({target: {value: "raw"}}));
     await h.resizePlot(420);
     assert.equal(bars().length, 10);
     assert.equal(plot().findAllByProps({className: "profile-gray__z-profile"}).length, 0);

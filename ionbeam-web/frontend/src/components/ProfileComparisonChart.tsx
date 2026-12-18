@@ -565,7 +565,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const hasMetal = plottedRows.some(row => row.metal?.metalLike)
     || (savedSeries !== null && liveMetalEvidence.slice(livePlotStart, livePlotEnd).some(item => item?.metalLike));
   const savedPlotStart = savedWindowEnd - savedPlotSamples.length;
-  const [mode, setMode] = useState("z");
+  const [mode, setMode] = useState("corrected");
   const [scale, setScale] = useState("auto");
   const [fine, setFine] = useState(true);
   const normalized = mode === "z";
@@ -1019,13 +1019,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               pass: boundary.pass})}
           </option>)}
         </select></label>
-        <button type="button" className="profile-gray__image-toggle" aria-expanded={savedImageExpanded}
-          aria-controls={`${chartId}-saved-image`} disabled={!selectedBoundary}
-          aria-label={t(savedImageExpanded ? "processing.customPatterns.profileHideSavedImage" : "processing.customPatterns.profileShowSavedImage")}
-          title={t(savedImageExpanded ? "processing.customPatterns.profileHideSavedImage" : "processing.customPatterns.profileShowSavedImage")}
-          onClick={() => setSavedImageExpanded(value => !value)}>
-          <Icon name={savedImageExpanded ? "eye" : "eyeOff"} />
-        </button>
         </div>
         {simulatedProfile && selectedBoundary && stopPass !== undefined && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
@@ -1034,6 +1027,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </small>}
         {selectedBoundary && <LayerControl key={selectedBoundary.pass}
           imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
+          onToggleImage={() => setSavedImageExpanded(value => !value)}
           image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
           zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
           onZoomChange={zoom => {
@@ -1085,19 +1079,29 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {lastPlottedSample && "pass" in lastPlottedSample && lastPlottedSample.cumulativeDose != null &&
         <span>{t("processing.profileCreation.nominalDose")}: {lastPlottedSample.cumulativeDose.toLocaleString(undefined, {maximumSignificantDigits: 4})} nC/µm²</span>}
     </figcaption>
-    <div className="profile-gray__actions">
-      <select className="select" aria-label={t("processing.customPatterns.profileGrayLevel")}
+    <DeferredProfilePlot render={renderPlot} />
+    <div className="profile-gray__plot-controls">
+      <select className="select profile-gray__scale-select" aria-label={t("processing.customPatterns.profileGrayLevel")}
+        title={scale === "auto" ? t("processing.customPatterns.profileAutoScale") : scale === "percent" ? "0–100%" : "0–255"}
         value={scale} onChange={e => setScale(e.target.value)}>
         <option value="auto">{t("processing.customPatterns.profileAutoScale")}</option>
         <option value="percent">0–100%</option>
         <option value="full">0–255</option>
       </select>
-      <select className="select" aria-label={t("processing.customPatterns.profileContrastJump")}
+      <select className="select profile-gray__mode-select" aria-label={t("processing.customPatterns.profileContrastJump")}
+        title={mode === "z" ? t("processing.customPatterns.profileZScore") : mode === "corrected"
+          ? t("processing.customPatterns.profileCorrected") : changeLabel}
         value={mode} onChange={e => setMode(e.target.value)}>
         <option value="z">{t("processing.customPatterns.profileZScore")}</option>
         <option value="raw">{changeLabel}</option>
         <option value="corrected">{t("processing.customPatterns.profileCorrected")}</option>
       </select>
+      {replay && <label className="profile-gray__plot-depth" onBlur={() => {if (enteredDepthStep?.trim() === "") setDepthStep(null);}}>
+        <span>{t("processing.customPatterns.profileFrameDepthStep")}</span>
+        <NumberStepperInput step={0.001} fractionDigits={3} value={depthStep}
+          ariaLabel={t("processing.customPatterns.profileFrameDepthStep")}
+          onValueChange={setDepthStep} />
+      </label>}
       {normalized && <label className="checkbox">
         <input type="checkbox" checked={fine} onChange={event => setFine(event.target.checked)} />
         {t("processing.customPatterns.profileFineScale")}
@@ -1107,7 +1111,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {saved.every(v => v === null) && live.every(v => v === null)
         ? t("processing.customPatterns.profileWarmup") : t("processing.customPatterns.profileSigmaHelp")}
     </small>}
-    <DeferredProfilePlot render={renderPlot} />
     {allSamples.length > PLOT_WINDOW && <div className="profile-gray__actions">
       <button type="button" className="btn" disabled={start === 0}
         onClick={() => setWindowEnd(start)}>{t("processing.customPatterns.profileEarlier")}</button>
@@ -1228,12 +1231,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             <output aria-label={t("processing.customPatterns.profileFirstFrameDepth")}>{formatDepth(depthNM(allSamples[0]))}</output>
           </span>
         </div>
-        <label onBlur={() => {if (enteredDepthStep?.trim() === "") setDepthStep(null);}}>
-          {t("processing.customPatterns.profileFrameDepthStep")}
-          <NumberStepperInput step={0.001} fractionDigits={3} value={depthStep}
-            ariaLabel={t("processing.customPatterns.profileFrameDepthStep")}
-            onValueChange={setDepthStep} />
-        </label>
       </div>
       <small>{t("processing.customPatterns.profileDepthStepHelp")}</small>
       {usingRecipe && <small className="profile-gray__depth-note">
