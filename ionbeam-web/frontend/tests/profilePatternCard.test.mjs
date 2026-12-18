@@ -124,6 +124,7 @@ test("Advanced appends a separate Solid Box Profile with its own depth and contr
     assert.equal(profilePlan.node.exposure.material, "Si");
     assert.equal(profilePlan.node.exposure.removalRate, 0.27);
     const chart = renderer.root.findByProps({ className: "profile-gray__plot" });
+    assert.equal(renderer.root.findByProps({ className: "profile-gray" }).findByType("figcaption").props.hidden, true);
     assert.equal(chart.findAllByProps({ className: "profile-gray__marker profile-gray__saved-marker" }).length, 1,
       "drawing a Profile ROI renders transition markers from saved history");
     assert.equal(chart.findByProps({ className: "profile-gray__metal-label" }).children.join(""), "Pass 1");

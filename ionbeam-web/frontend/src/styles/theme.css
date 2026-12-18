@@ -9167,7 +9167,7 @@ body {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.profile-gray figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.profile-gray figcaption:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .profile-gray__last-sample { margin-inline-start: auto; }
 .profile-gray__saved-label,
 .profile-gray__saved-legend { color: #ff6969; opacity: .62; }

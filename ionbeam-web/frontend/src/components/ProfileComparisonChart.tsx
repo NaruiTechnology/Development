@@ -1068,7 +1068,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     {!hasScope && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileSelectScope")}</small>}
     {(samples.length > 0 || savedPlotSamples.length > 0) &&
     <figure className="profile-gray">
-    <figcaption>
+    <figcaption hidden={Boolean(savedSeries) && livePlotSamples.length === 0}>
       {savedSeries && <span className="profile-gray__saved-label">{t("processing.customPatterns.profileSavedPlot")}</span>}
       {savedSeries && livePlotSamples.length > 0 &&
         <span className="profile-gray__live-label">{t("processing.customPatterns.profileLivePlot")}</span>}
