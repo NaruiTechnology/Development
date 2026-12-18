@@ -8566,6 +8566,29 @@ body {
 
 .image-panel-grid:not(.image-panel-grid--1) .canvas-stage .level-wedge__plot { min-height: 32px; }
 
+/* Two panes side by side: the square canvas is limited by pane width, so a stage that fills the card's full
+   height only adds blank bands above and below it. Let the grid and stage hug their content instead: the stage
+   becomes an inline-size container (no cqh), and the canvas edge comes from its width, capped by the viewport. */
+.image-panel-grid.image-panel-grid--2 {
+  flex: 0 0 auto;
+  align-content: start;
+}
+
+.image-panel-grid.image-panel-grid--2 .image-panel-grid__label { box-sizing: border-box; min-height: 30px; }
+
+.image-panel-grid.image-panel-grid--2 .canvas-stage {
+  --split-canvas-size: max(0px, min(calc(100cqw - var(--split-wedge-space)), max(240px, calc(100dvh - 320px))));
+  flex: 0 0 auto;
+  height: auto;
+  align-items: flex-start;
+  container-type: inline-size;
+}
+
+.image-panel-grid.image-panel-grid--2 .canvas-stage > :is(.canvas-frame, .roi-canvas-frame),
+.image-panel-grid.image-panel-grid--2 .canvas-stage > :is(.level-wedge, .roi-contrast-single, .milling-contrast-split) {
+  align-self: flex-start;
+}
+
 /* In split layouts the contrast/sharpness panel is exactly as tall as its canvas, which can
    be short. Query the panel's own height and compact its chrome so nothing is clipped. */
 .image-panel-grid:not(.image-panel-grid--1) .canvas-stage > :is(.level-wedge, .roi-contrast-single, .milling-contrast-split) {
