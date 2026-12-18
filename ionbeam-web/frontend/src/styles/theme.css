@@ -9273,9 +9273,14 @@ body {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--c-accent) 48%, var(--c-border));
   border-radius: var(--r-md);
+  display: flow-root;
   background: color-mix(in srgb, var(--c-bg-elev) 86%, var(--c-accent) 14%);
 }
+/* A float takes the legend out of the fieldset's border-straddling "rendered legend" layout, so the header sits
+   inside the border instead of overhanging the top/right edges. */
 .profile-gray__layer-profile > legend {
+  float: left;
+  border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
   display: flex;
   width: 100%;
   box-sizing: border-box;
@@ -9291,7 +9296,7 @@ body {
 }
 .profile-gray__layer-profile > legend > .card__collapse-btn { margin-left: auto; }
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
-.profile-gray__layer-profile-body { padding: 8px; }
+.profile-gray__layer-profile-body { clear: both; padding: 8px; }
 .profile-gray__footer { align-items: center; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--c-border); }
 .profile-gray__controller {
   align-items: center;
@@ -9321,17 +9326,41 @@ body {
 .profile-gray__image-toggle > .icon { width: 1.5em; height: 1.5em; }
 .profile-gray__image-toggle[aria-expanded="false"] { color: gray; }
 .profile-gray__image-toggle:disabled { opacity: .45; cursor: default; }
-.layer-control__saved-card { margin: 6px 0; border: 1px solid var(--c-border); border-radius: var(--r-md); }
-.layer-control__saved-title { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 6px 8px; border: 0; background: transparent; color: var(--c-text-dim); font: inherit; font-size: 11px; font-weight: 600; text-align: left; cursor: pointer; }
-.layer-control__saved-card > div:not(.layer-control__saved-title) { padding: 0 6px 6px; }
+.layer-control__saved-card { margin: 6px 0; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
+.layer-control__saved-title {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  box-sizing: border-box;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  background: var(--c-card-header-bg);
+  color: var(--c-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.layer-control__saved-title:hover { color: var(--c-accent); background: var(--c-btn-hover); }
+.layer-control__saved-title:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.layer-control__saved-title .icon { width: 16px; height: 16px; flex: 0 0 16px; transition: transform .15s ease; }
+.layer-control__saved-title[aria-expanded="true"] { border-bottom: 1px solid var(--c-border); }
+.layer-control__saved-title[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.layer-control__saved-card > div:not(.layer-control__saved-title) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 12px 12px; }
 
 .profile-gray__controller-fields {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(58px, 1fr) minmax(58px, 1fr) 58px;
   align-items: end;
-  justify-content: space-between;
-  gap: 4px;
-  flex: 1 1 100%;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
+  background: transparent;
+  color: var(--c-text);
 }
 .profile-gray__controller-fields > label {
   display: grid;
@@ -9340,8 +9369,9 @@ body {
   gap: 3px;
   min-width: 0;
   color: var(--c-text);
-  font-size: 10px;
-  line-height: 1.2;
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 500;
 }
 .profile-gray__controller-spinner {
   width: 100%;
