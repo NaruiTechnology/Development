@@ -41,7 +41,33 @@ export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | nul
     }
     layers.push(layer);
   }
-  return layers;
+  return forbidDummyBetweenMetals(layers);
+}
+
+/**
+ * Layer-order constraint: the layer in front of a metal layer is Oxide or DummyM, and mostly Oxide.
+ * DummyM may only sit in front of the first metal layer. Between two metal layers it is forbidden,
+ * so a DummyM run there is amended to Oxide.
+ */
+function forbidDummyBetweenMetals(layers: LayerType[]): LayerType[] {
+  const first = layers.indexOf(LayerType.Metal);
+  const last = layers.lastIndexOf(LayerType.Metal);
+  return layers.map((layer, index) =>
+    layer === LayerType.DummyM && index > first && index < last && first >= 0 ? LayerType.Oxide : layer);
+}
+
+export interface LayerRun {layer: LayerType | ""; first: number; last: number}
+
+/** Group consecutive frames of the same layer type so the plot can draw one band per layer. */
+export function layerRuns(layers: readonly (LayerType | "" | undefined)[]): LayerRun[] {
+  const runs: LayerRun[] = [];
+  layers.forEach((value, index) => {
+    const layer = value ?? "";
+    const run = runs.at(-1);
+    if (run && run.layer === layer) run.last = index;
+    else runs.push({layer, first: index, last: index});
+  });
+  return runs;
 }
 
 /** A confirmed change in stripe orientation can separate adjacent metal layers. */

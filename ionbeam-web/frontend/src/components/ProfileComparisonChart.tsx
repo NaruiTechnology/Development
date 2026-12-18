@@ -11,7 +11,7 @@ import { useTranslation } from "../i18n";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
-import { LayerType, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
+import { LayerType, layerRuns, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
 import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
@@ -570,7 +570,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [fine, setFine] = useState(true);
   const normalized = mode === "z";
   const corrected = mode === "corrected";
-  const colors = ["#94a3b8", "#429eff", "#ffc536", "#ff5757"];
+  const colors = ["#bac6d6", "#46b1ff", "#ffd43f", "#ff5d63"];
   const changeLabel = t("processing.customPatterns.profileRawJump");
   const [low, high] = useMemo(() => {
     let min = Infinity, max = -Infinity;
@@ -671,7 +671,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           const cy = y(value);
           return <g key={index}>
             <rect x={cx - width / 2} y={Math.min(cy, 166)} width={width}
-              height={Math.max(1, Math.abs(cy - 166))} fill={color} fillOpacity={both && isSaved ? 0.45 : 1}>
+              height={Math.max(1, Math.abs(cy - 166))} fill={color} fillOpacity={both && isSaved ? 0.75 : 1}>
               <title>{`${sampleName(rows[index])} · ${signed(value)}`}</title>
             </rect>
             {step >= (both ? 76 : 32) && magnitude >= (normalized ? 0 : range * 0.25) &&
@@ -682,7 +682,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         })}
         {profile && <path className="profile-gray__z-profile" d={profile} fill="none"
           stroke={both && isSaved ? "#ff8282" : "var(--c-text)"}
-          strokeWidth={1.7} strokeDasharray="6 3 0.5 3" strokeLinecap="round"
+          strokeWidth={2} strokeDasharray="6 3 0.5 3" strokeLinecap="round"
           strokeLinejoin="round" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
       </g>;
     }
@@ -793,6 +793,31 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </g>;
       });
     };
+    // One band per layer run, with a square pattern for DummyM.
+    const bandId = chartId.replace(/[^\w-]/g, "");
+    const layerBands = () => {
+      const count = samples.length;
+      if (!count) return null;
+      const half = (plotEnd - plotStart) / Math.max(1, count - 1) / 2;
+      const known = new Set<string>(Object.values(LayerType));
+      const values = samples.map(sample => {
+        const value = materialChoice(sample).value;
+        return known.has(value) ? value as LayerType : "";
+      });
+      return layerRuns(values).map(run => {
+        if (!run.layer) return null;
+        const left = Math.max(0, x(run.first) - half), right = Math.min(plotWidth, x(run.last) + half);
+        const first = samples[run.first], last = samples[run.last];
+        const metalNumber = run.layer === LayerType.Metal ? metalNumberForSample(first) : undefined;
+        const name = metalNumber === undefined ? run.layer : `Metal (M ${metalNumber})`;
+        const frames = run.first === run.last ? sampleId(first) : `${sampleId(first)}–${sampleId(last)}`;
+        return <g key={`${run.layer}-${run.first}`} className={`profile-gray__layer-band profile-gray__layer-band--${run.layer.toLowerCase()}`}>
+          <title>{`${name} · ${frames}`}</title>
+          <rect className="profile-gray__layer-fill" x={left} y={12} width={right - left} height={200}
+            fill={run.layer === LayerType.DummyM ? `url(#${bandId}-dummy)` : undefined} />
+        </g>;
+      });
+    };
     const plotTop = hasMetal ? -20 : 0;
     const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
       const absoluteIndex = livePlotStart + index;
@@ -812,6 +837,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return (
       <svg viewBox={`0 ${plotTop} ${plotWidth} ${246 + ratioHeight + extraHeight - plotTop}`}
         role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
+        <defs>
+          <pattern id={`${bandId}-dummy`} width="8" height="8" patternUnits="userSpaceOnUse">
+            <rect className="profile-gray__dummy-square" x="1.5" y="1.5" width="5" height="5" />
+            <path className="profile-gray__dummy-hatch" d="M1.5 6.5L6.5 1.5" />
+          </pattern>
+        </defs>
+        {layerBands()}
         {metalWindow(plottedRows, x, start)}
         {metalWindow(liveMetalRows, liveX, livePlotStart)}
         <path className="profile-gray__grid"
@@ -1131,6 +1163,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <span className="profile-gray__marker profile-gray__marker--regional"
         title={t("processing.customPatterns.profileRegionalBoundaryHelp")}>
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
+      {samples.length > 0 && <>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--oxide"><span aria-hidden="true">▮</span> {LayerType.Oxide}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym">▦ {LayerType.DummyM}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--metal"><span aria-hidden="true">▮</span> {LayerType.Metal}</span>
+      </>}
       {hasMetal && <>
         <span className="profile-gray__metal" title={t("processing.customPatterns.profileMetalLikeHelp")}>
           <span aria-hidden="true">━</span> {t("processing.customPatterns.profileMetalLike")}</span>
