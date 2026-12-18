@@ -273,6 +273,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileConfirmedScore": "已确认 · 阈值的 {score} 倍",
   "processing.customPatterns.profileAlignmentGap": "漂移校正后的采集窗口超出扫描视场。剖面检测将使用新的基准帧恢复比较。",
   "processing.customPatterns.profileRegionalStep": "最强局部阶跃 {value} · {tiles} 个区域支持",
+  "processing.customPatterns.profilePreviewFrame": "帧",
   "processing.customPatterns.profileTargetBoundary": "目标灰度界面",
   "processing.customPatterns.profileViewSavedImage": "查看已保存图像",
   "processing.customPatterns.profileShowSavedImage": "显示已保存图像",

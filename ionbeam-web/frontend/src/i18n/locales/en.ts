@@ -1789,6 +1789,7 @@ export const en = {
   "processing.customPatterns.profileConfirmedScore": "Confirmed · {score}× limit",
   "processing.customPatterns.profileAlignmentGap": "A drift-corrected capture fell outside the scan field. The next usable frame starts a new baseline.",
   "processing.customPatterns.profileRegionalStep": "Strongest regional step {value} · {tiles} supporting regions",
+  "processing.customPatterns.profilePreviewFrame": "Frame",
   "processing.customPatterns.profileTargetBoundary": "Target gray boundary",
   "processing.customPatterns.profileViewSavedImage": "View saved image",
   "processing.customPatterns.profileShowSavedImage": "Show saved image",

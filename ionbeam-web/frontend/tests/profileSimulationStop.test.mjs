@@ -112,9 +112,10 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
       React.createElement(Harness), React.createElement(ProfileComparisonChart, {patternKey: "profile"}))));
     await act(async () => {await new Promise(resolve => setTimeout(resolve, 80));});
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
-    const option = target.findAllByType("option").find(node => node.children.join("").includes("pass 4"));
+    const option = target.findAllByType("option").find(node => node.children.join("").includes("Frame 5"));
     assert.ok(option);
     await act(async () => target.props.onChange({target: {value: String(option.props.value)}}));
+    assert.equal(renderer.root.findByProps({"aria-label": "Frame"}).props.value, "5");
     const stopLabel = () => renderer.root.findByProps({className: "profile-gray__stop"}).children.join("");
     assert.equal(stopLabel(), "Stop after pass 5 (4 + 1)");
     vectors = 0;

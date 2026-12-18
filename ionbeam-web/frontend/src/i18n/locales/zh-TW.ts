@@ -281,6 +281,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileConfirmedScore": "已確認 · 閾值的 {score} 倍",
   "processing.customPatterns.profileAlignmentGap": "漂移校正後的擷取視窗超出掃描視野。剖面偵測將使用新的基準影格恢復比較。",
   "processing.customPatterns.profileRegionalStep": "最強局部階躍 {value} · {tiles} 個區域支持",
+  "processing.customPatterns.profilePreviewFrame": "影格",
   "processing.customPatterns.profileTargetBoundary": "目標灰階界面",
   "processing.customPatterns.profileViewSavedImage": "檢視已儲存影像",
   "processing.customPatterns.profileShowSavedImage": "顯示已儲存影像",

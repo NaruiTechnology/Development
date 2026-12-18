@@ -136,6 +136,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
   const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
+  const [previewFrame, setPreviewFrame] = useState<number | null>(null);
   const [savedImageExpanded, setSavedImageExpanded] = useState(false);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
@@ -198,6 +199,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal);
         if (controller.signal.aborted) return;
         setSavedAvailable(!!saved?.samples.length);
+        setPreviewFrame(null);
         setSavedSeries(saved);
         setSavedDepthStep(saved?.replayDepth?.step ?? null);
       } catch (error) {
@@ -357,9 +359,33 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const recessStep = simulatedProfile && replay ? null : recipeStep;
   const computedPasses = boundarySample && layerEnd ? recessPassCount(recessPercent,
     depthNM(boundarySample), depthNM(layerEnd), recessStep, passOf(layerEnd) - passOf(boundarySample)) : null;
-  const boundaryKey = boundarySample ? `Saved profile:${profileTransitionSampleKey(boundarySample)}` : null;
-  const linkedCapture = linkChoices.find(choice => choice.key === boundaryKey && choice.trusted);
-  const zoomKey = boundarySample ? profileTransitionSampleKey(boundarySample) : null;
+  // A live pass 0 is the pre-run baseline. Replay frames are ordered within the saved profile.
+  const firstFrameIndex = savedSamples[0] && "pass" in savedSamples[0] && savedSamples[0].pass === 0 ? 1 : 0;
+  const frameCount = savedSamples.length - firstFrameIndex;
+  const frameForIndex = (index: number) => Math.max(1, index - firstFrameIndex + 1);
+  const boundaryFrame = selectedBoundary ? frameForIndex(selectedBoundary.index) : 1;
+  const frame = Math.min(previewFrame ?? boundaryFrame, frameCount);
+  const previewIndex = firstFrameIndex + frame - 1;
+  const previewSample = savedSamples[previewIndex];
+  // Keep the completed run's cursor until the operator browses frames again.
+  const [browsingFrames, setBrowsingFrames] = useState(false);
+  useEffect(() => {
+    if (busy) setBrowsingFrames(false);
+  }, [busy]);
+  const showPreviewCursor = !busy && !profileCreation && hasSelectedBoundary && frame > 0 &&
+    (cursorIndex === null || browsingFrames);
+  const plotCursorIndex = showPreviewCursor ? previewIndex : cursorIndex;
+  useEffect(() => {
+    if (!showPreviewCursor) return;
+    setWindowEnd(current => {
+      const right = current ?? savedSamples.length;
+      if (previewIndex >= right - PLOT_WINDOW && previewIndex < right) return current;
+      const pageEnd = (Math.floor(previewIndex / PLOT_WINDOW) + 1) * PLOT_WINDOW;
+      return pageEnd >= savedSamples.length ? null : pageEnd;
+    });
+  }, [showPreviewCursor, previewIndex, savedSamples.length]);
+  const zoomKey = previewSample ? profileTransitionSampleKey(previewSample) : null;
+  const linkedCapture = linkChoices.find(choice => choice.key === `Saved profile:${zoomKey}` && choice.trusted);
   const captureKey = linkedCapture?.key;
   const captureLabel = linkedCapture?.label;
   const snapshot = linkedCapture?.snapshot;
@@ -920,9 +946,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             latestMetal && latestMetalSpan ? {sample: latestMetal, text: latestMetalSpan} : undefined)}
         </g>
         {metalRail(liveMetalRows, liveX, -5)}
-        {cursorIndex !== null && cursorIndex >= start && cursorIndex < end && (
-          <g className="profile-gray__cursor" data-pass={cursorPass}
-            style={{transform: `translateX(${x(cursorIndex - start)}px)`}}>
+        {plotCursorIndex !== null && plotCursorIndex >= start && plotCursorIndex < end && (
+          <g className="profile-gray__cursor" data-pass={showPreviewCursor ? undefined : cursorPass}
+            data-frame={showPreviewCursor ? frame : undefined}
+            style={{transform: `translateX(${x(plotCursorIndex - start)}px)`}}>
             <line y1={12} y2={212} strokeWidth={1} vectorEffect="non-scaling-stroke" />
             <path d="M-4 7H4L0 13Z" />
             <circle cy={212} r={3} />
@@ -1040,17 +1067,32 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const choice = event.target.value;
             setProfileSaveStatus(null);
             setTargetIndex(choice === "" ? null : Number(choice));
-            const pass = choice === "" ? undefined : boundaries[Number(choice)]?.pass;
+            const boundary = choice === "" ? undefined : boundaries[Number(choice)];
+            setPreviewFrame(null);
+            setBrowsingFrames(true);
+            const pass = boundary?.pass;
             selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
             setManualPasses(null); setRecessEdited(true);
             if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
           }}>
           <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
           {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
-            {t("processing.customPatterns.profileBoundaryOption", {boundary: boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`,
-              pass: boundary.pass})}
+            {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
           </option>)}
         </select></label>
+        <label className="profile-gray__preview-frame">
+          <span>{t("processing.customPatterns.profilePreviewFrame")} / {frameCount}</span>
+          <NumberStepperInput className="profile-gray__endpoint-spinner" inputMode="numeric"
+            ariaLabel={t("processing.customPatterns.profilePreviewFrame")} value={frame}
+            min={1} max={frameCount} step={1} resetOnBlur disabled={!selectedBoundary || !frameCount}
+            onValueChange={value => {
+              const next = Number(value);
+              if (!Number.isSafeInteger(next) || next < 1 || next > frameCount) return;
+              setPreviewFrame(next);
+              setBrowsingFrames(!busy);
+              setSavedImageExpanded(true);
+            }} />
+        </label>
         </div>
         {simulatedProfile && selectedBoundary && stopPass !== undefined && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
