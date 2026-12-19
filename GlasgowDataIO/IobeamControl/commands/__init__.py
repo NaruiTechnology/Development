@@ -15,6 +15,18 @@ __all__ += ["CmdType", "OutputMode", "BeamType", "u14", "u16", "fp8_8", "DwellTi
 
 
 class BaseCommand(metaclass=ABCMeta):
+    selector_observer = None
+
+    async def send_external_control(self, stream):
+        try:
+            await ExternalCtrlCommand(enable=self._external_control).transfer(stream)
+        except (Exception, asyncio.CancelledError):
+            if self.selector_observer:
+                self.selector_observer("write_failed", None)
+            raise
+        if self.selector_observer:
+            self.selector_observer("command_flushed", self._external_control)
+
     def __init_subclass__(cls):
         cls._logger = logger.getChild(f"Command.{cls.__name__}")
 

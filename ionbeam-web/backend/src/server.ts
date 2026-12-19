@@ -1,3 +1,4 @@
+import { persistSmh, restoreSmh, saveSmhForEquipment } from "./smhCalibration";
 import { registerPatternRecipeRoutes } from "./patternRecipeRoutes";
 import { registerCustomPatternRoutes } from "./customPatternRoutes";
 import { registerProfileImageRoutes } from "./profileImageRoutes";
@@ -367,12 +368,14 @@ app.post("/api/admin/config", async (req, res) => {
   }
 
   try {
-    await authorizeStreamConfigSave(req, data);
+    const current = await authorizeStreamConfigSave(req, data);
     if (req.body?.vacuum_enabled !== undefined && typeof req.body.vacuum_enabled !== "boolean") {
       throw new ConfigError("vacuum_enabled must be true or false", 400);
     }
     const commitVacuum = await prepareVacuumEnabledUpdate(config.vacuumConfigPath, req.body?.vacuum_enabled);
-    await writeConfigIfChanged(data);
+    await persistSmh(current, data,
+      () => requireAdminPrivilege(req, "SMH calibration changes require Admin privileges"),
+      writeConfigIfChanged);
     if (commitVacuum) await commitVacuum();
     // Update also resets a faulted controller when its configuration is unchanged.
   } catch (err) {
@@ -380,6 +383,25 @@ app.post("/api/admin/config", async (req, res) => {
     return;
   }
 
+  await restartServicesAndRespond(res);
+});
+
+app.post("/api/admin/config/smh/:equipmentId/:operation", async (req, res) => {
+  try {
+    await requireAdminPrivilege(req, "SMH calibration requires Admin privileges");
+    const { data } = await readWithBackup();
+    const id = Number(req.params.equipmentId);
+    if (req.params.operation === "restore") {
+      await writeConfigIfChanged(await restoreSmh(data, id));
+    } else if (req.params.operation === "save") {
+      await saveSmhForEquipment(data, id, writeConfigIfChanged);
+    } else {
+      throw new ConfigError("Expected save or restore");
+    }
+  } catch (err) {
+    sendConfigError(res, err);
+    return;
+  }
   await restartServicesAndRespond(res);
 });
 
@@ -2106,11 +2128,12 @@ async function authorizeAdminConfigSave(req: ScanAuthRequest, nextData: unknown)
   }
 }
 
-async function authorizeStreamConfigSave(req: ScanAuthRequest, nextData: unknown): Promise<void> {
+async function authorizeStreamConfigSave(req: ScanAuthRequest, nextData: unknown): Promise<unknown> {
   const info = await readWithBackup();
   if (!pinsConfigEqual(info.data, nextData) || !ftpConfigEqual(info.data, nextData)) {
     await requireAdminPrivilege(req, "only Admin or Auditor accounts can edit PINS or FTP");
   }
+  return info.data;
 }
 
 async function requireAdminPrivilege(req: ScanAuthRequest, message: string): Promise<AdminUser> {

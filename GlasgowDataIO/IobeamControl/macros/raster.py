@@ -42,7 +42,7 @@ from GlasgowDataIO.IobeamControl.commands import DwellTime, DACCodeRange, Output
 from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     BaseCommand, VectorPixelCommand, RasterRegionCommand,
     SynchronizeCommand, RasterPixelRunCommand, BlankCommand, FlushCommand,
-    BeamSelectCommand, ExternalCtrlCommand,
+    BeamSelectCommand,
 )
 from GlasgowDataIO.IobeamControl.commands.structs import u16
 from GlasgowDataIO.IobeamControl.transfer.linkStats import LinkStats
@@ -349,7 +349,7 @@ class RasterScanCommand(BaseCommand):
         # without its hand-back). The first pixel's inline unblank below
         # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
-        await ExternalCtrlCommand(enable=self._external_control).transfer(stream)
+        await self.send_external_control(stream)
         # The gateware resets with the beam BLANKED (blank_enable init=1) and
         # nothing else unblanks it on this path, so without this command the
         # ion beam never turns on and the ADC only sees its zero level (flat

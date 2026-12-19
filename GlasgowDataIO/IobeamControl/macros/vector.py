@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from GlasgowDataIO.IobeamControl.commands import BaseCommand
 from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     BlankCommand, FlushCommand, SynchronizeCommand, ArrayCommand,
-    BeamSelectCommand, ExternalCtrlCommand,
+    BeamSelectCommand,
 )
 from GlasgowDataIO.IobeamControl.commands.structs import OutputMode, CmdType, BeamType
 from GlasgowDataIO.IobeamControl.commands import DACCodeRange
@@ -334,7 +334,7 @@ class VectorScanCommand(BaseCommand):
         # without its hand-back). The first pixel's inline unblank below
         # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
-        await ExternalCtrlCommand(enable=self._external_control).transfer(stream)
+        await self.send_external_control(stream)
         await SynchronizeCommand(
             cookie=self._cookie, raster=False, output=OutputMode.SixteenBit,
         ).transfer(stream)
@@ -685,7 +685,7 @@ class VectorScanCommand(BaseCommand):
         # without its hand-back). The first pixel's inline unblank below
         # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
-        await ExternalCtrlCommand(enable=self._external_control).transfer(stream)
+        await self.send_external_control(stream)
         # The gateware resets with the beam BLANKED (blank_enable init=1).
         # Points without an explicit blank flag (the default ROI sweeps) never
         # send a BlankCommand, so without this the ion beam stays off and the

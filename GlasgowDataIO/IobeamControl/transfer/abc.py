@@ -266,7 +266,12 @@ class Connection(metaclass=ABCMeta):
         """
         if not getattr(command, "_external_control", False):
             return
+        observe = getattr(command, "selector_observer", None)
+        if observe:
+            observe("release_pending", None)
         if not self.connected:
+            if observe:
+                observe("release_disconnected", None)
             self._logger.warning(
                 "external control not released: connection already closed; "
                 "the next connection's gateware reset will release it")
@@ -305,20 +310,28 @@ class Connection(metaclass=ABCMeta):
         try:
             data = await asyncio.wait_for(handshake(), timeout=self.RELEASE_TIMEOUT_S)
         except asyncio.CancelledError:
+            if observe:
+                observe("release_cancelled", None)
             self._logger.warning(
                 "external control release interrupted by cancellation; "
                 "the next connection's gateware reset will release it")
             raise
         except Exception as exc:
+            if observe:
+                observe("release_failed", None)
             self._logger.warning(
                 f"external control release failed ({type(exc).__name__}: {exc}) "
                 f"after {time.perf_counter() - t_release:.3f}s; "
                 "the next connection's gateware reset will release it")
             return
         if bytes(data).endswith(res):
+            if observe:
+                observe("release_acknowledged", False)
             self._logger.info("external control released to the instrument in %.3fs",
                               time.perf_counter() - t_release)
         else:
+            if observe:
+                observe("release_unconfirmed", None)
             self._logger.warning(
                 f"external control release not confirmed: no reply cookie {cookie:#06x}")
 

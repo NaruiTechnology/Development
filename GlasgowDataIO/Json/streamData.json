@@ -13,7 +13,7 @@
                     "beam": {
                         "ion": {
                             "pinout": {
-                                "scan_enable": "A0",
+                                "scan_enable": "A0,A1",
                                 "blank_enable": "A4",
                                 "blank": "A2#,A3"
                             }
@@ -210,7 +210,7 @@
     "LogName": "PatternScan",
     "Verbose": true,
     "IsProduction": false,
-    "allowExternalTakeover": false,
+    "allowExternalTakeover": true,
     "DumpData": false,
     "AdcTest": false,
     "transforms": {

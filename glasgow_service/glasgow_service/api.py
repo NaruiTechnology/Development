@@ -42,9 +42,13 @@ async def lifespan(app: FastAPI):
     svc = DeviceService(str(config_path))
     await svc.start()
     admin_db_sync_worker = start_daily_admin_database_sync()
+    from . import bench_led
+    indicators = asyncio.create_task(bench_led.run(svc, logger))
     try:
         yield
     finally:
+        indicators.cancel()
+        await asyncio.gather(indicators, return_exceptions=True)
         stop_daily_admin_database_sync(admin_db_sync_worker)
         await svc.stop()
 

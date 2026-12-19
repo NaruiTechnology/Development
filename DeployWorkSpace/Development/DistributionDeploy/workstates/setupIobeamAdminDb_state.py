@@ -215,6 +215,7 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
                 "021_profile_runtime_snapshots.sql",
                 "022_restore_legacy_profile_data.sql",
                 "023_layer_type.sql",
+                "024_smh_calibration.sql",
             )
         ]
         try:

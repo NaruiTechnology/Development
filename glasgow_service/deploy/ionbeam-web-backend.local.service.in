@@ -5,6 +5,8 @@ After=network-online.target
 [Service]
 Type=exec
 WorkingDirectory=@BACKEND_ROOT@
+# systemd owns this process. Update only restarts the Glasgow configuration reader.
+Environment=IONBEAM_BACKEND_RESTART_AFTER_GLASGOW=false
 Environment=GLASGOW_CONFIG=@OPERATIONS_ROOT@/Development/GlasgowDataIO/Json/streamData.json
 Environment=IONBEAM_SCAN_QUEUE_DIR=%h/.local/share/ionbeam-web/scan-queues
 Environment=IOBEAM_ADMIN_DB_SYNC_STATUS_PATH=/var/lib/glasgow-service/admin-db-sync/status.json

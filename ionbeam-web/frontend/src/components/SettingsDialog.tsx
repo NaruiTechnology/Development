@@ -28,6 +28,8 @@ import { patternRecipeApi, type RecipeAssignment } from "../lib/patternRecipeApi
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
+import { SmhCalibration } from "./SmhCalibration";
+import { smhPath, smhIssue, type SmhOperation } from "../lib/smhCalibration";
 import { createPortal } from "react-dom";
 
 import { useTranslation, type TranslationKey } from "../i18n";
@@ -249,6 +251,7 @@ function SettingsModalShell({
   // use local component state for the confirm row rather than a nested
   // modal - a second modal layer is heavy for a yes/no prompt.
   const [confirmSave, setConfirmSave] = useState(false);
+  const [smhOp, setSmhOp] = useState<SmhOperation>();
   const [confirmDefault, setConfirmDefault] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>("users");
   const [currentAccountRole, setCurrentAccountRole] = useState<number | null>(null);
@@ -262,6 +265,9 @@ function SettingsModalShell({
   const pendingSimulation = sessionSimulationDraft ?? activeSimulation;
 
   const busy = loading || saving || restoring;
+  const smh = readPath(draft, smhPath);
+  const smhChanged = smh !== readPath(source, smhPath) && !!smh;
+  const invalidSmh = smhChanged && !!smhIssue(smh);
   const configChanged = draft !== null && (draft !== source || draftVacuumEnabled !== sourceVacuumEnabled);
   const sessionSimulationChanged =
     sessionSimulationDraft !== null &&
@@ -303,6 +309,7 @@ function SettingsModalShell({
   function onSelectTab(tab: SettingsTab) {
     if (tab === "admin" && !canAccessAdminTab) return;
     if (confirmSave) setConfirmSave(false);
+    setSmhOp(undefined);
     if (confirmDefault) setConfirmDefault(false);
     dispatch(setActiveTab(tab));
   }
@@ -348,7 +355,8 @@ function SettingsModalShell({
 
   async function onConfirmDefault() {
     setConfirmDefault(false);
-    const result = await dispatch(restoreSettingsConfig());
+    setSmhOp(undefined);
+    const result = await dispatch(restoreSettingsConfig(smhOp));
     if (restoreSettingsConfig.fulfilled.match(result)) {
       resetScanImages(dispatch, rasterResolution, vectorGrayLevelsEnabled);
       // Pull the restored values back into the dialog so the tabs
@@ -471,6 +479,9 @@ function SettingsModalShell({
               setActiveSubTab(tab);
             }}
           mobilityMode={mobilityMode}
+          smhPanel={canEditPins && !mobilityMode ? <SmhCalibration draft={draft} source={source}
+            locked={busy || scanLocked || !!smhOp || confirmSave || confirmDefault}
+            dirty={configChanged} confirm={setSmhOp} /> : null}
           canEditPins={canEditPins}
           canEditFtp={canEditFtp}
           sessionSimulation={pendingSimulation}
@@ -480,9 +491,17 @@ function SettingsModalShell({
       </div>
 
       <div className="settings-footer">
-        {confirmSave ? (
+        {smhOp ? (
           <ConfirmRow
-            message={t("settings.confirm.save")}
+            message={t(smhOp.operation === "save" ? "smh.confirmSave" : "smh.confirmRestore", {id: smhOp.id})}
+            confirmLabel={t(smhOp.operation === "save" ? "smh.save" : "smh.restore")}
+            disabled={busy || scanLocked || configChanged}
+            onConfirm={onConfirmDefault}
+            onCancel={() => setSmhOp(undefined)}
+          />
+        ) : confirmSave ? (
+          <ConfirmRow
+            message={t(smhChanged ? "smh.confirmUpdate" : "settings.confirm.save")}
             confirmLabel={t("settings.confirm.save.yes")}
             disabled={busy}
             onConfirm={onConfirmSave}
@@ -536,7 +555,7 @@ function SettingsModalShell({
             <button
               type="button"
               className="btn btn--primary"
-              disabled={busy || scanLocked || draft === null}
+              disabled={busy || scanLocked || draft === null || invalidSmh}
               onClick={onUpdate}
               title={
                 configChanged || !sessionOnlyChanged
@@ -593,6 +612,7 @@ function SettingsTabButton({
 /* -------- tab bodies --------------------------------------------------- */
 
 function SettingsTabBody({
+  smhPanel,
   tab,
   draft,
   targetAccountId,
@@ -605,6 +625,7 @@ function SettingsTabBody({
   sessionSimulation,
   onSessionSimulationChange,
 }: {
+  smhPanel: React.ReactNode;
   tab: SettingsTab;
   draft: unknown;
   targetAccountId: number | null;
@@ -621,6 +642,7 @@ function SettingsTabBody({
     case "general":
       return (
         <GeneralTab
+          smhPanel={smhPanel}
           draft={draft}
         />
       );
@@ -655,8 +677,9 @@ function SettingsTabBody({
 /* General tab: top-level flags plus the basic actionData scalars that
  * aren't raster- or vector-specific. */
 function GeneralTab({
-  draft,
+  draft, smhPanel,
 }: {
+  smhPanel: React.ReactNode;
   draft: unknown;
 }) {
   const dispatch = useAppDispatch();
@@ -781,6 +804,7 @@ function GeneralTab({
         />
       </div>
 
+      {smhPanel}
       <h4 className="settings-form__group">
         {t("settings.general.group.actionData")}
       </h4>

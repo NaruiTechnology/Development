@@ -9933,3 +9933,11 @@ body {
 .layer-control__canvas-wrap { position: relative; width: max-content; margin-inline: auto; line-height: 0; }
 .layer-control__canvas-wrap canvas { display: block; max-width: none; height: auto; image-rendering: pixelated; }
 .layer-control__overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.smh-panel { border: 1px solid var(--c-border-soft); padding: 10px 12px; border-radius: 6px; margin: 12px 0; }
+.smh-panel summary { cursor: pointer; font-weight: 600; }
+.smh-panel[open] summary { margin-bottom: 8px; }
+.smh-panel fieldset { border: 0; padding: 0; margin: 10px 0; min-width: 0; display: grid; gap: 8px; }
+.smh-panel .field { min-width: 0; font-size: 12px; }
+.smh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.smh-panel [role=alert] { color: var(--c-warn); }

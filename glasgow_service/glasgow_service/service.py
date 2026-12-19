@@ -70,7 +70,7 @@ from GlasgowDataIO.IobeamControl.transfer.linkStats import LinkStats
 from .exposure_lattice_adapter import lattice_stream
 from .exposure_diagnostics import exposure_diagnostics
 from .models import (
-    DeviceState, ServiceStatus, RasterRequest, VectorRequest, AdcTestRequest,
+    DeviceState, ServiceStatus, SelectorStatus, RasterRequest, VectorRequest, AdcTestRequest,
     DacRampRequest, DacRampAxis, BeamHoldRequest, BeamHoldState,
     VectorPattern, VectorScanPath, ROIRequest, SimulationBitmapPixel,
     ScanResult, ScanValidation, ValidationCheck,
@@ -1226,9 +1226,34 @@ class DeviceService:
         if (conn is None or not conn.connected) and getattr(self, "_adc_conn", None) is None:
             self._device_lock.release()
 
+    def _track_selector(self, event, enabled, reason=None):
+        pinout = self._action_defaults.get("beam", {}).get("ion", {}).get("pinout", {})
+        mapping = pinout.get("scan_enable", "")
+        levels = {"A0": None, "A1": None}
+        if enabled is not None:
+            bit = bool(enabled and self._allow_external_takeover)
+            for spec in mapping.split(","):
+                spec = spec.strip()
+                pin = spec.removesuffix("#")
+                if pin in levels:
+                    levels[pin] = int(bit ^ spec.endswith("#"))
+        self._status.scan_selector = SelectorStatus(event=event, commanded=levels, blocked_reason=reason)
+        if reason:
+            logger.warning("[scan_selector] takeover blocked: %s", reason)
+        logger.info("[scan_selector] event=%s scan_enable=%s allowExternalTakeover=%s "
+                    "commanded A0=%s A1=%s readback=unavailable",
+                    event, mapping, self._allow_external_takeover,
+                    *("unknown" if v is None else v for v in levels.values()))
+
     async def start(self) -> None:
         """No hardware action. Connection is opened lazily on first scan."""
         self._status.state = DeviceState.IDLE
+        try:
+            smh_scan_dac_limits(self._config, self._action_defaults)
+        except ValueError as error:
+            self._track_selector("no_command", None, str(error))
+        else:
+            self._track_selector("no_command", None)
         logger.debug("service ready (lazy connect on first scan)")
 
     async def stop(self) -> None:
@@ -1461,6 +1486,8 @@ class DeviceService:
 
     def _activate_command(self, command) -> None:
         self._active_command = command
+        if isinstance(command, (RasterScanCommand, VectorScanCommand)):
+            command.selector_observer = self._track_selector
         # Lets the macros' end-of-scan [link] summary estimate beam time.
         if self._conversion_hz > 0:
             try:
@@ -1917,6 +1944,7 @@ class DeviceService:
         try:
             smh_scan_dac_limits(self._config, self._action_defaults)
         except ValueError as error:
+            self._track_selector("blocked", None, str(error))
             self._status.state = DeviceState.ERROR
             self._status.last_error = str(error)
             raise DeviceNotReady(str(error)) from error

@@ -26,7 +26,15 @@ class DeviceState(str, Enum):
     ERROR        = "error"
 
 
+class SelectorStatus(BaseModel):
+    event: str = "no_command"
+    commanded: dict[str, Optional[int]]
+    readback_available: bool = False
+    blocked_reason: Optional[str] = None
+
+
 class ServiceStatus(BaseModel):
+    scan_selector: Optional[SelectorStatus] = None
     state: DeviceState
     last_error: Optional[str] = None
     scans_completed: int = 0

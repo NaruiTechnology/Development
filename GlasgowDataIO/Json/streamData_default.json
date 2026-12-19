@@ -12,7 +12,7 @@
                     "ev": 1000.0,
                     "beam": {
                         "ion": {
-                            "pinout": {"scan_enable": "A0", "blank_enable": "A4", "blank": "A2#,A3"}
+                            "pinout": {"scan_enable": "A0,A1", "blank_enable": "A4", "blank": "A2#,A3"}
                         }
                     },
                     "smhDeflection": {

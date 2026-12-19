@@ -1,0 +1,40 @@
+12-19 03:09:51.228 PinBuildTest INFO     SMH deflection replacement configured: external takeover allowed=False, mix coefficient=0.414, generator DAC code limits=None, correction DAC pin plan=OrderedDict({'clock': 'B0', 'data': 'B1', 'select': 'B2', 'update': 'B3'}), beam pinout={'ion': OrderedDict({'scan_enable': 'A0,A1', 'blank_enable': 'A4', 'blank': 'A2#,A3'})}
+12-19 03:09:51.229 PinBuildTest DEBUG    claimed pipe P and port(s) A
+12-19 03:09:51.230 PinBuildTest DEBUG    adding reset register at address 0x06
+12-19 03:09:51.230 PinBuildTest DEBUG    not assigning applet port 'ebeam_scan_enable' to any device pin
+12-19 03:09:51.231 PinBuildTest DEBUG    not assigning applet port 'ebeam_blank_enable' to any device pin
+12-19 03:09:51.231 PinBuildTest DEBUG    not assigning applet port 'ebeam_blank' to any device pin
+12-19 03:09:51.231 PinBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[0]' to device pin A0
+12-19 03:09:51.231 PinBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[1]' to device pin A1
+12-19 03:09:51.232 PinBuildTest DEBUG    assigning applet port 'ibeam_blank_enable[0]' to device pin A4
+12-19 03:09:51.232 PinBuildTest DEBUG    assigning applet port 'ibeam_blank[0]' to device pin A2 (inverted)
+12-19 03:09:51.232 PinBuildTest DEBUG    assigning applet port 'ibeam_blank[1]' to device pin A3
+12-19 03:09:51.232 PinBuildTest INFO     simulation: IsProduction=False mode=image sim_image=<image> sim_res=64
+12-19 03:09:51.728 PinBuildTest INFO     SMH deflection replacement configured: external takeover allowed=False, mix coefficient=0.414, generator DAC code limits=None, correction DAC pin plan=OrderedDict({'clock': 'B0', 'data': 'B1', 'select': 'B2', 'update': 'B3'}), beam pinout={'ion': OrderedDict({'scan_enable': 'A0,A1', 'blank_enable': 'A4', 'blank': 'A2#,A3'})}
+12-19 03:09:51.729 PinBuildTest DEBUG    claimed pipe P and port(s) A
+12-19 03:09:51.730 PinBuildTest DEBUG    adding reset register at address 0x06
+12-19 03:09:51.731 PinBuildTest DEBUG    not assigning applet port 'ebeam_scan_enable' to any device pin
+12-19 03:09:51.732 PinBuildTest DEBUG    not assigning applet port 'ebeam_blank_enable' to any device pin
+12-19 03:09:51.732 PinBuildTest DEBUG    not assigning applet port 'ebeam_blank' to any device pin
+12-19 03:09:51.732 PinBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[0]' to device pin A0
+12-19 03:09:51.732 PinBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[1]' to device pin A1
+12-19 03:09:51.732 PinBuildTest DEBUG    assigning applet port 'ibeam_blank_enable[0]' to device pin A4
+12-19 03:09:51.732 PinBuildTest DEBUG    assigning applet port 'ibeam_blank[0]' to device pin A2 (inverted)
+12-19 03:09:51.733 PinBuildTest DEBUG    assigning applet port 'ibeam_blank[1]' to device pin A3
+12-19 03:09:51.735 PinBuildTest INFO     simulation: IsProduction=False mode=image sim_image=<image> sim_res=64
+12-19 03:09:52.223 PinBuildTest DEBUG    claimed pipe P
+12-19 03:09:52.224 PinBuildTest DEBUG    adding reset register at address 0x08
+12-19 03:09:52.410 PinBuildTest DEBUG    claimed pipe P
+12-19 03:09:52.416 PinBuildTest DEBUG    adding reset register at address 0x08
+12-19 03:09:52.856 DualRelayBuildTest INFO     SMH deflection replacement configured: external takeover allowed=False, mix coefficient=0.414, generator DAC code limits=None, correction DAC pin plan=OrderedDict({'clock': 'B0', 'data': 'B1', 'select': 'B2', 'update': 'B3'}), beam pinout={'ion': OrderedDict({'scan_enable': 'A0,A1', 'blank_enable': 'A4', 'blank': 'A2#,A3'})}
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    claimed pipe P and port(s) A
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    adding reset register at address 0x06
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    not assigning applet port 'ebeam_scan_enable' to any device pin
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    not assigning applet port 'ebeam_blank_enable' to any device pin
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    not assigning applet port 'ebeam_blank' to any device pin
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[0]' to device pin A0
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    assigning applet port 'ibeam_scan_enable[1]' to device pin A1
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    assigning applet port 'ibeam_blank_enable[0]' to device pin A4
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    assigning applet port 'ibeam_blank[0]' to device pin A2 (inverted)
+12-19 03:09:52.857 DualRelayBuildTest DEBUG    assigning applet port 'ibeam_blank[1]' to device pin A3
+12-19 03:09:52.858 DualRelayBuildTest INFO     simulation: IsProduction=False mode=image sim_image=<image> sim_res=64

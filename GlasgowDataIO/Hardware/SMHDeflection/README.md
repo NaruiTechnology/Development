@@ -4,11 +4,11 @@ Retain the SMH high-voltage amplifier, electrode harness, column corrections and
 
 ## Glasgow and FPGA channel inventory
 
-The repository scan profile assigns A0 to scan enable, A2 inverted and A3 non-inverted to blank, and A4 to blank enable. A1 and A5 are released from the legacy duplicated-enable map. **A1, A5, A6, A7 and B0–B7** are unassigned as beam GPIOs. The optional correction DAC pin plan lists B0–B3. The sample-stage draft assigns A6/A7 to stage SPI on logical Device1. Verify the physical serials and carrier routing before calling those pins available on Device0. Vacuum A/B names in the current vacuum configuration refer to Raspberry Pi GPIO, and the GPIOs exposed on the OBI interconnect still depend on the installed board and harness. [Source scan JSON](../../Json/streamData.json) · [Stage JSON](../../Json/sampleStageSystem.json) · [Glasgow revC3 connector documentation](https://glasgow-embedded.org/en/revisions/revC3.html)
+The active and factory-default scan profiles assign A0 and A1 to ion scan enable, A2 inverted and A3 non-inverted to blank, and A4 to blank enable. **A5, A6, A7 and B0–B7** are unassigned as beam GPIOs. The optional correction DAC pin plan lists B0–B3. The sample-stage draft assigns A6/A7 to stage SPI on logical Device1. Verify the physical serials and carrier routing before calling those pins available on Device0. Vacuum A/B names in the current vacuum configuration refer to Raspberry Pi GPIO, and the GPIOs exposed on the OBI interconnect still depend on the installed board and harness. [Source scan JSON](../../Json/streamData.json) · [Stage JSON](../../Json/sampleStageSystem.json) · [Glasgow revC3 connector documentation](https://glasgow-embedded.org/en/revisions/revC3.html)
 
 | Port signals | Physical contacts and FPGA balls | Source scan status |
 | --- | --- | --- |
-| A0–A5 | Port A contacts 3, 5, 7, 9, 11, 13. Balls A1, A2, B3, A3, B6, A4 respectively | A0, A2, A3 and A4 assigned. A1 and A5 available |
+| A0–A5 | Port A contacts 3, 5, 7, 9, 11, 13. Balls A1, A2, B3, A3, B6, A4 respectively | A0 through A4 assigned. A5 available |
 | A6/A7 | Port A contacts 15/17. Balls B7/A5 | Unassigned |
 | B0–B7 | Port B contacts 3, 5, 7, 9, 11, 13, 15, 17. Balls B11, C11, D10, D11, E10, E11, F11, F10 respectively | Unassigned |
 | SYNC | Separate two-pin connector, FPGA A11 | Unassigned by scan, outside the supported JSON beam-pin interface |
@@ -53,7 +53,7 @@ Route each analog differential signal on its own shielded twisted pair. Establis
 
 ### Digital control and SMH J5
 
-The approved Port A harness design uses a new buffered control adapter. The adapter interprets two single-ended selector requests and a complementary blank command. The scan profile releases the former duplicate enable pins A1/A5. Use adjacent ground contacts as returns on the Glasgow side. The adapter provides hardware default blanking and valid receiver signaling independent of USB and FPGA state.
+The approved Port A harness design uses a new buffered control adapter. The adapter interprets two single-ended selector requests and a complementary blank command. The dedicated `streamData.smh-commissioning.json` profile for this adapter leaves A1 and A5 unused. The following table applies to that profile only. Use adjacent ground contacts as returns on the Glasgow side. The adapter provides hardware default blanking and valid receiver signaling independent of USB and FPGA state.
 
 | Role | Candidate Glasgow Port A contact / adjacent return | Adapter behavior |
 | --- | --- | --- |
@@ -63,6 +63,12 @@ The approved Port A harness design uses a new buffered control adapter. The adap
 | blank non-inverted leg | A3 at 9 / 10 | High on logical blank |
 
 The SMH sheet identifies J5-1/6 as BNK0VRWRT ±, J5-2/7 as BNKSEL ±, J5-3/8 as BEAMBNK ±, J5-4/9 as PATTCTRL ±, and J5-5 as NC. Preserve the OEM J5 circuit for initial scan-only integration. If Glasgow must take over blanking, the adapter's qualified line driver can hand off BEAMBNK at 3/8 after verifying receiver standard, termination, common mode, polarity and both paired-leg levels in OEM blanked and scanning states. Determine the remaining three pairs' timing and truth table on the installed instrument before assigning a selector or replacement driver. The attachment redraw describes H/L columns but supplies no per-pair state table. A2/A3 are complementary 3.3 V GPIO legs at the proposed adapter inputs. The adapter must generate the electrical interface that the SMH actually accepts. Preserve native blank priority. Require a hardware inhibit on reset, power loss, invalid complementary state and control loss. The software blank-on-release and 100 ms stall timeout supplement that inhibit. The current gateware drives both enable roles from the same external-control request. Its 20 ms switch delay must cover the actual selector timing. On startup Glasgow requests low pulls on A0, A2 and A4 and a high pull on A3 before activating the interface. These levels deassert both selector requests and assert blank. The hardware permit still governs takeover independently.
+
+### Ion scan relays
+
+The active `streamData.json` and factory reset file `streamData_default.json` use `"scan_enable": "A0,A1"` for the ion column. The FPGA drives both relay coils from the same scan request. Both start low, rise together during permitted external takeover and return low on release. A4 continues to follow the service takeover request and A2/A3 retain differential blanking. A5 remains unused. The scan selector controls beam steering. Blanking remains a separate function.
+
+The service reads the file selected by `GLASGOW_CONFIG`. For a site-specific calibrated file, preserve its other settings and update only the ion scan mapping. Use the dedicated commissioning profile above for the single-selector SMH adapter.
 
 ## Eight-pole and dual-deflector functions
 
@@ -139,3 +145,45 @@ python -m GlasgowDataIO.IobeamControl.smhDeflection --config GlasgowDataIO/Json/
 See the [HTML design report](glasgow-eight-pole-design.html) for the complete electrode matrix, connector schedule and bench acceptance sequence.
 
 Source attachments were used as engineering reference material. The plate equations and relative scaling come from the PowerPoint slide and Word figures. The SMH connector labels come from the EM20810 redraw.
+
+### Isolated A0/A1 bench test
+
+Use only a bare Glasgow C3 with instrument cables removed, no active service using the board and a high-impedance probe. This replaces the running FPGA image in RAM and sets port A to 3.3 V. From Development with the project environment active, run `python -m GlasgowDataIO.IobeamControl.relayBench --build-only` to build without USB access. For a bench run, replace `--build-only` with `--isolated-c3 SERIAL` using the board's full C3 serial number.
+
+Probe A0 and A1 against ground. Expect both LOW for two seconds, HIGH together for two seconds, then LOW. The FPGA limits the pulse independently of the host. Console messages indicate commands, not voltage measurements. Power-cycle the board before restoring normal service. This separate diagnostic never runs automatically on application startup or when opening configuration.
+
+### Persisting an instrument's SMH calibration
+
+An administrator saves measured values through Configuration Update
+(`POST /api/admin/config`). Include the numeric equipment record ID as
+`smhDeflection.equipment_id` beside `generatorDacRanges`, `mixCoefficient`
+and `voltageEnvelope`. The backend validates changed measurements with
+Glasgow's voltage checks, saves them in `ionbeam_asset.smh_calibration`
+and checks the returned values before replacing the local `streamData.json`.
+Glasgow reads the local copy at startup, including when the database is offline.
+
+For a pre-existing calibrated local file, an administrator can import it once
+with `POST /api/admin/config/smh/<equipmentId>/save`. To recover from a lost
+local copy or a failed local write, use
+`POST /api/admin/config/smh/<equipmentId>/restore`. Verify the equipment ID
+against the instrument before recovery. Restore keeps local wiring, pin
+assignments and takeover settings. Both operations follow the configuration
+restart flow. A factory reset does not erase database measurements or
+automatically apply them to another installation.
+
+### Isolated C3 LED indicators on local service startup
+
+Only with all instrument cables removed and independent current-limited LEDs attached, create
+`~/.config/iobeam/isolated-led-c3` containing four whitespace-separated values from the
+current machine and USB attachment (Linux boot ID, full C3 serial, decimal USB bus and
+device address). This local opt-in is excluded from distributions. It requires simulation
+enabled, IsProduction false, allowExternalTakeover true and scan_enable A0,A1.
+The Glasgow API startup, including the service restart after a confirmed Configuration
+Update, loads a temporary LED image. With Enable ion beam selected
+(enableIbeam true and enableEbeam false), A0 and A1 pulse high together at 3.3 V
+once for two seconds. The FPGA ends the pulse even if the host stalls. With e-beam
+selected both outputs stay low. The service releases USB after checking the pins.
+Check GlasgowService.log for [bench_led] FPGA readback. This indication
+does not represent scan authorization. A browser refresh alone does not restart the API.
+Remove the opt-in file and power-cycle the board before reconnecting any instrument.
+A new boot or USB address requires a fresh opt-in.

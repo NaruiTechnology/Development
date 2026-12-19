@@ -32,6 +32,7 @@ import {
   createSlice,
   type PayloadAction,
 } from "@reduxjs/toolkit";
+import type { SmhOperation } from "../lib/smhCalibration";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { apiUrl } from "../lib/backendUrl";
 import { readJsonResponse } from "../lib/readJsonResponse";
@@ -181,10 +182,11 @@ export const saveSettingsConfig = createAsyncThunk<
   return await readJsonResponse<SaveResponse>(r, "save config");
 });
 
-export const restoreSettingsConfig = createAsyncThunk<SaveResponse>(
+export const restoreSettingsConfig = createAsyncThunk<SaveResponse, SmhOperation | void>(
   "settings/restore",
-  async () => {
-    const r = await fetch(apiUrl("/api/admin/config/restore"), {
+  async (smh) => {
+    const endpoint = smh ? `/api/admin/config/smh/${smh.id}/${smh.operation}` : "/api/admin/config/restore";
+    const r = await fetch(apiUrl(endpoint), {
       method: "POST",
       headers: scanAuthHeaders(),
     });
