@@ -9238,13 +9238,13 @@ body {
 .profile-gray__layer-band title { pointer-events: none; }
 .profile-gray__layer-fill { stroke: gray; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .profile-gray__layer-band--metal .profile-gray__layer-fill {
-  fill: #ffbf00; fill-opacity: .4;
+  fill: rgba(227, 162, 96, 0.6);
 }
 .profile-gray__layer-band--oxide .profile-gray__layer-fill {
-  fill: black;
+  fill: rgba(30, 30, 30, 1.0);
 }
 .profile-gray__layer-band--dummym .profile-gray__layer-fill {
-  fill-opacity: .55;
+  fill: #2f55ed;
 }
 .profile-gray__dummy-square { fill: gray; fill-opacity: .7; stroke: dimgray; stroke-width: .6; }
 .profile-gray__dummy-hatch { stroke: dimgray; stroke-width: .7; }
