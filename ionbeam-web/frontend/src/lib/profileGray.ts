@@ -2,7 +2,7 @@ import { AUTO_LEVELS, ROI_GRAY_FULL_SCALE, ROI_GRAY_SAMPLE_SCALE, applyGrayLut, 
 import { sharpenGrayImage } from "./sharpenGray";
 import { scanAuthHeaders } from "./authIdentity";
 import { apiUrl } from "./backendUrl";
-import { nearestGrayMaterials, nearestMetalByRatio, type BrightnessMaterial } from "./materialGrayLookup";
+import { grayRangeMatches, nearestMetalByRatio, type BrightnessMaterial } from "./materialGrayLookup";
 
 const MAX_ANALYSIS_SIDE = 512;
 const IMAGE_INTERVAL_MS = 1000;
@@ -354,7 +354,7 @@ export function closestProfileMaterial(sample: ProfileSample | undefined, materi
   minimumMetalRatio: number): string {
   const contrast = profileMetalContrast(sample, minimumMetalRatio);
   const metal = contrast?.metalLike ? nearestMetalByRatio(contrast.ratio, materials) : null;
-  return metal?.name ?? nearestGrayMaterials(sample?.grayLevel ?? null, materials)?.materials[0]?.name ?? "";
+  return metal?.name ?? grayRangeMatches(sample?.grayLevel ?? null, materials)[0]?.name ?? "";
 }
 
 export interface ProfileMetalEvidence extends ProfileMetalContrast {

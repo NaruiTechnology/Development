@@ -142,6 +142,12 @@ test("Profile fixtures separate the stripe pair at 5â€“6 from bright metal at 9â
     // Absolute matching of the window median fails twice: the bare surface (frame 1, median 114) lands inside Al's
     // range, while the metal frames 9-11 (medians 63-80, dielectric between the lines) match no metal range.
     const metals = materials.metalMaterials(MATERIALS);
+    for (const index of [6, 7]) {
+      assert.equal(profile.closestProfileMaterial(samples[index], MATERIALS, minimumRatio), "");
+    }
+    for (const index of [8, 9, 10]) {
+      assert.equal(profile.closestProfileMaterial(samples[index], MATERIALS, minimumRatio), "Cu");
+    }
     const distance = index => materials.nearestGrayMaterials(samples[index].grayLevel, metals).distance;
     assert.equal(distance(0), 0);
     assert.ok([8, 9, 10].every(index => distance(index) > 0));
@@ -208,6 +214,11 @@ test("metal brightness helpers come from the Materials table", async () => {
     assert.equal(materials.nearestMetalByRatio(1.5, MATERIALS).name, "Al");
     assert.equal(materials.nearestMetalByRatio(2.7, MATERIALS).name, "Au");
     assert.equal(materials.nearestMetalByRatio(1.5, []), null);
+    const withoutRanges = MATERIALS.map(material => ({...material, grayValueRange: null}));
+    assert.equal(materials.weakestMetalRatio(withoutRanges), materials.weakestMetalRatio(MATERIALS));
+    assert.equal(materials.nearestMetalByRatio(1.9, withoutRanges).name, "Cu");
+    for (const gray of [49, 105, null]) assert.deepEqual(materials.grayRangeMatches(gray, MATERIALS), []);
+    assert.deepEqual(materials.grayRangeMatches(140, MATERIALS).map(m => m.name), ["Al", "Cu"]);
   } finally {
     await vite.close();
   }

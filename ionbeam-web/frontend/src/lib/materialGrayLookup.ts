@@ -23,6 +23,12 @@ export function nearestGrayMaterials<T extends GrayMaterial>(gray: number | null
   return nearest.length ? {materials: nearest, distance} : null;
 }
 
+/** Only report inclusive matches. A gap between ranges provides no material evidence. */
+export function grayRangeMatches<T extends GrayMaterial>(gray: number | null, materials: readonly T[]): T[] {
+  const result = nearestGrayMaterials(gray, materials);
+  return result?.distance === 0 ? result.materials : [];
+}
+
 export interface BrightnessMaterial extends GrayMaterial {
   /** Gray brightness relative to silicon (1.0). */
   brightness: number;
@@ -30,7 +36,7 @@ export interface BrightnessMaterial extends GrayMaterial {
 
 /** Materials brighter than silicon in the table (Al, Cu, Au, Pt) are the metals. Si and SiO2 sit at 1.0. */
 export function metalMaterials<T extends BrightnessMaterial>(materials: readonly T[]): T[] {
-  return materials.filter(material => material.grayValueRange && material.brightness > 1);
+  return materials.filter(material => material.brightness > 1);
 }
 
 /** Weakest metal brightness in the table, or null when it lists none. */

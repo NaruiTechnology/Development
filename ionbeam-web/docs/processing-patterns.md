@@ -24,6 +24,23 @@ The Layer transition list reads **Oxide**, **DummyM**, **Metal** and **Via** fro
 
 Source and After share a selection. Choose **Closest match** to clear an override. Saved Oxid and silicon entries display as Oxide. Saved metal symbols such as Al, Au, Cu and Pt display as Metal. Saving writes the normalized choices.
 
+**How the parse result is decided.** All measurements use the fixed capture window of each frame, and decisions rest on relative evidence rather than absolute gray, which varies with beam current and detector gain.
+
+| Decision | Criterion |
+| --- | --- |
+| Metal-like frame | Bright-to-dark ratio (90th ÷ 10th percentile) at or above the weakest metal `brightness` in `Materials` (1.47 if none), relief of at least 12 gray levels, and 10–90% of pixels above the floor–peak midpoint |
+| Stripe evidence | Repeated ridges or valleys of at least 3 gray levels (relief at least 8) on the same X or Y axis in two adjacent frames. A frame with stripe evidence is metal-like even below the ratio threshold |
+| Onset | First metal-like frame after a measured non-metal frame, or a sustained change of stripe axis (two non-overlapping pairs). Starts a new plane number, counting down from Start Metal |
+| Confirmed Metal | Three consecutive metal-like measurements, labeled from the first, or a stripe pair at the first measurement or at an onset directly after a measured frame |
+| Oxide | Default until metal is seen, and any measured non-metal frame |
+| Via | Measured non-metal frames between two metal planes, including unmeasured frames inside that gap |
+| DummyM | Only an unconfirmed metal-like signal. Never a dark frame |
+| Boundary | Gray change against the reference strip of at least 3× its noise (jump) or 2× (persistent step) that holds for the two frames after it, or appears in two adjacent regions of the 4×2 grid |
+| Material name | Metal-like frame: nearest metal by brightness ratio, as a hint. Otherwise a `grayValueRange` within 10 gray levels, or no match |
+| Integrity | PASS, FAIL or UNKNOWN only from supplied evidence |
+
+The Z-score plot displays frame-to-frame changes and does not set any label. Manual labels override every automatic one.
+
 **Interconnect integrity.** Pause acquisition and check Start Metal. Check the automatic Via between planes against the image or layout and correct it manually where needed. Each separate Metal run counts down one plane. A confirmed orientation change can also start a new plane. DummyM is metal fill in the same plane as a metal layer. It is not a layer between two planes, so a DummyM run directly between two Metal runs with no Via is a vertical Metal → DummyM → Metal stack and the check FAILs unless the entry supplies a verified numeric `plane` equal to the suggested parent (`derived` alone is not enough). The suggested parent is the next metal before another Via. Neither a suggested parent nor consecutive numbering proves connectivity.
 
 Open **Interconnect integrity → Insert JSON template**. The review covers the full active profile, including samples outside the visible window. Each key under `vias` or `dummy` is the first sample of a run, counting from 1. Finish labeling first. Changing the profile or labels can clear the input. Save retains layer choices only, so keep a separate copy of the evidence.
@@ -146,10 +163,18 @@ level row appears below the selectors for this workflow and displays
 `AvgGray × selected material brightness`. This calculated target is also used as
 the workflow threshold. The Patterns canvas hover tooltip also looks up the hovered
 pixel against each material's configured `grayValueRange` and lists all inclusive
-matches. If no range contains the pixel, it lists the material(s) whose range is
-nearest by distance to the range boundary. Overlapping ranges can produce multiple
-candidates, and these source ranges are illustrative rather than guaranteed material
-identifications. Materials without a configured range, such as SiO2, cannot be returned.
+matches as uncalibrated hints. Outside those ranges the tooltip reports no match.
+Beam current, detector gain and black level affect the reading. Compare absolute
+values only under the same conditions as a measured calibration.
+
+Profile uses the Z-score of gray changes to flag boundaries. Layer labels use
+contrast, stripe structure and the sequence of frames. The table expresses
+brightness relative to silicon, while the measured ratio divides the 90th
+percentile by the local 10th percentile (with a floor of 1). That local
+background can be dielectric. Gain can cancel in the ratio, but an additive
+offset changes it and the minimum relief still uses absolute gray units.
+Treat a suggested metal as a candidate. SiO2 has no measured range and its
+brightness of 1.0 is a placeholder. Keep raw frames for comparison.
 
 `AreaRemoval` uses the rounded average of every pixel in the full source field
 as its target. It uses the ROI gray filter in Spot mode over `[target + 1, 255]`

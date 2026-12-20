@@ -30,7 +30,7 @@ import { usePatternTableTab } from "./PatternTable";
 import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { readJsonResponse } from "../lib/readJsonResponse";
-import { nearestGrayMaterials } from "../lib/materialGrayLookup";
+import { grayRangeMatches } from "../lib/materialGrayLookup";
 import { finishCustomPatternMatch, resetCustomPatternMatch, updateCustomPatternMatchThreshold, useCustomPatternMatchState } from "./CustomPatternsCard";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { undoPatternRoi, createPatternRoi, commitPatternRoiEdit, clearPatternRoi, selectPattern, setPatternEnabled, setPatternRoi } from "../store/processingSlice";
@@ -89,9 +89,10 @@ export function PatternOverlay({ disabled, api }: { disabled: boolean; api: Canv
   const visibleSpecs = specs.filter(spec => instances[spec.key]?.typeKey !== PROFILE_PATTERN_KEY ||
     (advanced && profileTest));
   const active = visibleSpecs.find((s) => s.key === activeKey) ?? null;
-  const grayMaterial = nearestGrayMaterials(grayTooltip?.value ?? null, materials);
-  const grayMaterialText = grayMaterial ? t(grayMaterial.distance === 0 ? "roi.materialLookup.tooltip" : "roi.materialLookup.nearest",
-    {materials: grayMaterial.materials.map(material => material.caption ?? material.name).join(", ")}) : null;
+  const grayMaterial = grayRangeMatches(grayTooltip?.value ?? null, materials);
+  const grayMaterialText = grayMaterial.length
+    ? t("roi.materialLookup.tooltip", {materials: grayMaterial.map(material => material.caption ?? material.name).join(", ")})
+    : materials.some(material => material.grayValueRange) ? t("roi.materialLookup.noMatch") : null;
 
   useEffect(() => {
     if (customMatch.status !== "matching" || !customMatch.pattern) return;

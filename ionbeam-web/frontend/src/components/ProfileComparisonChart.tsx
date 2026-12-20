@@ -1150,6 +1150,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 ariaLabel={t("processing.customPatterns.profileRulesTitle")}>
                 <h3>{t("processing.customPatterns.profileTargetBoundary")}</h3>
                 <p>{t("processing.customPatterns.profileRulesBoundary")}</p>
+                <h3>{t("processing.customPatterns.profileRulesCriteriaTitle")}</h3>
+                <ul>{t("processing.customPatterns.profileRulesCriteria").split("\n").map(line => <li key={line}>{line}</li>)}</ul>
                 <h3>{t("processing.customPatterns.profileLayerType")}</h3>
                 <p>{t("processing.customPatterns.profileRulesLayers")}</p>
                 <h3>{t("processing.customPatterns.profileIntegrity")}</h3>
