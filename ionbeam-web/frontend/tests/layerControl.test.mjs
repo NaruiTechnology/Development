@@ -21,17 +21,32 @@ test("inline LayerControl keeps zoom and a passive calibrated scale bar", async 
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   let renderer;
   try {
-    let savedZoom;
+    let savedZoom, recessEnabled;
     const {store} = await vite.ssrLoadModule("/src/store/index.ts");
     const {LayerControl} = await vite.ssrLoadModule("/src/components/LayerControl.tsx");
     await act(async () => {renderer = create(React.createElement(Provider, {store}, React.createElement(LayerControl,
       {image: "data:image/png;base64,AQ==", captureStatus: "", captureKey: "test", scaleExtentUM: 10, zoom: 1, onZoomChange: value => {savedZoom = value;},
-        enabled: false, percent: 35, passes: 2})),
+        busy: false, enabled: false, onEnabledChange: value => {recessEnabled = value;}, percent: 35, passes: 2})),
       {createNodeMock: node => node.type === "canvas" ? canvas : null}); await Promise.resolve();});
     assert.equal(renderer.root.findAllByProps({role: "dialog"}).length, 0);
     assert.equal(renderer.root.findByProps({"aria-label": "Recess (%)"}).props.value, "35");
     assert.equal(renderer.root.findByProps({"aria-label": "#Ex_Passes"}).props["aria-disabled"], true);
     assert.equal(renderer.root.findByProps({className: "profile-gray__controller-fields"}).findAllByType("label").length, 4);
+    const toggle = renderer.root.findByProps({className: "recess-switch"}).findByProps({role: "switch"});
+    assert.equal(toggle.props.checked, false);
+    assert.equal(toggle.type, "input");
+    assert.equal(toggle.props.type, "checkbox");
+    assert.equal(toggle.parent.props.className, "checkbox vacuum-switch app-switch recess-toggle");
+    await act(async () => toggle.props.onChange({target: {checked: true}}));
+    assert.equal(recessEnabled, true);
+    const track = toggle.parent.findByProps({className: "vacuum-switch__track"});
+    assert.equal(track.children[0].props.className, "vacuum-switch__thumb");
+    const props = renderer.root.findByType(LayerControl).props;
+    for (const [dose, expected] of [[0.0875659, "0.088"], [0.1, "0.100"], [null, "—"]]) {
+      await act(async () => renderer.update(React.createElement(Provider, {store},
+        React.createElement(LayerControl, {...props, enabled: true, dose}))));
+      assert.deepEqual(renderer.root.findByProps({"aria-label": "Dose (nC/µm²)"}).children, [expected]);
+    }
     globalThis.document = {body: {style: {}}, addEventListener() {}, removeEventListener() {}};
     Object.assign(globalThis.window, {setTimeout, clearTimeout});
     const help = renderer.root.findByProps({"aria-label": "Recess milling help"});

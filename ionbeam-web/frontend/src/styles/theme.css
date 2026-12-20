@@ -9389,7 +9389,7 @@ body {
 .profile-gray__image-toggle > .icon { width: 1.5em; height: 1.5em; }
 .profile-gray__image-toggle[aria-expanded="false"] { color: gray; }
 .profile-gray__image-toggle:disabled { opacity: .45; cursor: default; }
-.layer-control__saved-card { margin: 6px 0; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
+.layer-control__saved-card { container-type: inline-size; margin: 6px 0 0; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
 .layer-control__saved-title {
   display: flex;
   width: 100%;
@@ -9413,7 +9413,7 @@ body {
 .layer-control__saved-title .icon { width: 16px; height: 16px; flex: 0 0 16px; transition: transform .15s ease; }
 .layer-control__saved-title[aria-expanded="true"] { border-bottom: 1px solid var(--c-border); }
 .layer-control__saved-title[aria-expanded="false"] .icon { transform: rotate(-90deg); }
-.layer-control__saved-card > div:not(.layer-control__saved-title) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 12px 12px; }
+.layer-control__saved-card > div:not(.layer-control__saved-title) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 12px 0; }
 
 .profile-gray__controller-fields {
   display: grid;
@@ -9451,7 +9451,7 @@ body {
 .profile-gray__controller-spinner .number-stepper__buttons { width: 18px; }
 .profile-gray__controller-fields .btn { min-width: 0; padding: 3px 4px; font-size: 9px; white-space: nowrap; }
 .profile-gray__controller-reset-btn { width: 58px; }
-.profile-gray__controller-save-btn { width: 54px; }
+.profile-gray__controller-save-btn { width: 54px; justify-self: end; margin-inline-start: auto; }
 .profile-gray__creation .profile-gray__controller-save-btn {
   margin-inline-start: auto;
   width: auto;
@@ -9973,9 +9973,44 @@ body {
 
 .recess-switch { display:flex; align-items:center; gap:3px; font-size:11px; }
 .recess-summary { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; line-height:1.45; font-variant-numeric:tabular-nums; }
-.profile-gray__controller-fields .recess-toggle { display:flex; align-items:center; height:26px; gap:4px; cursor:pointer; }
-.profile-gray__controller-fields [title] > span { text-decoration:underline dotted; text-underline-offset:3px; cursor:help; }
+.profile-gray__controller-fields .recess-toggle { position:relative; display:flex; align-items:center; height:26px; gap:4px; cursor:pointer; }
+/* Keep the focusable checkbox in the scrolling card, at the visible switch position. */
+.recess-toggle input[role="switch"] { inset-inline-start: 0; width: 38px; height: 20px; }
+/* Saved image captions and readouts */
+.layer-control__saved-card .layer-control__zoom,
+.layer-control__saved-card .layer-control__scale-field,
+.layer-control__saved-card .recess-toggle,
+.layer-control__saved-card .profile-gray__controller-fields > label > span,
+.layer-control__saved-card .recess-summary > span:first-child {
+  color: color-mix(in srgb, var(--c-accent) 55%, var(--c-text));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.layer-control__saved-card .profile-gray__controller-fields > label[title] > span {
+  cursor: help;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 3px;
+}
+.layer-control__saved-card .layer-control__image > small[role="status"],
+.layer-control__saved-card .recess-summary {
+  color: color-mix(in srgb, var(--c-text) 65%, var(--c-text-dim));
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.layer-control__saved-card output,
+.layer-control__saved-card .recess-summary strong {
+  color: var(--c-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .profile-gray__controller-fields output { display:flex; align-items:center; height:26px; font-variant-numeric:tabular-nums; }
 .profile-gray__controller-fields label:has(output[aria-disabled="true"]),
 .profile-gray__controller-fields label[title]:has(input:disabled) { opacity:.55; }
-.profile-gray__controller-fields > button { grid-column:span 2; }
+.profile-gray__controller-fields > button { grid-column: span 2; }
+@container (max-width: 374px) {
+  .profile-gray__controller-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-gray__controller-fields > button { grid-column: span 1; }
+}

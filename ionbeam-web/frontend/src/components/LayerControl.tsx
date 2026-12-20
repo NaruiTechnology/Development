@@ -49,8 +49,15 @@ export function LayerControl({image, captureStatus, captureKey,
         <ProfileImage key={captureKey} image={image} status={captureStatus}
           zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
         <div className="profile-gray__controller-fields">
-      <div className="recess-switch"><label className="checkbox recess-toggle"><input type="checkbox" disabled={busy} checked={enabled}
-        onChange={event => onEnabledChange(event.target.checked)} />{t("processing.customPatterns.recessEnable")}</label><RecessHelp /></div>
+          <div className="recess-switch">
+            <label className="checkbox vacuum-switch app-switch recess-toggle">
+              <input type="checkbox" role="switch" disabled={busy} checked={enabled}
+                onChange={event => onEnabledChange(event.target.checked)} />
+              <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+              {t("processing.customPatterns.recessEnable")}
+            </label>
+            <RecessHelp />
+          </div>
       <label title={hint}><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
         value={percent} disabled={disabled} resetOnBlur min={0} max={100}
         onValueChange={value => {
@@ -61,7 +68,7 @@ export function LayerControl({image, captureStatus, captureKey,
       <label title={hint}><span>{t("processing.customPatterns.profileRecessPasses")}</span>
         <output aria-disabled={disabled} aria-label="#Ex_Passes">{enabled ? passes ?? "—" : "—"}</output></label>
       <label title={hint}><span>Dose (nC/µm²)</span>
-        <output aria-disabled={disabled} aria-label="Dose (nC/µm²)">{enabled && dose != null ? Number(dose.toPrecision(6)) : "—"}</output></label>
+        <output aria-disabled={disabled} aria-label="Dose (nC/µm²)">{enabled && dose != null ? dose.toFixed(3) : "—"}</output></label>
       {enabled && <div className="recess-summary" role="status">
         <span>{t("processing.customPatterns.recessEffective")} <strong>{effective == null ? "—" : Number(effective.toFixed(4)) + "%"}</strong></span>
         {adjustment && <span>{adjustment}</span>}
