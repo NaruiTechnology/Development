@@ -25,7 +25,10 @@ test("simulation endpoint waits for confirmed gray evidence, honors extra passes
 test("recess converts layer thickness to whole passes and handles missing calibration", async () => {
   const vite = await createServer({server: {middlewareMode: true}, appType: "custom", logLevel: "silent"});
   try {
-    const {recessPassCount} = await vite.ssrLoadModule("/src/lib/profileEndpoint.ts");
+    const {recessPassCount, recessSchedule} = await vite.ssrLoadModule("/src/lib/profileEndpoint.ts");
+    assert.deepEqual(recessSchedule(1.4, 9, 2), {passes: 2, dose: 2.8, finalDwell: 3});
+    assert.deepEqual(recessSchedule(0.01, 9, 2), {passes: 0, dose: 0, finalDwell: null});
+    assert.deepEqual(recessSchedule(2, 9, 2), {passes: 2, dose: 4, finalDwell: 9});
     assert.equal(recessPassCount(35, 10, 110, 4, 5), 9);
     assert.equal(recessPassCount(50, 0.1, 0.7, 0.1, 6), 3);
     assert.equal(recessPassCount(0, null, null, null, 0), 0);

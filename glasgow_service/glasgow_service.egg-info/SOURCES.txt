@@ -1,8 +1,10 @@
 README.md
 pyproject.toml
 glasgow_service/__init__.py
+glasgow_service/admin_database_sync.py
 glasgow_service/api.py
 glasgow_service/auth.py
+glasgow_service/bench_led.py
 glasgow_service/config.py
 glasgow_service/coordination.py
 glasgow_service/custom_pattern_match.py
@@ -55,6 +57,7 @@ glasgow_service/emulation/rig.py
 tests/test_adc_presence_vectorized.py
 tests/test_backing_pump_restart.py
 tests/test_beam_hold.py
+tests/test_bench_led.py
 tests/test_bitmap_vector_dwell.py
 tests/test_configuration_restart.py
 tests/test_distribution_dependencies.py
@@ -96,6 +99,7 @@ tests/test_scan_abort.py
 tests/test_scan_asset_api.py
 tests/test_scan_assets.py
 tests/test_scan_resources.py
+tests/test_scan_selector.py
 tests/test_simulated_command_queue.py
 tests/test_simulation_scan_path.py
 tests/test_stack_manager_sbc.py

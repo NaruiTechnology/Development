@@ -97,7 +97,7 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(cursor()["data-frame"], last);
     if (!replay) assert.equal(preview().image, null, "missing frame clears the previous image");
     const controls = renderer.root.findByProps({className: "profile-gray__controller-fields"});
-    assert.equal(controls.findAll(node => node.props.className === "number-stepper profile-gray__controller-spinner").length, 2);
+    assert.equal(controls.findAll(node => node.props.className === "number-stepper profile-gray__controller-spinner").length, 1);
     assert.equal(controls.findAll(node => node.props.className === "btn profile-gray__controller-reset-btn").length, 1);
     assert.equal(controls.findAll(node => node.props.className?.includes("profile-gray__controller-save-btn")).length, 1);
     assert.equal(renderer.root.findAllByType("button").some(button => button.children.includes("Reload saved plot")), false);
@@ -128,7 +128,7 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     if (source === "live") {
       const {profileRunStarted, profileSampleRecorded} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
       const [key] = Object.keys(store.getState().exposure.profileGates);
-      await act(async () => renderer.root.findByType(LayerControl).props.onPassesChange(7));
+      await act(async () => renderer.root.findByType(LayerControl).props.onEnabledChange(true));
       await act(async () => {
         store.dispatch(setProfileCreation(true));
         store.dispatch(profileRunStarted({key, patternKey}));
@@ -159,25 +159,28 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
       const {profileTransitionSampleKey} = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
       const controls = () => renderer.root.findByType(LayerControl).props;
       const limit = () => Object.values(store.getState().exposure.profileGates)[0].stopPass;
+      assert.equal(controls().enabled, false);
+      assert.equal(limit(), 2);
+      await act(async () => controls().onEnabledChange(true));
+      assert.equal(controls().passes, null, "an unknown hardware mode cannot use PNG frame counts");
+      assert.equal(controls().dose, null);
+      await act(async () => store.dispatch({type: "status/defaults/fulfilled",
+        payload: {is_production: false, raster: {}, vector: {}}}));
       assert.equal(controls().passes, 2);
-      assert.equal(limit(), 4, "displayed pass 2 plus two calculated passes");
+      assert.equal(limit(), 4);
       await act(async () => controls().onPercentChange(25));
       assert.equal(limit(), 3);
-      assert.equal(controls().passes, 1);
-      await act(async () => controls().onPassesChange(7));
-      assert.equal(controls().passes, 7);
-      assert.equal(limit(), 9, "unsaved override");
       await act(async () => controls().onReset());
-      assert.equal(controls().passes, 2);
+      assert.equal(limit(), 2);
+      await act(async () => controls().onEnabledChange(true));
       await act(async () => controls().onPercentChange(45));
-      await act(async () => controls().onPassesChange(3));
       const save = renderer.root.find(node => node.type === "button" && node.children.includes("Save"));
       assert.equal(save.props.disabled, false);
       await act(async () => save.props.onClick());
-      assert.deepEqual(saved.recess, {target: profileTransitionSampleKey(samples[2]), percent: 45, passes: 3});
+      assert.deepEqual(saved.recess, {target: profileTransitionSampleKey(samples[2]), percent: 45, passes: null, enabled: true});
       assert.equal(saved.controller.tolerance, 0.35, "legacy settings stay separate");
-      assert.equal(controls().passes, 3);
-      assert.equal(limit(), 5);
+      assert.equal(controls().passes, 2);
+      assert.equal(limit(), 4);
       await act(async () => target.props.onChange({target: {value: ""}}));
       assert.equal(limit(), undefined);
       await act(async () => target.props.onChange({target: {value: "0"}}));

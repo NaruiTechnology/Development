@@ -12,6 +12,7 @@ export type DeviceState =
   | "error";
 
 export interface ServiceStatus {
+  scan_selector?: {event: string; readback_available: boolean} | null;
   state: DeviceState;
   last_error: string | null;
   scans_completed: number;
@@ -61,6 +62,7 @@ export interface VacuumSystemStatus {
 }
 
 export interface RasterRequest {
+  simulation_only?: boolean;
   resolution: number;     // 1..2048
   dwell: number;          // 0..65535; 0 is one ADC sample/pixel
   latency_bytes: number;  // >= 2
@@ -138,6 +140,7 @@ export type VectorPointTuple =
   | [number, number, number, boolean | null, number | null];
 
 export interface VectorRequest {
+  simulation_only?: boolean;
   diagnostic_context?: {run_id: string; step_id: string; pass_index: number; segment_index: number};
   pattern: VectorRequestPattern;
   scan_path: VectorScanPath;
@@ -342,6 +345,8 @@ export interface LastScanMeta {
  * fields, no client-side translation needed.
  */
 export interface ServerDefaults {
+  blanking_config?: {blank_when_released: boolean; stall_blank_ms: number; frame_blank: boolean};
+  recess_feedback?: Partial<Record<"blank_readback" | "measured_charge" | "qualified_endpoint" | "hardware_interlock", boolean>>;
   milling_drift_registration?: boolean;
   milling_registration_resolutions?: number[];
   exposure_cell_ranges?: boolean;

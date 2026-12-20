@@ -192,3 +192,24 @@ def test_lattice_transfer_never_reports_success_after_sender_or_sync_failure(fai
         assert not [task for task in asyncio.all_tasks() if task is not asyncio.current_task()], "sender is reaped"
 
     asyncio.run(acquire())
+
+
+@pytest.mark.parametrize("raster", [False, True])
+def test_simulation_only_guard_rejects_hardware_routes_before_acquisition(raster):
+    from glasgow_service.models import RasterRequest
+    from glasgow_service.service import DeviceNotReady
+    service = DeviceService(str(CONFIG_PATH))
+    assert service.defaults()["simulation_only_guard"] is True
+    req = RasterRequest() if raster else _lattice_req()
+    guarded = type(req).model_validate({**req.model_dump(), "simulation_only": True})
+    service._config.IsProduction = True
+    assert not service._hardware_free(req)
+    with pytest.raises(DeviceNotReady, match="Simulation-only"):
+        service._hardware_free(guarded)
+    service._config.IsProduction = False
+    service._action_defaults["smhDeflection"] = {}
+    with pytest.raises(DeviceNotReady, match="Simulation-only"):
+        service._hardware_free(guarded)
+    service._action_defaults.pop("smhDeflection")
+    service._simulation_defaults = {"enabled": True}
+    assert service._hardware_free(guarded)

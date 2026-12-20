@@ -107,6 +107,16 @@ export GLASGOW_CONFIG=/home/vboxuser/Project/IobeamTech/Development/GlasgowDataI
 uvicorn glasgow_service.api:app --host 127.0.0.1 --port 8765
 ```
 
+### Daily local admin database refresh
+
+When the Glasgow service is running, a dedicated background thread invokes
+`Development/Scripts/sync-iobeam-admin-database.py` once per day at 02:00 local
+time. The script calls the same backend database restore routine as the
+Configuration → Admin → Sync button. Set `IOBEAM_ADMIN_DB_SYNC_HOUR` to an
+integer from 0 to 23 to change the run hour. A failed run is logged and retried
+the following day; it does not stop or block the Glasgow service. The latest
+successful full restore time is shown beside the database connection selector.
+
 ## Run the pytest wet-run suite
 
 The new tests do **not** need the server running — they instantiate

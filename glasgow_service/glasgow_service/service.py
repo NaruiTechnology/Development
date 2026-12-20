@@ -50,7 +50,7 @@ from GlasgowDataIO.IobeamControl.macros.vector import (
 from GlasgowDataIO.IobeamControl.commands import DACCodeRange
 from GlasgowDataIO.IobeamControl.commands.structs import OutputMode, BeamType
 from GlasgowDataIO.IobeamControl.applet.adcTiming import AdcTiming
-from GlasgowDataIO.IobeamControl.scanConfiguration import smh_scan_dac_limits
+from GlasgowDataIO.IobeamControl.scanConfiguration import DEFAULT_STALL_BLANK_MS, smh_scan_dac_limits
 from GlasgowDataIO.IobeamControl.transfer.glasgowStream import GlasgowConnection
 from GlasgowDataIO.IobeamControl.transfer.adcStream import AdcConnection
 
@@ -1500,6 +1500,12 @@ class DeviceService:
     # -------- hardware-free simulation --------------------------------------
 
     def _hardware_free(self, req) -> bool:
+        simulated = self._uses_simulator(req)
+        if not simulated and getattr(req, "simulation_only", False):
+            raise DeviceNotReady("Simulation-only request refused before hardware acquisition.")
+        return simulated
+
+    def _uses_simulator(self, req) -> bool:
         """True when this scan must run without touching a Glasgow.
 
         That is the case for IsProduction=false when the simulation is enabled
@@ -1813,6 +1819,20 @@ class DeviceService:
             client-side translation needed.
         """
         return {
+            # These describe independent instrument feedback. Power-good, sent
+            # blank commands, ADC image counts and a recipe current are not readbacks.
+            "simulation_only_guard": True,
+            "blanking_config": {
+                "blank_when_released": (self._action_defaults.get("safety") or {}).get("blank_when_released", True),
+                "stall_blank_ms": (self._action_defaults.get("safety") or {}).get("stall_blank_ms", DEFAULT_STALL_BLANK_MS),
+                "frame_blank": self._raster_params_defaults.frame_blank,
+            },
+            "recess_feedback": {
+                "blank_readback": False,
+                "measured_charge": False,
+                "qualified_endpoint": False,
+                "hardware_interlock": False,
+            },
             "exposure_cell_ranges": True,
             "milling_drift_registration": True,
             "milling_registration_resolutions": list(REGISTRATION_RESOLUTIONS),

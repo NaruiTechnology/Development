@@ -77,6 +77,9 @@ def make_workspace(base):
         "components/ScanControls.tsx",
         "components/LiveViewCanvas.tsx",
         "components/LayerControl.tsx",
+        "components/RecessHelp.tsx",
+        "lib/layerType.ts",
+        "lib/layerIntegrity.ts",
         "components/ProcessingImagePanel.tsx",
         "components/ROIEditor.tsx",
         "components/StepRecipe.tsx",
@@ -109,7 +112,7 @@ def make_workspace(base):
     ):
         source = frontend / rel
         real[str(source)] = DEVELOPMENT / source
-    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts", "profileAdminRoutes.ts"):
+    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts", "recessProduction.ts", "recessPlan.ts", "profileEndpointCoordinator.ts", "profileAdminRoutes.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
     for source in (DEVELOPMENT / "unitest/Profile").iterdir():
@@ -117,6 +120,8 @@ def make_workspace(base):
             real[str(source.relative_to(DEVELOPMENT))] = source
     for rel in (
         "GlasgowDataIO/Json/stepReceipes.json",
+        "GlasgowDataIO/IobeamControl/transfer/abc.py",
+        "glasgow_service/glasgow_service/models.py",
         "glasgow_service/glasgow_service/auth.py",
         "glasgow_service/glasgow_service/milling_registration.py",
         "glasgow_service/glasgow_service/exposure_lattice_adapter.py",

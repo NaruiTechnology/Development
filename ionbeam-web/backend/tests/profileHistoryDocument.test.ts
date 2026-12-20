@@ -287,6 +287,8 @@ test("recess settings keep sample keys and distinguish automatic from manual pas
   const samples = [sample(0), sample(1)];
   for (const passes of [null, 0, 5]) {
     const recess = {target: "frame:1", percent: 35, passes};
+    assert.equal(parseProfileDocument({samples, recess: {...recess, enabled: true}}).recess?.enabled, true);
+    assert.throws(() => parseProfileDocument({samples, recess: {...recess, enabled: "yes"}}));
     assert.deepEqual(parseProfileDocument({samples, recess}).recess, recess);
     for (const bad of [{target: "frame:9"}, {percent: 101}, {passes: -1}, {passes: 1.5}])
       assert.throws(() => parseProfileDocument({samples, recess: {...recess, ...bad}}));

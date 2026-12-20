@@ -190,11 +190,12 @@ export function parseProfileDocument(value: unknown) {
   }
   let normalizedRecess;
   if (recess !== undefined) {
-    const {target, percent, passes} = object(recess);
+    const {target, percent, passes, enabled} = object(recess);
+    if (enabled !== undefined && typeof enabled !== "boolean") invalidDocument();
     if (typeof target !== "string" || !validKeys.has(target) || typeof percent !== "number" ||
         !Number.isFinite(percent) || percent < 0 || percent > 100 ||
         (passes !== null && (typeof passes !== "number" || !Number.isSafeInteger(passes) || passes < 0))) invalidDocument();
-    normalizedRecess = {target, percent, passes};
+    normalizedRecess = {target, percent, passes, ...(enabled === undefined ? {} : {enabled})};
   }
   const result = {samples: normalized, ...(normalizedRecess ? {recess: normalizedRecess} : {}), ...(normalizedController ? {controller: normalizedController} : {}),
     ...(normalizedLayerProfileZoom ? {layerProfileZoom: normalizedLayerProfileZoom} : {}),

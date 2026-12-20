@@ -17,7 +17,8 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
   const samples = levels.map((gray, replayIndex) => ({image: `${replayIndex + 1}.png`, replayIndex,
     recordedDepthNM: null, grayLevel: gray, referenceRelativeGray: gray,
     contrastJump: replayIndex ? gray - levels[replayIndex - 1] : null, referenceThreshold: 1, regions: []}));
-  globalThis.fetch = async url => String(url).includes("/profile-history?")
+  let liveDefaults = {is_production:false,simulation_only_guard:true};
+  globalThis.fetch = async url => String(url).endsWith("/api/defaults") ? Response.json(liveDefaults) : String(url).includes("/profile-history?")
     ? Response.json({document: {samples, replayDepth: {first: "1.5", step: "16.9"}}})
     : Response.json({ok: true, registered: true, user: {is_active: true, role: 5}});
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
@@ -38,6 +39,8 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     const {profileSeriesKey, simulationProfileStopPass} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {millingSpotPositions} = await vite.ssrLoadModule("/src/lib/millingLiveView.ts");
     let vectors = 0;
+    const guarded = [];
+    const dwells = [];
     globalThis.WebSocket = class {
       static OPEN = 1;
       readyState = 0;
@@ -46,6 +49,8 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
         const {kind, request} = JSON.parse(raw);
         assert.equal(kind, "vector");
         vectors++;
+        guarded.push(request.simulation_only);
+        dwells.push(request.lattice.dwell);
         const count = [...millingSpotPositions(request.lattice)].length;
         queueMicrotask(() => {
           this.onmessage({data: new ArrayBuffer(count * 2)});
@@ -117,11 +122,22 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     await act(async () => target.props.onChange({target: {value: String(option.props.value)}}));
     assert.equal(renderer.root.findByProps({"aria-label": "Frame"}).props.value, "5");
     const stopLabel = () => renderer.root.findByProps({className: "profile-gray__stop"}).children.join("");
+    assert.equal(stopLabel(), "Stop after pass 4 (4 + 0)");
+    const {LayerControl} = await vite.ssrLoadModule("/src/components/LayerControl.tsx");
+    const controls = () => renderer.root.findByType(LayerControl).props;
+    await act(async () => controls().onEnabledChange(true));
+    assert.ok(controls().dose > 0);
+    assert.ok(Math.abs(controls().effective - 35) <= 5);
+    assert.equal(renderer.root.findByProps({"aria-label": "Recess milling help"}).props["aria-haspopup"], "dialog");
     assert.equal(stopLabel(), "Stop after pass 5 (4 + 1)");
     vectors = 0;
     await act(async () => run.start());
     assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
     assert.equal(vectors, 5, "no sixth request");
+    assert.deepEqual(guarded.slice(-5),[true,true,true,true,true]);
+    assert.ok(dwells.at(-1) < dwells.at(-2));
+    const fullDose = store.getState().exposure.progress[0].exposure.plan.dosePerPass;
+    assert.ok(Math.abs(controls().dose - fullDose * (dwells.at(-1) + 1) / (dwells.at(-2) + 1)) < 1e-12);
     assert.equal(store.getState().exposure.progress[0].exposure.completedPasses, 5);
     assert.equal(stopLabel(), "Stopped after pass 5 (4 + 1)");
     await act(async () => {await new Promise(resolve => setTimeout(resolve, 20));});
@@ -142,6 +158,21 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     assert.equal(store.getState().exposure.phase, "completed", store.getState().exposure.error);
     assert.equal(vectors, 3, "ordinary patterns stop at the selected profile pass");
     assert.equal(store.getState().exposure.profileProgress?.pass, 3);
+    for (const stale of [{is_production:true,simulation_only_guard:true},{is_production:false},{is_production:false,simulation_only_guard:true,defaults_source:"local-config"},{}]) {
+      liveDefaults = stale;
+      await act(async () => run.start());
+      assert.equal(store.getState().exposure.phase,"error");
+      assert.equal(vectors,3,"stale simulation state cannot submit a hardware request");
+    }
+    store.dispatch({type: "status/defaults/fulfilled", payload: {is_production: true, raster: {}, vector: {}}});
+    store.dispatch(exposure.profileGatePublished({key: boxKey, gate: {status: "available", transitions: [], recessEnabled: true}}));
+    await act(async () => run.start());
+    assert.match(store.getState().exposure.error, /Hardware recess is unavailable/);
+    assert.equal(vectors, 3, "a locked production request cannot fall through to ordinary milling");
+    store.dispatch(exposure.profileGatePublished({key: boxKey, gate: null}));
+    await act(async () => run.start());
+    assert.match(store.getState().exposure.error, /Hardware recess is unavailable/);
+    assert.equal(vectors, 3, "collapsing the card cannot bypass the lock");
   } finally {
     if (renderer) await act(async () => renderer.unmount());
     await vite.close();

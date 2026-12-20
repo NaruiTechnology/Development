@@ -54,6 +54,8 @@ export interface ProfileGateState {
   /** The displayed target pass plus the current recess spinner, including unsaved edits. */
   stopPass?: number;
   boundaryPass?: number;
+  recessEnabled?: boolean;
+  recessEquivalent?: number;
 }
 
 export function simulationProfileStopPass({processing, exposure, status}:

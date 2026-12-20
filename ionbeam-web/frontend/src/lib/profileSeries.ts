@@ -26,7 +26,7 @@ export interface ProfileDocument {
   samples: ProfileSample[];
   /** Retain legacy controller data independently of recess settings. */
   controller?: ProfileControllerConfig;
-  recess?: {target: ProfileTransitionSampleKey; percent: number; passes: number | null};
+  recess?: {enabled?: boolean; target: ProfileTransitionSampleKey; percent: number; passes: number | null};
   replayDepth?: {first: string; step: string};
   layerProfileZoom?: Record<string, number>;
 }

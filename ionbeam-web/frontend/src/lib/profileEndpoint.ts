@@ -33,7 +33,7 @@ export function profileBoundaries(samples: readonly ProfileSample[]) {
   });
 }
 
-export function recessPassCount(percent: number, startNM: number | null, endNM: number | null,
+export function recessEquivalentPasses(percent: number, startNM: number | null, endNM: number | null,
   depthPerPassNM: number | null, passSpan: number): number | null {
   if (percent === 0) return 0;
   if (!(percent > 0 && percent <= 100) || !(passSpan > 0)) return null;
@@ -42,6 +42,14 @@ export function recessPassCount(percent: number, startNM: number | null, endNM: 
   // Without a calibration, use the observed pass span (one pass per replay frame).
   const fullPasses = thickness !== null && depthPerPassNM !== null && depthPerPassNM > 0
     ? thickness / depthPerPassNM : passSpan;
-  const passes = Math.ceil(Number((fullPasses * percent / 100).toPrecision(12)));
+  return Number((fullPasses * percent / 100).toPrecision(12));
+}
+
+export function recessPassCount(...args: Parameters<typeof recessEquivalentPasses>) {
+  const equivalent = recessEquivalentPasses(...args);
+  if (equivalent === null) return null;
+  const passes = Math.ceil(equivalent);
   return Number.isSafeInteger(passes) ? passes : null;
 }
+
+export {recessSchedule, recessPreview} from "../../../backend/src/recessPlan";

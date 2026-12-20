@@ -270,3 +270,17 @@ def test_defaults_report_the_switch_delay():
     service = DeviceService(str(CONFIG_PATH))
     assert service._switch_delay_ms() == 20.0
     assert service.defaults()["takeover"] == {"ext_switch_delay_ms": 20.0}
+
+
+def test_recess_feedback_does_not_infer_measurements_from_command_support():
+    service = DeviceService(str(CONFIG_PATH))
+    defaults = service.defaults()
+    assert defaults["exposure_cell_ranges"]
+    service._action_defaults["safety"] = {"blank_when_released": False, "stall_blank_ms": 25}
+    configured = service.defaults()["blanking_config"]
+    assert configured["stall_blank_ms"] == 25
+    assert configured["blank_when_released"] is False
+    assert defaults["recess_feedback"] == {
+        "blank_readback": False, "measured_charge": False,
+        "qualified_endpoint": False, "hardware_interlock": False,
+    }

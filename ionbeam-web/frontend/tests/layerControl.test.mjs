@@ -6,7 +6,7 @@ import {act, create} from "react-test-renderer";
 import {createServer} from "vite";
 
 test("inline LayerControl keeps zoom and a passive calibrated scale bar", async () => {
-  const previous = {window: globalThis.window, Image: globalThis.Image};
+  const previous = {document: globalThis.document, window: globalThis.window, Image: globalThis.Image};
   const events = new EventTarget();
   globalThis.window = {addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events)};
   globalThis.Image = class {naturalWidth = 32; naturalHeight = 32; set src(_value) {queueMicrotask(() => this.onload());}};
@@ -26,12 +26,29 @@ test("inline LayerControl keeps zoom and a passive calibrated scale bar", async 
     const {LayerControl} = await vite.ssrLoadModule("/src/components/LayerControl.tsx");
     await act(async () => {renderer = create(React.createElement(Provider, {store}, React.createElement(LayerControl,
       {image: "data:image/png;base64,AQ==", captureStatus: "", captureKey: "test", scaleExtentUM: 10, zoom: 1, onZoomChange: value => {savedZoom = value;},
-        percent: 35, passes: 2})),
+        enabled: false, percent: 35, passes: 2})),
       {createNodeMock: node => node.type === "canvas" ? canvas : null}); await Promise.resolve();});
     assert.equal(renderer.root.findAllByProps({role: "dialog"}).length, 0);
     assert.equal(renderer.root.findByProps({"aria-label": "Recess (%)"}).props.value, "35");
-    assert.equal(renderer.root.findByProps({"aria-label": "Passes for recess"}).props.value, "2");
-    assert.equal(renderer.root.findByProps({className: "profile-gray__controller-fields"}).findAllByType("label").length, 2);
+    assert.equal(renderer.root.findByProps({"aria-label": "#Ex_Passes"}).props["aria-disabled"], true);
+    assert.equal(renderer.root.findByProps({className: "profile-gray__controller-fields"}).findAllByType("label").length, 4);
+    globalThis.document = {body: {style: {}}, addEventListener() {}, removeEventListener() {}};
+    Object.assign(globalThis.window, {setTimeout, clearTimeout});
+    const help = renderer.root.findByProps({"aria-label": "Recess milling help"});
+    await act(async () => help.props.onClick({stopPropagation() {}, preventDefault() {}}));
+    const dialog = renderer.root.findByProps({role: "dialog"});
+    assert.equal(dialog.findAllByType("h3").length, 8);
+    assert.equal(dialog.findAllByType("li").length, 4);
+    assert.equal(dialog.findAllByType("li")[0].findByType("strong").children[0], "Unknown");
+    assert.ok(dialog.findAllByType("p").some(p => p.children.join("").includes("0.035 nC")));
+    await act(async () => {
+      store.dispatch({type:"status/defaults/fulfilled", payload:{raster:{},vector:{},
+        blanking_config:{blank_when_released:true,stall_blank_ms:100},recess_feedback:{blank_readback:false}}});
+      store.dispatch({type:"status/fetch/fulfilled",payload:{scan_selector:{event:"release_acknowledged"}}});
+    });
+    assert.equal(dialog.findAllByType("li")[0].findByType("strong").children[0], "Unavailable");
+    assert.ok(dialog.findAllByType("div").some(n=>n.children.includes("100 ms")));
+    assert.equal(dialog.findByType("code").children[0], "release_acknowledged");
     const zoom = renderer.root.findByProps({"aria-label": "Profile image zoom"});
     await act(async () => zoom.props.onChange({target: {value: "2"}}));
     assert.equal(renderer.root.findByProps({className: "layer-control__canvas-wrap"}).props.style.width, "64px");

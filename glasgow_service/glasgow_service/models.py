@@ -121,6 +121,7 @@ class VacuumSystemStatus(BaseModel):
 # ---------- requests -------------------------------------------------------
 
 class RasterRequest(BaseModel):
+    simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     resolution:    int  = Field(512,   ge=1, le=2048, description="DAC range (NxN).")
     dwell:         int  = Field(2,     ge=0, le=65535, description="A dwell of N averages N + 1 ADC samples (125 ns each with the current revC3 timing); 0 is the upstream OBI one-sample setting.")
     latency_bytes: int  = Field(16384, ge=2, description="`latency` passed to transfer_multiple.")
@@ -436,6 +437,7 @@ class ExposureDiagnosticContext(BaseModel):
 
 
 class VectorRequest(BaseModel):
+    simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     pattern:        VectorPattern = VectorPattern.default
     # Default matches the frontend's VECTOR_SCAN_PATHS ordering (see
     # ionbeam-web/frontend/src/lib/vectorScanPath.ts): horizontal paths

@@ -72,6 +72,7 @@ export interface ExposureState {
   profileImageReview: ProfileImageReview | null;
   /** Saved gray layer profile availability and detected transitions, published by each mounted Profile card per scope key. */
   profileProgress: {key: string; boundary: number; pass: number} | null;
+  recessLocks: Record<string, true | undefined>;
   profileGates: Record<string, ProfileGateState | undefined>;
   /**
    * Layer transition list rows that Start accepted for this exposure (scope key from profileSeriesKey).
@@ -95,7 +96,7 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileGates: {}, profileProgress: null, profileHighlight: null,
+  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileGates: {}, recessLocks: {}, profileProgress: null, profileHighlight: null,
 };
 
 export function selectProfileImageReview({exposure, scan}: {exposure: ExposureState; scan: {phase: ScanPhase}}) {
@@ -184,6 +185,10 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   },
   setProfileExpanded(s, a: PayloadAction<string | null>) { s.profileExpandedKey = a.payload; },
   profileGatePublished(s, a: PayloadAction<{key: string; gate: ProfileGateState | null}>) {
+    // Keep an unsaved hardware inhibit when the pattern card is collapsed.
+    if (a.payload.gate?.recessEnabled) s.recessLocks[a.payload.key] = true;
+    else if (a.payload.gate?.status === "available" && a.payload.gate.recessEnabled === false)
+      delete s.recessLocks[a.payload.key];
     if (a.payload.gate) s.profileGates[a.payload.key] = a.payload.gate;
     else delete s.profileGates[a.payload.key];
   },

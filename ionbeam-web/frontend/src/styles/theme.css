@@ -9417,7 +9417,7 @@ body {
 
 .profile-gray__controller-fields {
   display: grid;
-  grid-template-columns: minmax(58px, max-content) minmax(58px, 1fr) auto auto;
+  grid-template-columns: auto 62px minmax(66px, 1fr) minmax(92px, 1.4fr);
   align-items: end;
   gap: 8px;
   width: 100%;
@@ -9970,3 +9970,12 @@ body {
   color: var(--c-text);
   border-radius: var(--r-md);
 }
+
+.recess-switch { display:flex; align-items:center; gap:3px; font-size:11px; }
+.recess-summary { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; line-height:1.45; font-variant-numeric:tabular-nums; }
+.profile-gray__controller-fields .recess-toggle { display:flex; align-items:center; height:26px; gap:4px; cursor:pointer; }
+.profile-gray__controller-fields [title] > span { text-decoration:underline dotted; text-underline-offset:3px; cursor:help; }
+.profile-gray__controller-fields output { display:flex; align-items:center; height:26px; font-variant-numeric:tabular-nums; }
+.profile-gray__controller-fields label:has(output[aria-disabled="true"]),
+.profile-gray__controller-fields label[title]:has(input:disabled) { opacity:.55; }
+.profile-gray__controller-fields > button { grid-column:span 2; }

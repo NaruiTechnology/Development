@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, type ReactNode} from "react";
 import {applyGrayLut, grayHistogram, grayLevelLut, resolveLevels} from "../lib/displayLevels";
 import {sharpenGrayImage} from "../lib/sharpenGray";
 import {useTranslation} from "../i18n";
+import {RecessHelp} from "./RecessHelp";
 import {Icon} from "./Icon";
 import {NumberStepperInput} from "./NumberStepperField";
 function profileScaleBar(extentUM: number | null, pixelWidth: number) {
@@ -15,7 +16,7 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 
 export function LayerControl({image, captureStatus, captureKey,
   zoom, onZoomChange, scaleExtentUM,
-  busy, percent, passes, onPercentChange, onPassesChange, onReset, saveAction, imageExpanded, imageCardId, onToggleImage}: {
+  busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, saveAction, imageExpanded, imageCardId, onToggleImage}: {
   image: string | null;
   captureStatus: string;
   captureKey: string;
@@ -26,7 +27,12 @@ export function LayerControl({image, captureStatus, captureKey,
   percent: number;
   passes: number | null;
   onPercentChange: (value: number) => void;
-  onPassesChange: (value: number | null) => void;
+  enabled: boolean;
+  dose: number | null;
+  adjustment: string;
+  effective: number | null;
+  hardware: boolean;
+  onEnabledChange: (value: boolean) => void;
   onReset: () => void;
   saveAction?: ReactNode;
   imageExpanded?: boolean;
@@ -34,6 +40,8 @@ export function LayerControl({image, captureStatus, captureKey,
   onToggleImage?: () => void;
 }) {
   const {t} = useTranslation();
+  const disabled = busy || !enabled;
+  const hint = [t("processing.customPatterns.recessHint"), adjustment].filter(Boolean).join(" ");
   return <div className="layer-control">
     <section className="layer-control__saved-card" aria-label={t("processing.customPatterns.profileViewSavedImage")}>
       <button type="button" className="layer-control__saved-title" aria-expanded={!!imageExpanded} aria-controls={imageCardId} onClick={onToggleImage}>{t("processing.customPatterns.profileViewSavedImage")}<Icon name="chevronDown" /></button>
@@ -41,20 +49,24 @@ export function LayerControl({image, captureStatus, captureKey,
         <ProfileImage key={captureKey} image={image} status={captureStatus}
           zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
         <div className="profile-gray__controller-fields">
-      <label><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
-        value={percent} disabled={busy} resetOnBlur min={0} max={100}
+      <div className="recess-switch"><label className="checkbox recess-toggle"><input type="checkbox" disabled={busy} checked={enabled}
+        onChange={event => onEnabledChange(event.target.checked)} />{t("processing.customPatterns.recessEnable")}</label><RecessHelp /></div>
+      <label title={hint}><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
+        value={percent} disabled={disabled} resetOnBlur min={0} max={100}
         onValueChange={value => {
           const parsed = Number(value);
           if (!value.trim() || !Number.isFinite(parsed)) return;
           onPercentChange(Math.max(0, Math.min(100, parsed)));
         }} /></label>
-      <label><span>{t("processing.customPatterns.profileRecessPasses")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPasses")}
-        value={passes ?? ""} disabled={busy} resetOnBlur min={0} step={1}
-        onValueChange={value => {
-          const parsed = Number(value);
-          if (!value.trim()) onPassesChange(null);
-          else if (Number.isSafeInteger(parsed) && parsed >= 0) onPassesChange(parsed);
-        }} /></label>
+      <label title={hint}><span>{t("processing.customPatterns.profileRecessPasses")}</span>
+        <output aria-disabled={disabled} aria-label="#Ex_Passes">{enabled ? passes ?? "—" : "—"}</output></label>
+      <label title={hint}><span>Dose (nC/µm²)</span>
+        <output aria-disabled={disabled} aria-label="Dose (nC/µm²)">{enabled && dose != null ? Number(dose.toPrecision(6)) : "—"}</output></label>
+      {enabled && <div className="recess-summary" role="status">
+        <span>{t("processing.customPatterns.recessEffective")} <strong>{effective == null ? "—" : Number(effective.toFixed(4)) + "%"}</strong></span>
+        {adjustment && <span>{adjustment}</span>}
+        {hardware && <strong>{t("processing.customPatterns.recessLocked")}</strong>}
+      </div>}
       <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy} onClick={onReset}>
         <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
       </button>

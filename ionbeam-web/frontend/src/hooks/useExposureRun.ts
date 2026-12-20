@@ -19,6 +19,8 @@ import { profileExposureGateApplies, profileExposureGateDecision, profileReplayP
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
+import {loadSavedProfile} from "../lib/savedProfileLoader";
+import {recessSchedule} from "../lib/profileEndpoint";
 import { prepareExposureSequence, exposureRounds, exposureSegments, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
@@ -88,6 +90,7 @@ export function useExposureRun() {
   const feedbackLookupCache = useRef(new Map<string, MillingFeedbackLookup>());
   const historyWrites = useRef<{active: Promise<void> | null; next: MillingHistory | null}>({active: null, next: null});
   const diagnosticRun = useRef({id: "", segment: 0});
+  const simulationOnly = useRef(false);
   const running = useRef(false), cancelled = useRef(false);
   const socket = useRef<ExposureStream | null>(null), auth = useRef<AbortController | null>(null);
   const viewSocket = useRef<ExposureStream | null>(null);
@@ -197,7 +200,7 @@ export function useExposureRun() {
         pass_index: snapshot.image.millingFrame?.pass ?? 0,
         segment_index: ++diagnosticRun.current.segment,
       }} : request;
-      await activeSocket.run(streamedRequest, buffer => {
+      await activeSocket.run(simulationOnly.current ? {...streamedRequest, simulation_only: true} : streamedRequest, buffer => {
         if (viewFrames?.length) {
           const pixels = decodeScanSamples(buffer, request.output_mode);
           const regionCount = viewFrames.length;
@@ -427,6 +430,7 @@ export function useExposureRun() {
     if (!release) return;
     running.current = true; cancelled.current = false; pendingStop.current = null; stopError.current = null;
     viewPending.current = false; resumeAfterView.current = false;
+    simulationOnly.current = stopPass !== undefined;
     dispatch(exposurePreparing());
     if (profileKey) dispatch(setProfileExpanded(profilePattern));
     if (advancedMilling && !replayPattern) dispatch(millingProgressStarted());
@@ -483,6 +487,20 @@ export function useExposureRun() {
     let virtualSpecimen: Awaited<ReturnType<typeof loadVirtualProfileSpecimen>> | null = null;
     if (endpointConfig.enabled) dispatch(simulationEndpointStatus("Preparing simulation endpoint…"));
     try {
+      // Never fall through to a full hardware recipe when recess was requested.
+      if (milling && !createProfile && selected && scansUseHardware(snapshot.status.defaults?.is_production, snapshot.status.sessionSimulation)) {
+        const key = profileSeriesKey(selected, gateNode, profileRegion, profileEquipment);
+        const gate = snapshot.exposure.profileGates[key];
+        let requested = snapshot.exposure.recessLocks[key] || gate?.recessEnabled;
+        if (requested !== true && gate?.status !== "available" && profileEquipment && profileRegion && gateNode) {
+          const query = new URLSearchParams({equipmentId: String(profileEquipment), region: profileRegion, technologyNode: gateNode});
+          const saved = await loadSavedProfile({endpoint: apiUrl("/api/processing/profile-history?" + query),
+            headers: scanAuthHeaders()}, AbortSignal.timeout(10000), {force: true});
+          if (cancelled.current) return;
+          requested = saved?.recess?.enabled && (!saved.patternKey || saved.patternKey === selected);
+        }
+        if (requested) throw new Error(t("processing.customPatterns.recessLocked"));
+      }
       if ((createProfile || replayPattern) && (!profileEquipment || !profileRegion || !profileNode))
         throw new Error("Select equipment, region, and a technology node before creating a profile.");
       if (gatePattern && gateKey) {
@@ -500,6 +518,15 @@ export function useExposureRun() {
       let capabilities: ServerDefaults | undefined;
       const signal = await checkAccount();
       if (cancelled.current) return;
+      // A cached simulation mode must never authorize a profile stop against
+      // a reconfigured instrument. Local config fallback cannot verify a live service.
+      if (stopPass !== undefined) {
+        const live = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store", headers: scanAuthHeaders(), signal});
+        if (cancelled.current) return;
+        if (live?.is_production !== false || live.simulation_only_guard !== true || live.defaults_source === "local-config" || live.service_error ||
+            scansUseHardware(live.is_production, snapshot.status.sessionSimulation))
+          throw new Error(t("processing.customPatterns.profileModeChanged"));
+      }
       if (advancedMilling) {
         capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
           headers: scanAuthHeaders(), signal}) as ServerDefaults;
@@ -806,9 +833,19 @@ export function useExposureRun() {
         } else await captureProfile(0, 0, undefined, 0);
       }
       if (cancelled.current) return;
+      let finalRecessDwell: number | null = null;
       if (stopPass !== undefined && selected) {
         const key = profileSeriesKey(selected, gateNode, profileRegion, profileEquipment);
-        const boundary = snapshot.exposure.profileGates[key]?.boundaryPass;
+        const gate = snapshot.exposure.profileGates[key];
+        const boundary = gate?.boundaryPass;
+        if (gate?.recessEquivalent !== undefined && gate.recessEquivalent > 0) {
+          const entry = plannedEntries[0];
+          const schedule = plannedEntries.length === 1 && entry.request.lattice && entry.node.exposure
+            ? recessSchedule(gate.recessEquivalent, entry.request.lattice.dwell, entry.node.exposure.plan.dosePerPass) : null;
+          if (!schedule || boundary === undefined || boundary + schedule.passes !== stopPass || totalPasses < stopPass)
+            throw new Error("Recess requires one calibrated footprint and enough planned passes to reach the target.");
+          finalRecessDwell = schedule.finalDwell;
+        }
         if (boundary !== undefined) dispatch(profileProgressStarted({key, boundary}));
       }
       let precedingPasses = 0;
@@ -888,7 +925,8 @@ export function useExposureRun() {
             sourceRequest = prepared;
           }
           const correction = alignment?.correction;
-          const lattice = correction ? {...next.value, dac_offset: correction.dac} : next.value;
+          const segment = atTarget && finalRecessDwell !== null ? {...next.value, dwell: finalRecessDwell} : next.value;
+          const lattice = correction ? {...segment, dac_offset: correction.dac} : segment;
           let feedbackLookup: MillingFeedbackLookup | undefined;
           if (milling && queue.run.entry.node.exposure) {
             const frame = store.getState().image.millingFrame;
@@ -1011,6 +1049,7 @@ export function useExposureRun() {
     }
     finally {
       if (endpointConfig.enabled && cancelled.current) dispatch(simulationEndpointStatus("Simulation stopped by operator."));
+      simulationOnly.current = false;
       profileAnalyzer?.terminate();
       await pendingStop.current;
       failure ??= stopError.current;

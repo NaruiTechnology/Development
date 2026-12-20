@@ -71,7 +71,7 @@ export const fetchDefaults = createAsyncThunk<ServerDefaults>(
 
 export const fetchDefaultsMetadata = createAsyncThunk<
   Pick<ServerDefaults, "is_production" | "simulation" | "version" |
-    "milling_drift_registration" | "milling_registration_resolutions">
+    "milling_drift_registration" | "milling_registration_resolutions" | "recess_feedback" | "blanking_config">
 >(
   "status/defaultsMetadata",
   async () => {
@@ -82,6 +82,8 @@ export const fetchDefaultsMetadata = createAsyncThunk<
       is_production: defaults.is_production,
       simulation: defaults.simulation,
       version: defaults.version,
+      blanking_config: defaults.blanking_config,
+      recess_feedback: defaults.recess_feedback,
       milling_drift_registration: defaults.milling_drift_registration,
       milling_registration_resolutions: defaults.milling_registration_resolutions,
     };
@@ -147,6 +149,8 @@ const slice = createSlice({
         simulation: a.payload.simulation ?? s.defaults?.simulation,
         is_production: a.payload.is_production ?? s.defaults?.is_production,
         version: a.payload.version ?? s.defaults?.version,
+        blanking_config: a.payload.blanking_config,
+        recess_feedback: a.payload.recess_feedback,
         milling_drift_registration: a.payload.milling_drift_registration,
         milling_registration_resolutions: a.payload.milling_registration_resolutions,
       };

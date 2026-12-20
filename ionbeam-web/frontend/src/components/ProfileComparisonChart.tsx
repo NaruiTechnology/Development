@@ -2,7 +2,8 @@ import { createContext, memo, startTransition, useContext, useEffect, useId, use
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HelpPopover } from "./HelpPopover";
-import { profileBoundaries, recessPassCount } from "../lib/profileEndpoint";
+import {prepareExposureSequence} from "../lib/exposureSequence";
+import { profileBoundaries, recessEquivalentPasses, recessPreview } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
@@ -158,7 +159,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedImageExpanded, setSavedImageExpanded] = useState(false);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
-  const [manualPasses, setManualPasses] = useState<number | null>(null);
+  const [recessEnabled, setRecessEnabled] = useState(false);
   const [recessEdited, setRecessEdited] = useState(false);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
@@ -173,7 +174,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const target = kept >= 0 ? kept : restored >= 0 ? restored : boundaries.length ? 0 : null;
     setTargetIndex(target);
     setRecessPercent(saved?.percent ?? 35);
-    setManualPasses(target === restored ? saved?.passes ?? null : null);
+    setRecessEnabled(target === restored && saved?.enabled === true);
     setRecessEdited(!!savedSeries && !saved);
   }, [savedSeries, boundaries, endpoint]);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
@@ -375,7 +376,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   // In simulated PNG profiles one frame represents one pass. A different current
   // recipe must not rescale the recorded spacing between two target passes.
   const recessStep = simulatedProfile && replay ? null : recipeStep;
-  const computedPasses = boundarySample && layerEnd ? recessPassCount(recessPercent,
+  const recordedPasses = boundarySample && layerEnd ? recessEquivalentPasses(100,
     depthNM(boundarySample), depthNM(layerEnd), recessStep, passOf(layerEnd) - passOf(boundarySample)) : null;
   // A live pass 0 is the pre-run baseline. Replay frames are ordered within the saved profile.
   const firstFrameIndex = savedSamples[0] && "pass" in savedSamples[0] && savedSamples[0].pass === 0 ? 1 : 0;
@@ -555,14 +556,43 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
-  const recessPasses = manualPasses ?? computedPasses;
-  const stopPass = selectedBoundary && recessPasses !== null
-    ? selectedBoundary.pass + recessPasses : undefined;
+  const processing = useAppSelector(s => s.processing);
+  const field = useAppSelector(s => s.scan.roi);
+  const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
+  const entry = useMemo(() => {
+    if (!profile?.roi || !recessEnabled) return null;
+    try {
+      const entries = prepareExposureSequence({...processing, instances: {
+        [patternKey]: {...profile, enabled: true}
+      }}, field, simulation, adcHalfPeriod);
+      return entries.length === 1 ? entries[0] : null;
+    } catch { return null; } // Incomplete recipe or lens calibration.
+  }, [processing, profile, patternKey, field, simulation, adcHalfPeriod, recessEnabled]);
+  const exposure = entry?.node.exposure;
+  const dwell = entry?.request.lattice?.dwell;
+  const hardware = useAppSelector(s => scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
+  // Hardware previews need calibrated live depths. Never infer a physical layer from PNG frame counts.
+  const startNM = depthNM(boundarySample);
+  const endNM = depthNM(layerEnd);
+  const materialRate = exposure?.removalRate;
+  const fullPasses = !hardware ? recordedPasses :
+    !replay && startNM !== null && endNM !== null && endNM > startNM && exposure && materialRate && materialRate > 0
+      ? (endNM - startNM) / (1000 * materialRate * exposure.plan.dosePerPass) : null;
+  const schedule = fullPasses !== null && exposure && dwell !== undefined
+    ? recessPreview(recessPercent, fullPasses, dwell, exposure.plan.dosePerPass) : null;
+  const equivalent = schedule?.equivalent ?? (fullPasses === null ? null : fullPasses * recessPercent / 100);
+  const recessPasses = !recessEnabled || recessPercent === 0 ? 0 : schedule?.passes ??
+    (equivalent === null ? null : Math.ceil(equivalent));
+  const recessEquivalent = recessEnabled && recessPercent > 0 ? equivalent ?? undefined : undefined;
+  const adjustment = exposure && schedule && dwell !== undefined && schedule.finalDwell !== null
+    ? `${exposure.beamCurrentPA} pA · ${exposure.dwellUS / 1000} → ${Number((exposure.dwellUS * (schedule.finalDwell + 1) / (dwell + 1) / 1000).toPrecision(6))} ms` : "";
+  const stopPass = selectedBoundary
+    ? selectedBoundary.pass + (recessPasses ?? 0) : undefined;
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
-    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, boundaryPass: selectedBoundary?.pass,
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, recessEnabled, recessEquivalent, boundaryPass: selectedBoundary?.pass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, selectedBoundary?.pass]);
+  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
   const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
@@ -997,7 +1027,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       const editingSavedPlot = (profileCreation ? !hasLiveSamples && savingMaterials
         : savingRecess || savingMaterials || savingLayerProfileZoom) && savedSeries;
       const recess = !profileCreation && savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
-        percent: recessPercent, passes: manualPasses} : savedSeries?.recess;
+        percent: recessPercent, passes: null, enabled: recessEnabled} : savedSeries?.recess;
       const document: ProfileDocument = editingSavedPlot
         ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
           replayDepth: editingSavedPlot.replayDepth, controller: editingSavedPlot.controller, recess,
@@ -1103,7 +1133,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                   setBrowsingFrames(true);
                   const pass = boundary?.pass;
                   selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
-                  setManualPasses(null); setRecessEdited(true);
+                  setRecessEdited(true);
                   if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
                 }}>
                 <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
@@ -1159,9 +1189,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }}
           scaleExtentUM={snapshot?.bounds ? Math.abs(snapshot.bounds.x_end - snapshot.bounds.x_start) : profileImageScaleUM}
           busy={busy} percent={recessPercent} passes={recessPasses}
-          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setManualPasses(null); setRecessEdited(true);}}
-          onPassesChange={value => {setProfileSaveStatus(null); setManualPasses(value); setRecessEdited(true);}}
-          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setManualPasses(null); setRecessEdited(true);}}
+          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setRecessEdited(true);}}
+          enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}
+          onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value); setRecessEdited(true);}}
+          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setRecessEnabled(false); setRecessEdited(true);}}
           saveAction={saveAction}
         />}
       </>}
