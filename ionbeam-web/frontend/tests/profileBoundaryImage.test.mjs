@@ -60,6 +60,9 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     const creationSave = renderer.root.find(node => node.type === "button" && node.children.includes("Update"));
     assert.equal(creationSave.props.disabled, true, "saved data alone is not a new capture");
     await act(async () => {store.dispatch(setProfileCreation(false));});
+    const depthHelp = renderer.root.findAllByProps({"aria-label": "How Change / frame affects exposure"});
+    assert.equal(depthHelp.length, replay ? 1 : 0);
+    if (replay) assert.equal(depthHelp[0].type, "button");
     const target = renderer.root.findByProps({"aria-label": "Target gray boundary"});
     assert.equal(target.findAllByType("option")[1].children[0], replay ? "M 4 · Frame 3" : "M 4 · Frame 2");
     assert.equal(target.findAllByType("option")[2].children[0], replay ? "M 3 · Frame 6" : "M 3 · Frame 5");

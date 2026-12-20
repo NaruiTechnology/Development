@@ -1250,12 +1250,21 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <option value="raw">{changeLabel}</option>
         <option value="corrected">{t("processing.customPatterns.profileCorrected")}</option>
       </select>
-      {replay && <label className="profile-gray__plot-depth" onBlur={() => {if (enteredDepthStep?.trim() === "") setDepthStep(null);}}>
-        <span>{t("processing.customPatterns.profileFrameDepthStep")}</span>
+      {replay && <div className="profile-gray__plot-depth" onBlur={() => {if (enteredDepthStep?.trim() === "") setDepthStep(null);}}>
+        <div className="profile-gray__depth-caption">
+          <span>{t("processing.customPatterns.profileFrameDepthStep")}</span>
+          <HelpPopover title={t("processing.customPatterns.profileFrameDepthHelp")}
+            ariaLabel={t("processing.customPatterns.profileFrameDepthHelp")}>
+            <p>{t("processing.customPatterns.profileFrameDepthEstimate")}</p>
+            <p>{t("processing.customPatterns.profileFrameDepthExposure")}</p>
+            <p>{t("processing.customPatterns.profileFrameDepthSimulation")}</p>
+            <p>{t("processing.customPatterns.profileDepthStepHelp")}</p>
+          </HelpPopover>
+        </div>
         <NumberStepperInput step={0.001} fractionDigits={3} value={depthStep}
           ariaLabel={t("processing.customPatterns.profileFrameDepthStep")}
           onValueChange={setDepthStep} />
-      </label>}
+      </div>}
       {normalized && <label className="checkbox">
         <input type="checkbox" checked={fine} onChange={event => setFine(event.target.checked)} />
         {t("processing.customPatterns.profileFineScale")}

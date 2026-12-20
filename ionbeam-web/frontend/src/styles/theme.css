@@ -9316,6 +9316,12 @@ body {
   gap: 4px;
   color: var(--c-text);
 }
+.profile-gray__depth-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.profile-gray__depth-caption .help-btn { flex-shrink: 0; }
 .profile-gray__plot-depth .number-stepper {
   grid-template-columns: minmax(0, 1fr) 20px;
   height: 30px;
