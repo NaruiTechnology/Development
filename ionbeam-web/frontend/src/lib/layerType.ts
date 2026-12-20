@@ -20,21 +20,30 @@ export function savedLayerType(choice: string | undefined, materials: readonly B
     ? LayerType.Metal : "";
 }
 
-/** Classify the first measured run without inventing an entry boundary. */
+/**
+ * Classify the first measured run without inventing an entry boundary.
+ *
+ * Dummy metal is metal: it shares the plane (and the metal-like contrast) of the line level it fills, so a dark
+ * sample can never be dummy fill. A metal-like signal that is not (yet) confirmed is the only provisional DummyM.
+ * Measured non-metal samples that sit between two metal-like runs are the inter-metal dielectric of the via level,
+ * so they become Via once the lower plane is confirmed. Nothing is inferred above the first metal run.
+ */
 export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | null)[]): LayerType[] {
   const layers: LayerType[] = [];
   let layer = LayerType.Oxide;
-  for (const item of evidence) {
+  evidence.forEach((item, index) => {
     if (item?.confirmed && (item.onset || item.previousMeasuredIndex === null)) {
-      // Infer the dummy layer from up to two preceding measured non-metal samples.
-      // A short stripe transition does not establish a preceding dummy layer.
+      // A short stripe transition does not establish the dielectric between two planes.
       let previous = item.stripeAxis && !item.contrastConfirmed ? null : item.previousMeasuredIndex;
-      for (let count = 0; count < 2 && previous !== null; count++) {
-        const prior = evidence[previous];
-        if (!prior || prior.metalLike) break;
-        layers[previous] = LayerType.DummyM;
-        previous = prior.previousMeasuredIndex;
+      let crossed = false;
+      while (previous !== null && evidence[previous] && !evidence[previous]!.metalLike) {
+        crossed = true;
+        previous = evidence[previous]!.previousMeasuredIndex;
       }
+      // Reaching a metal-like sample after crossing measured dielectric means the gap lies between two planes.
+      // Frames without a measurement inside the gap belong to the same via level, so the run stays whole.
+      if (crossed && previous !== null && evidence[previous]?.metalLike)
+        for (let gap = index - 1; gap > previous; gap--) layers[gap] = LayerType.Via;
       layer = LayerType.Metal;
     } else if (item && !item.metalLike) {
       layer = LayerType.Oxide;
@@ -42,7 +51,7 @@ export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | nul
       layer = LayerType.DummyM;
     }
     layers.push(layer);
-  }
+  });
   return layers;
 }
 

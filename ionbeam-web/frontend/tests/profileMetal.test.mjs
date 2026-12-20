@@ -123,12 +123,13 @@ test("Profile fixtures separate the stripe pair at 5–6 from bright metal at 9�
     assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
     const {profileLayerTypes, profileMetalNumbers, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     const layers = profileLayerTypes(evidence);
-    // Frames 7–8 are candidate dummy fill for M7.
-    assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "DummyM", "DummyM", "Metal", "Metal", "Metal"]);
+    // Frames 7–8 are the dark dielectric of the via level between M8 and M7. They have no metal contrast
+    // (gray 49 against 75 at M8 and 63–80 at M7), so they cannot be dummy metal fill.
+    assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "Via", "Via", "Metal", "Metal", "Metal"]);
     assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(4).fill(undefined), 8, 8, undefined, undefined, 7, 7, 7]);
     const {layerRuns} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     assert.deepEqual(layerRuns(layers), [{layer: "Oxide", first: 0, last: 3}, {layer: "Metal", first: 4, last: 5},
-      {layer: "DummyM", first: 6, last: 7}, {layer: "Metal", first: 8, last: 10}]);
+      {layer: "Via", first: 6, last: 7}, {layer: "Metal", first: 8, last: 10}]);
     const shifted = [samples[0], ...samples, ...samples.slice(6)];
     const repeated = profileLayerTypes(profile.profileMetalEvidenceSeries(shifted, minimumRatio));
     assert.deepEqual(repeated, ["Oxide", ...layers, ...layers.slice(6)]);
@@ -332,19 +333,39 @@ test("full-sequence X/Y scoring detects plateaus, fading layers, rotations and e
   }
 });
 
-test("DummyM is retained before each confirmed metal plane", async () => {
+test("Dark frames between metal planes are Via, never DummyM", async () => {
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   try {
     const {profileLayerTypes, layerRuns} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     const plain = {confirmed: false, onset: false, metalLike: false, previousMeasuredIndex: null, stripeAxis: null, contrastConfirmed: false};
-    const evidence = [];
-    const add = item => { evidence.push({...plain, ...item, previousMeasuredIndex: evidence.length ? evidence.length - 1 : null}); };
-    // Oxide, Oxide, first metal (two dummy-looking frames in front), metal, gap of two frames, second metal.
-    [{}, {}, {}, {}, {metalLike: true, onset: true, confirmed: true}, {metalLike: true},
-      {}, {}, {metalLike: true, onset: true, confirmed: true}, {metalLike: true}].forEach(add);
-    assert.deepEqual(profileLayerTypes(evidence),
-      ["Oxide", "Oxide", "DummyM", "DummyM", "Metal", "Metal", "DummyM", "DummyM", "Metal", "Metal"]);
+    const build = items => {
+      const evidence = [];
+      let last = null;
+      items.forEach(item => {
+        if (item === null) { evidence.push(null); return; }
+        evidence.push({...plain, ...item, previousMeasuredIndex: last});
+        last = evidence.length - 1;
+      });
+      return evidence;
+    };
+    const first = {metalLike: true, onset: true, confirmed: true};
+    const second = {metalLike: true, onset: true, confirmed: true, contrastConfirmed: true};
+    // Nothing above the first metal plane is inferred, however many dark frames precede it.
+    // Every measured dark frame between two planes is the via level, with no two-frame limit.
+    assert.deepEqual(profileLayerTypes(build([{}, {}, {}, {}, first, {metalLike: true}, {}, {}, {}, second, {metalLike: true}])),
+      ["Oxide", "Oxide", "Oxide", "Oxide", "Metal", "Metal", "Via", "Via", "Via", "Metal", "Metal"]);
+    // A frame without a measurement inside the gap stays in the same Via run.
+    assert.deepEqual(profileLayerTypes(build([first, {}, null, {}, second])),
+      ["Metal", "Via", "Via", "Via", "Metal"]);
+    // A stripe-only onset without confirmed brightness does not establish the dielectric before it.
+    assert.deepEqual(profileLayerTypes(build([first, {}, {}, {...second, stripeAxis: "X", contrastConfirmed: false}])),
+      ["Metal", "Oxide", "Oxide", "Metal"]);
+    // A rotation between adjacent metal samples has no dielectric to label.
+    assert.deepEqual(profileLayerTypes(build([first, null, {...second, stripeAxis: "Y"}])), ["Metal", "Metal", "Metal"]);
+    // The only DummyM is an unconfirmed metal-like signal, which keeps the metal-like contrast of fill.
+    assert.deepEqual(profileLayerTypes(build([{}, {metalLike: true, onset: true}, {metalLike: true}, {}, first])),
+      ["Oxide", "DummyM", "DummyM", "Via", "Metal"]);
     assert.deepEqual(layerRuns(["Oxide", "Oxide", "", "Metal", undefined, undefined]),
       [{layer: "Oxide", first: 0, last: 1}, {layer: "", first: 2, last: 2}, {layer: "Metal", first: 3, last: 3},
         {layer: "", first: 4, last: 5}]);

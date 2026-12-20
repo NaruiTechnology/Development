@@ -40,4 +40,20 @@ test("Interconnect integrity requires independent physical evidence for the effe
   assert.equal(review(data, ["Metal", "Via"]).status, "UNKNOWN");
   assert.equal(review({...data, corner: ""}).status, "UNKNOWN");
   assert.equal(review({...data, dummy: {}}).status, "UNKNOWN");
+  // Metal → DummyM → Metal with no via level is a vertical stack of fill, which is rejected unless the fill is
+  // typed with its plane. Derived fill and unverified fill do not qualify.
+  const sandwich = ["Metal", "DummyM", "Metal"];
+  const stacked = review({}, sandwich);
+  assert.equal(stacked.checks["DummyM #2 → M7"], "FAIL");
+  assert.equal(stacked.status, "FAIL");
+  const typed = {...data, vias: {}, dummy: {2: {derived: true}}};
+  assert.equal(review(typed, sandwich).checks["DummyM #2 → M7"], "FAIL");
+  assert.notEqual(review({...typed, dummy: {2: {plane: 7}}}, sandwich).checks["DummyM #2 → M7"], "FAIL");
+  assert.equal(review({...typed, dummy: {2: {plane: 8}}}, sandwich).checks["DummyM #2 → M7"], "FAIL");
+  // The same fill after a via level is ordinary co-planar fill.
+  assert.notEqual(review({}, ["Metal", "Via", "DummyM", "Metal"]).checks["DummyM #3 → M7"], "FAIL");
+  // The reference stack Metal → Via → Metal asks for its via evidence rather than reporting a missing level.
+  const reference = review({}, ["Metal", "Via", "Metal"]);
+  assert.equal(reference.checks["Via #2 · M8 → M7"], "UNKNOWN");
+  assert.equal(reference.checks["M8 → M7 · Via"], undefined);
 });

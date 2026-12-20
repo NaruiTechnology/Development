@@ -21,7 +21,7 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
   let upper: number | undefined;
   let seenMetal = false, viaCount = 0;
   const links: {key: string; upper?: number; lower?: number}[] = [];
-  const fill: {key: string; parent?: number}[] = [];
+  const fill: {key: string; parent?: number; stacked: boolean}[] = [];
   const lowerPlanes = new Map<number, number | undefined>();
   let next: number | undefined;
   for (let i = layers.length - 1; i >= 0; i--) {
@@ -32,10 +32,13 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
     }
     if (layers[i] === LayerType.DummyM) parents[i] = next;
   }
-  for (const run of runs) {
+  runs.forEach((run, r) => {
     const key = String(run.first + 1);
     if (run.layer === LayerType.DummyM) {
-      fill.push({key, parent: parents[run.first]});
+      // Dummy fill is co-planar with the metal it fills. Directly between two metal runs it reads as an
+      // extra vertical layer, which a stack must not contain unless the fill is typed with its plane.
+      const stacked = runs[r - 1]?.layer === LayerType.Metal && runs[r + 1]?.layer === LayerType.Metal;
+      fill.push({key, parent: parents[run.first], stacked});
       dummy[key] = {derived: null, plane: null};
     }
     if (run.layer === LayerType.Via) {
@@ -44,7 +47,7 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
       links.push({key, upper, lower});
       vias[key] = {upper: null, lower: null, connected: null};
     }
-    if (run.layer !== LayerType.Metal) continue;
+    if (run.layer !== LayerType.Metal) return;
     for (let i = run.first; i <= run.last; i++) {
       const n = numbers[i];
       if (i > run.first && n === numbers[i - 1]) continue;
@@ -54,7 +57,7 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
       seenMetal = true;
       viaCount = 0;
     }
-  }
+  });
   if (!links.length) checks.Via = "UNKNOWN";
   const template = {node, corner: "", vias, dummy,
     keepout_overlap: Object.fromEntries(regions.map(k => [k, null])),
@@ -75,9 +78,11 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
     checks[`Via #${key} · M${upper ?? "?"} → M${lower ?? "?"}`] =
       mismatch || v.connected === false ? "FAIL" : endpoints && plane(upper) && plane(lower) ? result(v.connected) : "UNKNOWN";
   }
-  for (const {key, parent} of fill) {
+  for (const {key, parent, stacked} of fill) {
     const d = fields(fields(data.dummy)[key]);
-    checks[`DummyM #${key} → M${parent ?? "?"}`] = !plane(parent) ? "UNKNOWN" :
+    // An untyped Metal → DummyM → Metal stack is rejected. Only a verified plane equal to the parent allows it.
+    checks[`DummyM #${key} → M${parent ?? "?"}`] = stacked && !(plane(d.plane) && d.plane === parent) ? "FAIL" :
+      !plane(parent) ? "UNKNOWN" :
       plane(d.plane) ? result(d.plane === parent) : d.plane == null && d.derived === true ? "PASS" : "UNKNOWN";
   }
   for (const region of regions) {

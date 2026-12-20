@@ -276,6 +276,18 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       assert.deepEqual(choices()[0].findAllByType("option").map(o => o.props.value),
         ["", "Oxide", "DummyM", "Metal", "Via"]);
       assert.deepEqual(values(), ["Oxide", "Oxide", "Oxide"]);
+      const {setLocale} = await vite.ssrLoadModule("/src/store/localeSlice.ts");
+      for (const [locale, names] of [
+        ["zh-CN", ["氧化层", "填充金属", "金属", "通孔"]],
+        ["zh-TW", ["氧化層", "填充金屬", "金屬", "通孔"]],
+        ["en", ["Oxide", "DummyM", "Metal", "Via"]],
+      ]) {
+        await act(async () => { store.dispatch(setLocale(locale)); });
+        const options = choices()[0].findAllByType("option").slice(1);
+        assert.deepEqual(options.map(o => o.children.join("")), names);
+        assert.equal(options[3].props.value, "Via");
+        assert.match(options[3].props.title, /Vertical Interconnect Access|垂直互[连連]通道/);
+      }
       for (const value of ["DummyM", "Metal", "Via", ""]) {
         await act(async () => choices()[2].props.onChange({currentTarget: {value}}));
         assert.deepEqual(values(), ["Oxide", value || "Oxide", value || "Oxide"]);
@@ -285,7 +297,12 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         assert.equal(replayTable.findByProps({scope: "rowgroup"}).props.children, "2");
       }
     });
-    assert.ok(grayscaleBody().findByProps({className: "profile-gray__replay-depth"}));
+    await context.test("replay hides the transition summary and inline depth hints", () => {
+      assert.equal(grayscaleBody().findAllByProps({className: "profile-gray__transition"}).length, 0);
+      const replayDepth = grayscaleBody().findByProps({className: "profile-gray__replay-depth"});
+      const text = node => typeof node === "string" ? node : node.children.map(text).join(" ");
+      assert.doesNotMatch(text(replayDepth), /Enter a known spacing|Replay uses recorded depths/);
+    });
     const parametersCard = () => grayscaleBody().findByProps({className: "pattern-parameters-card"});
     const profileNode = () => renderer.root.findByProps({className: "field pattern-technical-node"}).findByType("select");
     assert.equal(parametersCard().findByProps({id: "pattern-parameters-profile"}).props.hidden, true);

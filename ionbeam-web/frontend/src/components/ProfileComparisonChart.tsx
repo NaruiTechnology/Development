@@ -15,7 +15,7 @@ import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
 import { layerIntegrity } from "../lib/layerIntegrity";
 import { LayerType, layerRuns, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
-import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
+import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
   type ProfileTransitionKind } from "../lib/profileGray";
 import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLookup";
@@ -490,13 +490,26 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const key = profileTransitionSampleKey(sample);
     return metalNumbers[sampleIndex.get(key) ?? -1] ?? (!hasMeasurements ? legacyNumbers.get(key) : undefined);
   };
+  const layerLabel = (layer: string, metalNumber?: number, expanded = false) => {
+    switch (layer) {
+      case LayerType.Oxide: return t("processing.customPatterns.profileLayerOxide");
+      case LayerType.DummyM: return t("processing.customPatterns.profileLayerDummyM");
+      case LayerType.Via: return expanded ? t("processing.customPatterns.profileLayerViaTitle")
+        : t("processing.customPatterns.profileLayerVia");
+      case LayerType.Metal: {
+        const name = t("processing.customPatterns.profileLayerMetal");
+        return metalNumber === undefined ? name : `${name} (M ${metalNumber})`;
+      }
+      default: return layer;
+    }
+  };
   const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
     const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
     const {closest, savedChoice, value} = materialChoice(sample);
     const metalNumber = metalNumberForSample(sample);
     return <select className="select profile-gray__material" value={value} disabled={pending || !sample}
       aria-label={`${t("processing.customPatterns.profileLayerType")} ${rowName}`}
-      title={value === LayerType.Metal && metalNumber !== undefined ? `Metal (M ${metalNumber})` : value || undefined}
+      title={layerLabel(value, metalNumber, true) || undefined}
       onChange={event => {
         if (!sample) return;
         const key = profileTransitionSampleKey(sample);
@@ -509,8 +522,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         });
       }}>
       <option value="">{closest ? t("processing.customPatterns.profileClosestMaterial") : "—"}</option>
-      {layerTypes.map(layer => <option key={layer} value={layer}>
-        {layer === LayerType.Metal && metalNumber !== undefined ? `Metal (M ${metalNumber})` : layer}
+      {layerTypes.map(layer => <option key={layer} value={layer} title={layerLabel(layer, metalNumber, true)}>
+        {layerLabel(layer, metalNumber)}
       </option>)}
     </select>;
   };
@@ -538,7 +551,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     };
   });
   const lastPlottedSample = samples[samples.length - 1];
-  const markerIndices = plottedRows.flatMap((row, index) => row.transition ? [index] : []);
   // Include exits as well as entries, even without an adaptive gray jump.
   const layerChanged = (index: number) => index > 0 && layers[index] !== layers[index - 1];
   const layerOnsetRows = replay ? [] : allSamples.flatMap((sample, index) => {
@@ -625,13 +637,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const metalRatioNote = (metal: ProfileMetalContrast) => t("processing.customPatterns.profileMetalRatio", {
     ratio: metalRatioNumber(metal),
   });
-  const lastTransition = markerIndices.at(-1);
-  const latest = lastTransition === undefined ? undefined : plottedRows[lastTransition];
-  const beforeDepth = latest?.previousDepthNM ?? null;
-  const afterDepth = latest?.depth ?? null;
-  const regional = lastTransition !== undefined && latest?.transition?.kind === "regional"
-    ? profileRegionalTransition(allSamples, start + lastTransition) : null;
-  const step = regional || lastTransition === undefined ? null : profileStepResponse(allSamples, start + lastTransition);
   const latestMetal = plottedRows.filter(row => row.metal?.onset).at(-1);
   const markerLabel = (transition: ProfileTransitionKind) => {
     switch (transition) {
@@ -892,8 +897,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const first = samples[run.first], last = samples[run.last];
         const metalNumber = run.layer === LayerType.Metal ? metalNumberForSample(first) : undefined;
         const parent = integrity.parents[start + run.first];
-        const name = parent !== undefined ? `DummyM → M${parent}?` :
-          metalNumber === undefined ? run.layer : `Metal (M ${metalNumber})`;
+        const name = parent !== undefined ? `${layerLabel(run.layer)} → M${parent}?` :
+          layerLabel(run.layer, metalNumber, true);
         const frames = run.first === run.last ? sampleId(first) : `${sampleId(first)}–${sampleId(last)}`;
         return <g key={`${run.layer}-${run.first}`} className={`profile-gray__layer-band profile-gray__layer-band--${run.layer.toLowerCase()}`}>
           <title>{`${name} · ${frames}`}</title>
@@ -958,7 +963,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const transition = layerTicks.has(index);
             const material = materialChoice(sample).value;
             const metalNumber = !hasMeasurements || material === LayerType.Metal ? metalNumberForSample(sample) : undefined;
-            const prefix = `${sampleId(sample)} (${material}`;
+            const prefix = `${sampleId(sample)} (${layerLabel(material)}`;
             const sequence = metalNumber === undefined ? "" : `M ${metalNumber}`;
             const tick = sequence ? `${prefix} · ${sequence})` : `${prefix})`;
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
@@ -1259,6 +1264,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             <p>{t("processing.customPatterns.profileFrameDepthExposure")}</p>
             <p>{t("processing.customPatterns.profileFrameDepthSimulation")}</p>
             <p>{t("processing.customPatterns.profileDepthStepHelp")}</p>
+            <p>{t("processing.customPatterns.profileReplayDepthNote")}</p>
           </HelpPopover>
         </div>
         <NumberStepperInput step={0.001} fractionDigits={3} value={depthStep}
@@ -1295,10 +1301,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         title={t("processing.customPatterns.profileRegionalBoundaryHelp")}>
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
       {samples.length > 0 && <>
-        <span className="profile-gray__layer-legend profile-gray__layer-legend--oxide"><span aria-hidden="true">▮</span> {LayerType.Oxide}</span>
-        <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym">▦ {LayerType.DummyM}</span>
-        <span className="profile-gray__layer-legend profile-gray__layer-legend--via">▮ {LayerType.Via}</span>
-        <span className="profile-gray__layer-legend profile-gray__layer-legend--metal"><span aria-hidden="true">▮</span> {LayerType.Metal}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--oxide"><span aria-hidden="true">▮</span> {layerLabel(LayerType.Oxide)}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym">▦ {layerLabel(LayerType.DummyM)}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--via" title={layerLabel(LayerType.Via, undefined, true)}>▮ {layerLabel(LayerType.Via)}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--metal"><span aria-hidden="true">▮</span> {layerLabel(LayerType.Metal)}</span>
       </>}
       {hasMetal && <>
         <span className="profile-gray__metal" title={t("processing.customPatterns.profileMetalLikeHelp")}>
@@ -1368,15 +1374,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         })}
       </table>
     </div>
-    {latest && <p className="profile-gray__transition">
-      <strong>{label(latest)}</strong>
-      {beforeDepth !== null && afterDepth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
-        depthInterval(beforeDepth, afterDepth))}</span>}
-      {latest.transition?.kind === "persistent" && <span>{markerLabel("persistent")}</span>}
-      {regional && <span>{t("processing.customPatterns.profileRegionalStep",
-        {value: number(regional.step), tiles: regional.tiles})}</span>}
-      {step !== null && <span>{t("processing.customPatterns.profileFourFrameStep", {value: number(step)})}</span>}
-    </p>}
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}
@@ -1413,13 +1410,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           </span>
         </div>
       </div>
-      <small>{t("processing.customPatterns.profileDepthStepHelp")}</small>
       {usingRecipe && <small className="profile-gray__depth-note">
         {t("processing.customPatterns.profileRecipeDepthNote")}
       </small>}
     </details>}
-    <small className="profile-gray__depth-note">{t(replay
-      ? "processing.customPatterns.profileReplayDepthNote" : "processing.customPatterns.profileLiveDepthNote")}</small>
+    {!replay && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileLiveDepthNote")}</small>}
     </figure>}
   </>;
 }
