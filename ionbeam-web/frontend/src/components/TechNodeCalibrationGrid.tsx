@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { useTranslation } from "../i18n";
@@ -11,6 +11,16 @@ export function TechNodeCalibrationGrid() {
   const {t} = useTranslation();
   const [rows, setRows] = useState<CalibrationRow[]>([]);
   const [editor, setEditor] = useState<{row: CalibrationRow; json: string}>();
+  const [pendingDelete, setPendingDelete] = useState<CalibrationRow>();
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    const dialog = deleteDialog.current;
+    if (!pendingDelete || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [pendingDelete]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const run = useCallback(async (operation?: () => Promise<unknown>) => {
@@ -20,6 +30,7 @@ export function TechNodeCalibrationGrid() {
       if (operation) {
         await operation();
         setEditor(undefined);
+        setPendingDelete(undefined);
       }
       setRows(await calibrations.list());
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -41,11 +52,16 @@ export function TechNodeCalibrationGrid() {
             setEditor({row: data, json: JSON.stringify(data.document, null, 2)});
           }}><Icon name="edit" />{t("techCal.edit")}</button>
           <button type="button" className="btn btn--warn" disabled={busy} onClick={() => {
-            if (window.confirm(t("techCal.delete", {node: data.document.node, corner: data.document.corner})))
-              void run(() => calibrations.remove(data));
+            setError("");
+            setPendingDelete(data);
           }}><Icon name="trash" />{t("settings.admin.customPatterns.delete")}</button>
         </div>},
-  ], [busy, run, t]);
+  ], [busy, t]);
+  const cancelDelete = () => {
+    if (busy) return;
+    setError("");
+    setPendingDelete(undefined);
+  };
   const alert = error && <p role="alert" className="profile-integrity__error">{error}</p>;
   return <section aria-label="TechNodeCalibration">
     <div className="settings-form__group-row">
@@ -54,12 +70,42 @@ export function TechNodeCalibrationGrid() {
         <Icon name="refresh" />{t("settings.admin.profileData.refresh")}
       </button>
     </div>
-    {!editor && alert}
+    {!editor && !pendingDelete && alert}
     <div className="settings-admin-table-wrap profile-data-grid">
       <AgGridReact<CalibrationRow> theme={adminGridTheme} columnDefs={columns} rowData={rows}
         defaultColDef={{filter: true}} loading={busy} pagination paginationPageSize={25}
         paginationPageSizeSelector={false} getRowId={p => p.data.revision} />
     </div>
+    {pendingDelete && <dialog className="modal calibration-save" ref={deleteDialog}
+      role="alertdialog" aria-labelledby={titleId} aria-describedby={descriptionId}
+      onCancel={event => { event.preventDefault(); cancelDelete(); }}>
+      <div className="modal__header">
+        <div id={titleId} className="modal__title">
+          <Icon name="alertTriangle" tone="warn" /> {t("techCal.deleteTitle")}
+        </div>
+        <button type="button" className="modal__close" aria-label={t("help.close")}
+          disabled={busy} onClick={cancelDelete}><Icon name="x" /></button>
+      </div>
+      <div className="modal__body">
+        <strong id={descriptionId}>{t("techCal.delete", {
+          node: pendingDelete.document.node, corner: pendingDelete.document.corner,
+        })}</strong>
+        <span>{t("techCal.irreversible")}</span>
+        {alert}
+      </div>
+      <div className="calibration-save__footer">
+        <button type="button" autoFocus className="btn" disabled={busy} onClick={cancelDelete}>
+          <Icon name="x" />{t("settings.admin.customPatterns.cancel")}
+        </button>
+        <button type="button" className="btn btn--danger calibration-submit" disabled={busy}
+          aria-busy={busy} onClick={() => {
+            if (!busy) void run(() => withCalibrationProgress(() => calibrations.remove(pendingDelete)));
+          }}>
+          {busy ? <LoadingSpinner inline size={20} ariaLabel={t("techCal.deleting")} /> : <Icon name="trash" />}
+          {t(busy ? "techCal.deleting" : "settings.admin.customPatterns.delete")}
+        </button>
+      </div>
+    </dialog>}
     {editor && <div className="equipment-edit-backdrop">
       <form className="modal profile-data-editor" role="dialog" aria-modal="true" aria-label="TechNodeCalibration"
         onSubmit={event => {
