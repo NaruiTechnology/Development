@@ -208,6 +208,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/backend/src/profileEndpointCoordinator.ts',
     'Development/ionbeam-web/frontend/src/components/RecessHelp.tsx',
     'Development/ionbeam-web/backend/src/profileAdminRoutes.ts',
+    'Development/ionbeam-web/backend/src/techNodeCalibration.ts',
     'Development/ionbeam-web/frontend/src/hooks/useExposureRun.ts',
     'Development/ionbeam-web/frontend/src/store/exposureSlice.ts',
     'Development/ionbeam-web/frontend/src/store/processingSlice.ts',
@@ -221,7 +222,11 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/components/PatternTechnologyNode.tsx',
     'Development/ionbeam-web/frontend/src/components/PatternProfilePanel.tsx',
     'Development/ionbeam-web/frontend/src/components/ProfileDataGrid.tsx',
+    'Development/ionbeam-web/frontend/src/components/TechNodeCalibrationGrid.tsx',
+    'Development/ionbeam-web/frontend/src/components/LoadingSpinner.tsx',
+    'Development/ionbeam-web/frontend/src/assets/spinner.gif',
     'Development/ionbeam-web/frontend/src/lib/profileAdminApi.ts',
+    'Development/ionbeam-web/frontend/src/lib/techNodeCalibration.ts',
     'Development/ionbeam-web/frontend/src/components/ProfileComparisonChart.tsx',
     'Development/ionbeam-web/frontend/src/components/LiveViewCanvas.tsx',
     'Development/ionbeam-web/frontend/src/components/LayerControl.tsx',
@@ -273,6 +278,7 @@ REQUIRED_DIST_FILES = (
     'Development/IobeamAdmin/Sql/023_layer_type.sql',
     'Development/IobeamAdmin/Sql/024_smh_calibration.sql',
     'Development/IobeamAdmin/Sql/025_layer_via.sql',
+    'Development/IobeamAdmin/Sql/026_tech_node_calibration.sql',
     'Development/glasgow_service/requirements.txt',
     'Development/glasgow_service/scripts/vacuum_excursion_test.py',
     'Development/requirements.txt',
@@ -466,6 +472,16 @@ def validate_local_admin_database_workflow(src_dir):
     by_name = {next(iter(action), None): next(iter(action.values())) for action in actions}
     if 'setupIobeamAdminDb' not in by_name or 'provisionLocalAdminDb' not in by_name:
         raise ValueError('DistributionDeploy.json must include both admin DB workstates')
+    # Both first installation and backend startup must provision the calibration table.
+    migration = '026_tech_node_calibration.sql'
+    for loader in (
+        os.path.join(workflow_root, 'workstates', 'setupIobeamAdminDb_state.py'),
+        _development_relative_path(src_dir, 'ionbeam-web', 'backend', 'src', 'adminDbService.ts'),
+    ):
+        with open(loader, encoding='utf-8') as stream:
+            registrations = [line.strip().rstrip(',').strip('"\'') for line in stream]
+        if migration not in registrations:
+            raise ValueError(f'{loader} must register {migration}')
     local = by_name['provisionLocalAdminDb']
     if not isinstance(local.get('skip'), bool):
         raise ValueError('provisionLocalAdminDb.skip must be a boolean')

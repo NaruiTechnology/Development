@@ -64,7 +64,11 @@ def make_workspace(base):
         "components/PatternTechnologyNode.tsx",
         "components/PatternProfilePanel.tsx",
         "components/ProfileDataGrid.tsx",
+        "components/TechNodeCalibrationGrid.tsx",
+        "components/LoadingSpinner.tsx",
+        "assets/spinner.gif",
         "lib/profileAdminApi.ts",
+        "lib/techNodeCalibration.ts",
         "components/EightPoleRuntimeInfo.tsx",
         "components/ExposureControls.tsx",
         "components/ExposureLatticeOverlay.tsx",
@@ -112,7 +116,7 @@ def make_workspace(base):
     ):
         source = frontend / rel
         real[str(source)] = DEVELOPMENT / source
-    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts", "recessProduction.ts", "recessPlan.ts", "profileEndpointCoordinator.ts", "profileAdminRoutes.ts"):
+    for rel in ("exposureSession.ts", "accountIdentity.ts", "profileImageRoutes.ts", "profileHistoryRoutes.ts", "recessProduction.ts", "recessPlan.ts", "profileEndpointCoordinator.ts", "profileAdminRoutes.ts", "techNodeCalibration.ts"):
         source = Path("ionbeam-web/backend/src") / rel
         real[str(source)] = DEVELOPMENT / source
     for source in (DEVELOPMENT / "unitest/Profile").iterdir():
@@ -145,6 +149,7 @@ def make_workspace(base):
         "IobeamAdmin/Sql/023_layer_type.sql",
         "IobeamAdmin/Sql/024_smh_calibration.sql",
         "IobeamAdmin/Sql/025_layer_via.sql",
+        "IobeamAdmin/Sql/026_tech_node_calibration.sql",
         "ionbeam-web/backend/src/adminDbService.ts",
         "ionbeam-web/backend/src/smhCalibration.ts",
         "ionbeam-web/backend/src/server.ts",
@@ -170,6 +175,7 @@ def make_workspace(base):
     slot = dev / "DeployWorkSpace/Development/DistributionDeploy"
     for rel in ("Json/DistributionDeploy.json", "workstates/installRedisSentinel_state.py",
                 "workstates/provisionLocalAdminDb_state.py",
+                "workstates/setupIobeamAdminDb_state.py",
                 "distributionManifest.py"):
         (slot / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, slot / rel)
@@ -301,6 +307,17 @@ class BuilderEndToEndTests(unittest.TestCase):
                 self.assertIn(packaged, archive.namelist())
             self.assertNotIn("Development/ionbeam-web/frontend/tsconfig.tsbuildinfo", archive.namelist())
             self.assertFalse(any("qemu/work/" in name for name in archive.namelist()))
+
+    def test_calibration_migration_required_in_both_setup_paths(self):
+        for loader in (SLOT / "workstates/setupIobeamAdminDb_state.py",
+                       Path("Development/ionbeam-web/backend/src/adminDbService.ts")):
+            with self.subTest(loader=loader):
+                path = self.ws / loader
+                original = path.read_text()
+                path.write_text(original.replace("026_tech_node_calibration.sql", "missing.sql"))
+                self.assertEqual(self.build(self.ws), 1)
+                self.assertFalse(self.archive().exists())
+                path.write_text(original)
 
     def test_missing_board_dependency_prevents_archive_creation(self):
         requirements = self.ws / "Development/glasgow_service/requirements.txt"

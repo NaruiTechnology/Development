@@ -9952,7 +9952,28 @@ body {
 
 .profile-gray__layer-band--via .profile-gray__layer-fill { fill: #30bfae88; }
 .profile-gray__layer-legend--via { color: #30bfae; }
+.calibration-save form { display: flex; flex-direction: column; min-height: 0; }
+.calibration-corner-guide { font-size: 13px; line-height: 1.5; color: var(--c-text); }
+.calibration-corner-example { margin-top: 8px; font-weight: 600; }
+.calibration-corner-guide table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+.calibration-corner-guide th, .calibration-corner-guide td {
+  text-align: start; padding: 5px 4px; vertical-align: top; border-bottom: 1px solid var(--c-border-soft);
+}
+.calibration-corner-guide th { color: var(--c-accent-hot); white-space: nowrap; }
+.calibration-corner-guide td:last-child { overflow-wrap: anywhere; }
+.calibration-corner-label { display: flex; align-items: center; gap: 6px; }
+dialog.calibration-save { margin: auto; padding: 0; width: min(430px, calc(100vw - 32px)); color: var(--c-text); }
+dialog.calibration-save:not([open]) { display: none; }
+.calibration-save::backdrop { background: rgba(2, 8, 20, .65); }
+.calibration-save .modal__body { display: grid; gap: 12px; }
+.calibration-save__target, .calibration-save__footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.calibration-save__target strong { color: var(--c-accent-hot); }
+.btn.calibration-submit[aria-busy="true"] { opacity: 1; cursor: progress; }
+.calibration-save__footer { justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--c-border-soft); }
+.profile-integrity > summary::marker { font-size: 2em; }
 .profile-integrity__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+.profile-integrity__controls { display: flex; gap: 6px; }
+.profile-integrity__actions .btn { padding-inline: 8px; }
 .profile-integrity textarea {
   display: block; box-sizing: border-box; width: 100%; min-height: 9rem; margin-block: 6px; padding: 8px 10px;
   font: 12px/1.5 var(--font-mono, monospace); tab-size: 2; color: var(--c-text); background: var(--c-bg-input);

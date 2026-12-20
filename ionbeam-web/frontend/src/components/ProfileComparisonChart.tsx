@@ -1,3 +1,4 @@
+import { calibrations, withCalibrationProgress, type CalibrationDestination, type CalibrationRow } from "../lib/techNodeCalibration";
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -105,6 +106,155 @@ function DeferredProfilePlot({render}: {render: (width: number) => ReactNode}) {
     cancelPending.current = null;
   }, []);
   return <div ref={plotRef} className="profile-gray__plot">{plot}</div>;
+}
+
+const cornerOptions = [
+  ["TT", "typ", "typ", "typical"],
+  ["FF", "f", "f", "fast"],
+  ["SS", "s", "s", "slow"],
+  ["FS", "f", "s", "fs"],
+  ["SF", "s", "f", "sf"],
+] as const;
+
+function CornerField({value, disabled, autoFocus, onChange, savedCorners}: {
+  savedCorners?: string[];
+  value: string; disabled: boolean; autoFocus?: boolean; onChange: (value: string) => void;
+}) {
+  const {t} = useTranslation();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return <div className="field">
+    <div className="calibration-corner-label">
+      <label htmlFor={id}>{t("techCal.corner")}</label>
+      <button type="button" className="help-btn" title={t("techCal.cornerHelp")}
+        aria-label={t("techCal.cornerHelp")} aria-expanded={open} aria-controls={id + "-help"}
+        onClick={() => setOpen(current => !current)}><Icon name="help" /></button>
+    </div>
+    <select id={id} className="select" autoFocus={autoFocus} required={!!autoFocus || !!savedCorners}
+      disabled={disabled} value={value} aria-describedby={open ? id + "-help" : undefined}
+      onChange={event => onChange(event.currentTarget.value)}>
+      <option value="" disabled>{t(savedCorners ? "techCal.choose" : "techCal.select")}</option>
+      {!savedCorners && value && !cornerOptions.some(([code]) => code === value) &&
+        <option value={value}>{value}</option>}
+      {(savedCorners ?? cornerOptions.map(([code]) => code)).map(code =>
+        <option key={code} value={code}>{code}</option>)}
+    </select>
+    <div id={id + "-help"} className="calibration-corner-guide" hidden={!open}>
+      <div>{t("techCal.cornerGuide")}</div>
+      <div className="calibration-corner-example">{t("techCal.cornerExample")}</div>
+      <table aria-label={t("techCal.cornerHelp")}>
+        <thead><tr><th>{t("techCal.corner")}</th><th>NMOS</th><th>PMOS</th><th>{t("techCal.behavior")}</th></tr></thead>
+        <tbody>{cornerOptions.map(([code, n, p, behavior]) =>
+          <tr key={code}><th scope="row">{code}</th><td>{t(`techCal.${n}`)}</td>
+            <td>{t(`techCal.${p}`)}</td><td>{t(`techCal.${behavior}`)}</td></tr>)}</tbody>
+      </table>
+      <div>{t("techCal.cornerUnknown")}</div>
+    </div>
+  </div>;
+}
+
+function CalibrationDialog({input, node, initialCorner, close, saved, load, source}: {
+  input: string; node: string; initialCorner: string;
+  close: () => void; saved: (json: string) => void;
+  load?: (row: CalibrationRow) => void; source?: CalibrationRow;
+}) {
+  const {t} = useTranslation();
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [corner, setCorner] = useState(initialCorner);
+  const [target, setTarget] = useState<CalibrationDestination>();
+  const [rows, setRows] = useState<CalibrationRow[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    setError("");
+    setTarget(undefined);
+    (async () => {
+      const destination = await calibrations.destination();
+      const records = await calibrations.forNode(node);
+      if (active) { setRows(records); setTarget(destination); }
+    })().catch(e => { if (active) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { active = false; };
+  }, [retry, node]);
+  const value = corner.trim();
+  const valid = !!value && !/^EXAMPLE/i.test(value);
+  const previous = rows.find(row => row.document.node === node && row.document.corner === value);
+  const stale = !load && source && source.document.corner === value && source.revision !== previous?.revision;
+  const mode = (v: "remote" | "local") => t(v === "remote" ? "settings.admin.db.remote" : "settings.admin.db.local");
+  const save = async () => {
+    if (!target || busy || stale) return;
+    if (load) {
+      if (previous) load(previous);
+      return;
+    }
+    if (!valid) return;
+    setBusy(true);
+    setError("");
+    try {
+      const document = {...JSON.parse(input), corner: value};
+      const written = await withCalibrationProgress(async () => {
+        const current = await calibrations.destination();
+        if (current.active_mode !== target.active_mode || current.configured_mode !== target.configured_mode)
+          return false;
+        await calibrations.save(document, previous);
+        return true;
+      });
+      if (!written) {
+        setTarget(undefined);
+        setError(t("techCal.changed"));
+        return;
+      }
+      saved(JSON.stringify(document, null, 2));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  };
+  return createPortal(<dialog ref={dialog} className="modal calibration-save" aria-labelledby={title}
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <form onSubmit={event => { event.preventDefault(); event.stopPropagation(); void save(); }}>
+      <div className="modal__header">
+        <span className="modal__title" id={title}>{t(load ? "techCal.load" : "techCal.title")} · {node}</span>
+        <button type="button" className="modal__close" aria-label={t("help.close")} disabled={busy}
+          onClick={close}><Icon name="x" /></button>
+      </div>
+      <div className="modal__body">
+        {target ? <div className="calibration-save__target">
+          <span>{t("techCal.database")}</span><strong>{mode(target.active_mode)}</strong>
+          {target.configured_mode !== target.active_mode &&
+            <span>{t("techCal.configured", {mode: mode(target.configured_mode)})}</span>}
+        </div> : !error && <LoadingSpinner inline size={18} />}
+        {load ? target && (rows.length ? <>
+          <CornerField value={previous ? value : ""} disabled={busy} onChange={setCorner}
+            savedCorners={rows.map(row => row.document.corner)} />
+          {previous && <span>{t("settings.admin.profileData.updated")} · {new Date(previous.updatedAt).toLocaleString()}</span>}
+          {input.trim() && <strong role="status">{t("techCal.discard")}</strong>}
+        </> : <span role="status">{t("techCal.empty", {node})}</span>) : <>
+          <CornerField autoFocus value={corner} disabled={busy} onChange={setCorner} />
+          {!valid && <span>{t(value ? "techCal.invalid" : "techCal.prompt")}</span>}
+          {target && stale && <strong role="alert">{t("techCal.stale")}</strong>}
+          {target && !stale && previous && <strong role="status">{t("techCal.replace", {node, corner: value})}</strong>}
+        </>}
+        {error && <span role="alert" className="profile-integrity__error">{error}</span>}
+      </div>
+      <div className="calibration-save__footer">
+        <button type="button" className="btn" disabled={busy} onClick={close}><Icon name="x" />{t("settings.admin.customPatterns.cancel")}</button>
+        {error && <button type="button" className="btn" onClick={() => setRetry(n => n + 1)}>
+          <Icon name="refresh" />{t("settings.admin.profileData.refresh")}</button>}
+        <button type="submit" className="btn btn--primary calibration-submit" aria-busy={busy} disabled={!target || busy || stale || (load ? !previous : !valid)}>
+          <span hidden={!busy}><LoadingSpinner inline size={20} ariaLabel={t("settings.admin.customPatterns.saving")} /></span>
+          {!busy && <Icon name={load ? "download" : previous ? "refresh" : "save"} />}
+          {t(load ? "techCal.load" : busy ? "settings.admin.customPatterns.saving" : previous ? "techCal.overwrite" : "settings.admin.customPatterns.save")}
+        </button>
+      </div>
+    </form>
+  </dialog>, document.body);
 }
 
 /** Memoized: the pattern card re-renders for exposure progress that does not change this plot. */
@@ -471,11 +621,29 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   };
   const effective = allSamples.map(sample => materialChoice(sample).value as LayerType);
   const metalNumbers = profileMetalNumbers(effective, startMetal, metalEvidence);
-  const [review, setReview] = useState<{samples: typeof allSamples; key: string; input: string}>();
+  const [review, setReview] = useState<{samples: typeof allSamples; key: string; input: string; source?: CalibrationRow}>();
   const reviewKey = JSON.stringify([startMetal, effective, metalNumbers]);
   const input = review?.samples === allSamples && review.key === reviewKey ? review.input : "";
   const integrity = layerIntegrity(effective, metalNumbers, technologyNode, input);
-  const editReview = (input: string) => setReview({samples: allSamples, key: reviewKey, input});
+  const [dialogReview, setDialogReview] = useState<typeof review>();
+  const [loadReview, setLoadReview] = useState<{samples: typeof allSamples; key: string}>();
+  const loadingReview = loadReview?.samples === allSamples && loadReview.key === reviewKey;
+  const dialogOpen = loadingReview || (!!input && !!review && dialogReview === review);
+  const [notice, setNotice] = useState<{input: string; error?: string; loaded?: boolean}>();
+  const editReview = (input: string, source = input && review?.samples === allSamples && review.key === reviewKey ? review.source : undefined) => {
+    setNotice(undefined);
+    setReview({samples: allSamples, key: reviewKey, input, source});
+  };
+  const reviewEditor = useRef<HTMLTextAreaElement>(null);
+  const confirmReview = () => {
+    if (!technologyNode || integrity.scopeIssue === "techCal.nodeMismatch") {
+      reviewEditor.current?.focus();
+      setNotice({input, error: t("techCal.nodeMismatch")});
+      return;
+    }
+    setNotice(undefined);
+    setDialogReview(review);
+  };
   const hasMeasurements = metalEvidence.some(Boolean);
   const boundaryLabels = new Map<number, string>();
   const legacyNumbers = new Map<string, number>();
@@ -1326,16 +1494,51 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <div className="profile-integrity__actions">
         <button type="button" className="btn" disabled={!!input}
           onClick={() => editReview(JSON.stringify(integrity.template, null, 2))}>
-          {t("processing.customPatterns.profileTemplate")}</button>
+          <Icon name="fileText" />{t("processing.customPatterns.profileTemplate")}</button>
         <button type="button" className="btn" disabled={!!input}
           onClick={() => editReview(JSON.stringify(integrity.example, null, 2))}>
-          {t("processing.customPatterns.profileExample")}</button>
-        {!!input && <button type="button" className="btn" onClick={() => editReview("")}>
-          {t("processing.customPatterns.profileClearJson")}</button>}
+          <Icon name="sheet" />{t("processing.customPatterns.profileExample")}</button>
+        <div className="profile-integrity__controls">
+          {!!input && <button type="button" className="btn" disabled={dialogOpen} onClick={() => editReview("")}>
+            <Icon name="x" />{t("processing.customPatterns.profileClearJson")}</button>}
+          <button type="button" className="btn btn--primary" aria-haspopup="dialog"
+            disabled={dialogOpen || !integrity.canConfirm} onClick={confirmReview}>
+            <Icon name="check" />{t("techCal.confirm")}
+          </button>
+        </div>
       </div>
-      <textarea rows={12} spellCheck={false} aria-label={t("processing.customPatterns.profileIntegrity") + " JSON"}
+      <button type="button" className="btn" aria-haspopup="dialog" disabled={!technologyNode || dialogOpen}
+        onClick={() => setLoadReview({samples: allSamples, key: reviewKey})}>
+        <Icon name="download" tone="accent" />{t("techCal.load")}
+      </button>
+      {dialogOpen && technologyNode && (loadingReview || integrity.scopeIssue !== "techCal.nodeMismatch") &&
+        <CalibrationDialog input={input} node={technologyNode}
+          initialCorner={integrity.scopeIssue === "techCal.preview" ? "" : integrity.corner.trim()}
+          source={review?.source}
+          load={loadingReview ? row => {
+            const json = JSON.stringify(row.document, null, 2);
+            setLoadReview(undefined);
+            editReview(json, row);
+            setNotice({input: json, loaded: true});
+            reviewEditor.current?.scrollTo?.(0, 0);
+          } : undefined}
+          close={() => { setDialogReview(undefined); setLoadReview(undefined); }} saved={json => {
+            setDialogReview(undefined);
+            setReview({samples: allSamples, key: reviewKey, input: json});
+            setNotice({input: json});
+          }} />}
+      {!!input.trim() && integrity.checks.JSON !== "FAIL" && <>
+        {integrity.scopeIssue && <p role="status">{t(integrity.scopeIssue)}</p>}
+        {integrity.scopeIssue !== "techCal.nodeMismatch" && <CornerField disabled={dialogOpen}
+          value={integrity.scopeIssue === "techCal.preview" ? "" : integrity.corner}
+          onChange={corner => editReview(JSON.stringify({...JSON.parse(input), corner}, null, 2))} />}
+      </>}
+      <textarea ref={reviewEditor} disabled={dialogOpen} rows={12} spellCheck={false} aria-label={t("processing.customPatterns.profileIntegrity") + " JSON"}
         aria-invalid={integrity.checks.JSON === "FAIL"} placeholder={t("processing.customPatterns.profileIntegrityPlaceholder")}
         value={input} onChange={event => editReview(event.currentTarget.value)} />
+      {notice && notice.input === input && (notice.error
+        ? <span role="alert" className="profile-integrity__error">{notice.error}</span>
+        : <span role="status">{t(notice.loaded ? "techCal.loaded" : "techCal.saved")}</span>)}
       {integrity.checks.JSON === "FAIL" && <p role="alert" className="profile-integrity__error">
         {t("processing.customPatterns.profileJsonInvalid")}</p>}
     </details>}

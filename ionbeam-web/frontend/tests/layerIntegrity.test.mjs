@@ -15,6 +15,11 @@ test("Interconnect integrity requires independent physical evidence for the effe
   assert.equal(empty.status, "UNKNOWN");
   assert.equal(empty.parents[2], 7);
   const data = empty.template;
+  assert.equal(review(data).canConfirm, false);
+  const edited = {...data, measured: {...data.measured, pitch_nm: 80}};
+  assert.equal(review(edited).canConfirm, true);
+  assert.equal(review(edited).scopeIssue, "techCal.invalid");
+  assert.equal(review({...edited, corner: "TT"}).scopeIssue, null);
   data.corner = "typical";
   data.vias[2] = {upper: 8, lower: 7, connected: true};
   data.dummy[3].plane = 7;
@@ -38,10 +43,18 @@ test("Interconnect integrity requires independent physical evidence for the effe
   assert.equal(review({...data, measured: {...data.measured, density_window_um: 5}}).status, "UNKNOWN");
   assert.equal(review(data, [...layers, "Oxide", "Metal"]).status, "UNKNOWN");
   assert.equal(review(data, ["Metal", "Via"]).status, "UNKNOWN");
-  // The inserted example matches the stack, passes only as illustration and is visibly marked EXAMPLE.
+  // The inserted example matches the stack, previews individual checks and is visibly marked EXAMPLE.
   const filled = review({}).example;
+  assert.equal(review(filled).canConfirm, false);
+  assert.equal(review({...filled, measured: {...filled.measured, pitch_nm: 90}}).canConfirm, true);
   assert.match(filled.corner, /^EXAMPLE/);
-  assert.equal(review(filled).status, "PASS");
+  assert.equal(review(filled).status, "UNKNOWN");
+  assert.equal(review(filled).scopeIssue, "techCal.preview");
+  assert.equal(review({...filled, corner: 42}).scopeIssue, "techCal.invalid");
+  assert.equal(review({...filled, corner: " TT "}).scopeIssue, "techCal.invalid");
+  assert.equal(review({...filled, node: "45nm"}).scopeIssue, "techCal.nodeMismatch");
+  assert.equal(review({...filled, corner: "TT"}).scopeIssue, null);
+  assert.equal(review({...filled, corner: "TT"}).status, "PASS");
   assert.equal(review(filled, ["Metal", "DummyM", "Metal"]).checks["DummyM #2 → M7"], "FAIL");
   const stackedExample = review({}, ["Metal", "DummyM", "Metal"]).example;
   assert.equal(review(stackedExample, ["Metal", "DummyM", "Metal"]).checks["DummyM #2 → M7"], "PASS");
@@ -64,4 +77,65 @@ test("Interconnect integrity requires independent physical evidence for the effe
   const reference = review({}, ["Metal", "Via", "Metal"]);
   assert.equal(reference.checks["Via #2 · M8 → M7"], "UNKNOWN");
   assert.equal(reference.checks["M8 → M7 · Via"], undefined);
+});
+
+test("calibration destination follows Admin settings and reports fallback without requesting credentials", async t => {
+  const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
+    optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
+  t.after(() => vite.close());
+  const {calibrations} = await vite.ssrLoadModule("/src/lib/techNodeCalibration.ts");
+  const original = globalThis.window;
+  globalThis.window = {location: {hostname: "localhost", port: "5173"}, localStorage: {getItem: () => null}};
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  let runtime;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.endsWith("/api/admin/iobeam/db/connection"));
+    assert.equal(options.cache, "no-store");
+    return Response.json({runtime});
+  });
+  for (const [configured_mode, active_mode] of [["remote", "remote"], ["local", "local"], ["remote", "local"]]) {
+    runtime = {configured_mode, active_mode};
+    assert.deepEqual(await calibrations.destination(), runtime);
+  }
+  runtime = null;
+  await assert.rejects(calibrations.destination(), /configuration unavailable/);
+});
+
+test("calibration feedback covers fast success, errors and pending writes", async t => {
+  const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
+    optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
+  t.after(() => vite.close());
+  const {withCalibrationProgress} = await vite.ssrLoadModule("/src/lib/techNodeCalibration.ts");
+  const events = [];
+  const complete = Promise.withResolvers();
+  const success = withCalibrationProgress(async () => "saved").then(result => events.push(result));
+  const failure = withCalibrationProgress(async () => {throw new Error("failed");}).catch(e => events.push(e.message));
+  const slow = withCalibrationProgress(() => complete.promise).then(result => events.push(result));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(events, []);
+  await Promise.all([success, failure]);
+  assert.deepEqual(events, ["saved", "failed"]);
+  complete.resolve("finished");
+  await slow;
+  assert.equal(events.at(-1), "finished");
+});
+
+test("loading calibration lists only saved corners for the selected node and preserves the JSON", async t => {
+  const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
+    optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
+  t.after(() => vite.close());
+  const {calibrations} = await vite.ssrLoadModule("/src/lib/techNodeCalibration.ts");
+  const original = globalThis.window;
+  globalThis.window = {location: {hostname: "localhost", port: "5173"}, localStorage: {getItem: () => null}};
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  const tt = {revision: "first", document: {node: "45nm", corner: "TT", measured: {pitch_nm: 80}}};
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.endsWith("/api/admin/iobeam/tech-node-calibrations"));
+    assert.equal(options.method, "GET");
+    return Response.json([tt, {document: {node: "7nm", corner: "TT"}}, {document: {node: "45nm", corner: "FF"}}]);
+  });
+  const rows = await calibrations.forNode("45nm");
+  assert.deepEqual(rows.map(row => row.document.corner), ["FF", "TT"]);
+  assert.deepEqual(rows[1], tt);
+  assert.deepEqual(await calibrations.forNode("28nm"), []);
 });

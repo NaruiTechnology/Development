@@ -1,3 +1,4 @@
+import { registerCalibrations } from "./techNodeCalibration";
 import type { Express, Request, Response } from "express";
 import { queryAdminStoredStrict } from "./adminDbRepository";
 import { ConfigError } from "./configManager";
@@ -86,6 +87,7 @@ export function registerProfileAdminRoutes(app: Express, {
       }
     };
 
+  registerCalibrations(app, query, route);
   app.get(base, route(async (_req, res) => {
     res.json(JSON.parse(await query(listSql)));
   }));

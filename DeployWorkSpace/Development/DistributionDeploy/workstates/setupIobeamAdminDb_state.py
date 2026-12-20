@@ -217,6 +217,7 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
                 "023_layer_type.sql",
                 "024_smh_calibration.sql",
                 "025_layer_via.sql",
+                "026_tech_node_calibration.sql",
             )
         ]
         try:

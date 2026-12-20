@@ -77,9 +77,18 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
       density_window_um: 50, density_bounds: [0.3, 0.6], max_coupling_cap_ratio: 0.2}};
   let data: Fields = {};
   try { data = fields(JSON.parse(input || "{}")); } catch { checks.JSON = "FAIL"; }
-  const scoped = !!node && data.node === node && typeof data.corner === "string" && !!data.corner.trim();
-  checks["node / corner"] = data.node && data.node !== node ? "FAIL" : scoped ? "PASS" : "UNKNOWN";
-  if (!scoped) data = {};
+  // Measurements can be edited before the process corner is known.
+  const canConfirm = !!input.trim() && checks.JSON !== "FAIL" &&
+    JSON.stringify(data) !== JSON.stringify(template) && JSON.stringify(data) !== JSON.stringify(example);
+  const corner = typeof data.corner === "string" ? data.corner : "";
+  const preview = /^EXAMPLE/i.test(corner.trim());
+  const scopeIssue = !node || data.node !== node ? "techCal.nodeMismatch" as const
+    : preview ? "techCal.preview" as const
+    : !corner.trim() || corner !== corner.trim() || corner.length > 128 ? "techCal.invalid" as const
+    : null;
+  checks["node / corner"] = data.node && data.node !== node ? "FAIL" : scopeIssue ? "UNKNOWN" : "PASS";
+  // Show individual checks for the example without certifying its placeholder corner.
+  if (scopeIssue && scopeIssue !== "techCal.preview") data = {};
   for (const {key, upper, lower} of links) {
     const v = fields(fields(data.vias)[key]);
     const endpoints = plane(v.upper) && plane(v.lower);
@@ -114,5 +123,5 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
     result(m.density_bounds[0] >= p.density_bounds[0] && m.density_bounds[1] <= p.density_bounds[1]) : "UNKNOWN";
   checks.max_coupling_cap_ratio = ratio(p.max_coupling_cap_ratio) && ratio(m.max_coupling_cap_ratio) ?
     result(m.max_coupling_cap_ratio <= p.max_coupling_cap_ratio) : "UNKNOWN";
-  return {checks, status: combine(Object.values(checks)), template, example, parents};
+  return {checks, status: combine(Object.values(checks)), template, example, parents, scopeIssue, corner, canConfirm};
 }
