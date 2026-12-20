@@ -65,6 +65,16 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
       density_window_um: null, density_bounds: [null, null], max_coupling_cap_ratio: null},
     measured: {pitch_nm: null, min_width_nm: null, min_space_nm: null, mask_phases: null,
       mask_compatible: null, density_window_um: null, density_bounds: [null, null], max_coupling_cap_ratio: null}};
+  // Illustrative values that show the expected shape and units. The corner says EXAMPLE so it cannot pass for evidence.
+  const example = {...template, corner: "EXAMPLE-replace-every-value",
+    vias: Object.fromEntries(links.map(({key, upper, lower}) => [key, {upper: upper ?? null, lower: lower ?? null, connected: true}])),
+    dummy: Object.fromEntries(fill.map(({key, parent, stacked}) =>
+      [key, stacked ? {derived: null, plane: parent ?? null} : {derived: true, plane: null}])),
+    keepout_overlap: Object.fromEntries(regions.map(k => [k, false])),
+    pdk_bindings: {pitch_nm: 80, min_width_nm: 40, min_space_nm: 40, mask_phases: 1,
+      density_window_um: 50, density_bounds: [0.2, 0.8], max_coupling_cap_ratio: 0.3},
+    measured: {pitch_nm: 80, min_width_nm: 42, min_space_nm: 41, mask_phases: 1, mask_compatible: true,
+      density_window_um: 50, density_bounds: [0.3, 0.6], max_coupling_cap_ratio: 0.2}};
   let data: Fields = {};
   try { data = fields(JSON.parse(input || "{}")); } catch { checks.JSON = "FAIL"; }
   const scoped = !!node && data.node === node && typeof data.corner === "string" && !!data.corner.trim();
@@ -104,5 +114,5 @@ export function layerIntegrity(layers: LayerType[], numbers: (number | undefined
     result(m.density_bounds[0] >= p.density_bounds[0] && m.density_bounds[1] <= p.density_bounds[1]) : "UNKNOWN";
   checks.max_coupling_cap_ratio = ratio(p.max_coupling_cap_ratio) && ratio(m.max_coupling_cap_ratio) ?
     result(m.max_coupling_cap_ratio <= p.max_coupling_cap_ratio) : "UNKNOWN";
-  return {checks, status: combine(Object.values(checks)), template, parents};
+  return {checks, status: combine(Object.values(checks)), template, example, parents};
 }

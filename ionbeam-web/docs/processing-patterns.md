@@ -51,6 +51,24 @@ Open **Interconnect integrity → Insert JSON template**. The review covers the 
 - Pitch must match exactly. Report the smallest measured width and space in nm. Confirm the mask phase count (default 1) and set `mask_compatible` from the mask check. Enter density extrema as [minimum, maximum] fractions using the same window size in µm. Report the worst coupling ratio as a fraction.
 - PASS applies only to the submitted results. FAIL takes precedence over UNKNOWN. Missing checks or different density windows leave the review UNKNOWN. The tool does not extract geometry, run a foundry rule deck, or control milling.
 
+**Integrity evidence JSON.** *Insert JSON template* adds blank fields for the current stack: one `vias` entry per Via (keyed by its first sample number) and one `dummy` entry per DummyM. *Insert example* fills illustrative values, marked `EXAMPLE` in `corner`, so the format is visible. Replace every value with your own evidence: an example that passes is not evidence. For the 11 reference images (Via at sample 7 between M8 and M7, node 48nm) the example reads:
+
+```json
+{
+  "node": "48nm",
+  "corner": "EXAMPLE-replace-every-value",
+  "vias": { "7": { "upper": 8, "lower": 7, "connected": true } },
+  "dummy": {},
+  "keepout_overlap": { "analog": false, "rf": false, "inductor": false, "esd": false, "seal_ring": false },
+  "pdk_bindings": { "pitch_nm": 80, "min_width_nm": 40, "min_space_nm": 40, "mask_phases": 1,
+    "density_window_um": 50, "density_bounds": [0.2, 0.8], "max_coupling_cap_ratio": 0.3 },
+  "measured": { "pitch_nm": 80, "min_width_nm": 42, "min_space_nm": 41, "mask_phases": 1, "mask_compatible": true,
+    "density_window_um": 50, "density_bounds": [0.3, 0.6], "max_coupling_cap_ratio": 0.2 }
+}
+```
+
+`node` must equal the profile's technology node, and `corner` must be a non-empty string, or every other check stays UNKNOWN. Plane numbers are integers (8 for M8). `keepout_overlap` is `true` when the structure overlaps that keepout region. `measured.pitch_nm` must equal the PDK pitch, width and spacing must be at least the PDK limit, `measured.density_bounds` must lie inside the PDK bounds over the same `density_window_um`, and `measured.max_coupling_cap_ratio` must not exceed the limit. A malformed JSON text is flagged under the box and every check stays UNKNOWN or FAIL until it is fixed.
+
 **Metal-like contrast.** Profile marks the first frame with metal-like contrast after a measured frame below the threshold. Metal lines cover only part of the capture window, so the window median (the Gray level trace) stays on the dielectric between them and cannot be compared with a metal's `grayValueRange`; on the `unitest/Profile` frames the median never enters a metal range during frames 9–11, while the bare surface in frame 1 (median 114) falls inside Al's range. Instead each frame records the 10th percentile (dark floor) and 90th percentile (bright lines) of the window in `structure` (`floor`, `peak`, `brightFraction`). A frame is metal-like when `peak / floor` reaches the weakest metal brightness in the Materials table (a material brighter than Si with a `grayValueRange`, 1.47 for Al, or 1.47 when the table lists none), the relief is at least 12 gray levels, and 10–90% of the window pixels sit in the bright half. The ratio reduces sensitivity to multiplicative gain changes. The first metal-like frame after frames without the contrast is the **Metal layer candidate**; a diamond and vertical guide mark the first exposure on the teal track. The track connects consecutive metal-like captures, and the chart labels the latest candidate in view. Its caption links to the highlighted entry in the Layer transition list. The transition table shows the source frame between the Before and After measurements. Source and After display the same layer choice. The Processing image message panel shows the candidate's bright-to-dark ratios and depth interval, even when no gray jump crossed the adaptive limit. The closest brightness match uses the Materials table's illustrative ratios as a hint. In replay frames 7–8, the capture window excludes enough of the bright rim for the measured ratio to stay below the threshold. Plots saved before this feature have no `structure` and show no metal notes. The decision is made per frame at display time, so changing the Materials table re-evaluates saved plots.
 
 Workflows may omit `steps` or provide an empty list. `AreaRemoval` is parameterless but defines a Spot action: it uses the average gray level of the full source field as its target, spots ROI pixels above that level, and repeats until the target range is reached.

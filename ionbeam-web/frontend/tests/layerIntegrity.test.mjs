@@ -38,6 +38,14 @@ test("Interconnect integrity requires independent physical evidence for the effe
   assert.equal(review({...data, measured: {...data.measured, density_window_um: 5}}).status, "UNKNOWN");
   assert.equal(review(data, [...layers, "Oxide", "Metal"]).status, "UNKNOWN");
   assert.equal(review(data, ["Metal", "Via"]).status, "UNKNOWN");
+  // The inserted example matches the stack, passes only as illustration and is visibly marked EXAMPLE.
+  const filled = review({}).example;
+  assert.match(filled.corner, /^EXAMPLE/);
+  assert.equal(review(filled).status, "PASS");
+  assert.equal(review(filled, ["Metal", "DummyM", "Metal"]).checks["DummyM #2 → M7"], "FAIL");
+  const stackedExample = review({}, ["Metal", "DummyM", "Metal"]).example;
+  assert.equal(review(stackedExample, ["Metal", "DummyM", "Metal"]).checks["DummyM #2 → M7"], "PASS");
+  assert.equal(layerIntegrity(layers, profileMetalNumbers(layers, 8), "7nm", "{broken").checks.JSON, "FAIL");
   assert.equal(review({...data, corner: ""}).status, "UNKNOWN");
   assert.equal(review({...data, dummy: {}}).status, "UNKNOWN");
   // Metal → DummyM → Metal with no via level is a vertical stack of fill, which is rejected unless the fill is

@@ -1156,6 +1156,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 <p>{t("processing.customPatterns.profileRulesLayers")}</p>
                 <h3>{t("processing.customPatterns.profileIntegrity")}</h3>
                 <p>{t("processing.customPatterns.profileRulesChecks")}</p>
+                <h3>{t("processing.customPatterns.profileRulesJsonTitle")}</h3>
+                <p>{t("processing.customPatterns.profileRulesJsonNote")}</p>
+                <pre className="profile-rules-json" tabIndex={0}><code>{JSON.stringify(integrity.example, null, 2)}</code></pre>
                 <p><a className="profile-rules-reference" href="https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html" target="_blank" rel="noopener noreferrer">
                   {t("processing.customPatterns.profileRulesReference")}
                 </a></p>
@@ -1320,11 +1323,21 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <p>{t("processing.customPatterns.profileIntegrityHelp")}</p>
       <ul>{Object.entries(integrity.checks).map(([name, status]) =>
         <li key={name}>{name} · <strong data-result={status}>{status}</strong></li>)}</ul>
-      <button type="button" className="btn" disabled={!!input}
-        onClick={() => editReview(JSON.stringify(integrity.template, null, 2))}>
-        {t("processing.customPatterns.profileTemplate")}</button>
-      <textarea rows={10} spellCheck={false} aria-label={t("processing.customPatterns.profileIntegrity") + " JSON"}
+      <div className="profile-integrity__actions">
+        <button type="button" className="btn" disabled={!!input}
+          onClick={() => editReview(JSON.stringify(integrity.template, null, 2))}>
+          {t("processing.customPatterns.profileTemplate")}</button>
+        <button type="button" className="btn" disabled={!!input}
+          onClick={() => editReview(JSON.stringify(integrity.example, null, 2))}>
+          {t("processing.customPatterns.profileExample")}</button>
+        {!!input && <button type="button" className="btn" onClick={() => editReview("")}>
+          {t("processing.customPatterns.profileClearJson")}</button>}
+      </div>
+      <textarea rows={12} spellCheck={false} aria-label={t("processing.customPatterns.profileIntegrity") + " JSON"}
+        aria-invalid={integrity.checks.JSON === "FAIL"} placeholder={t("processing.customPatterns.profileIntegrityPlaceholder")}
         value={input} onChange={event => editReview(event.currentTarget.value)} />
+      {integrity.checks.JSON === "FAIL" && <p role="alert" className="profile-integrity__error">
+        {t("processing.customPatterns.profileJsonInvalid")}</p>}
     </details>}
     <div ref={tableWrap} className="profile-gray__table-wrap" role="region"
       aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
