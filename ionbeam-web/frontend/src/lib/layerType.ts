@@ -5,11 +5,13 @@ export enum LayerType {
   Oxide = "Oxide",
   DummyM = "DummyM",
   Metal = "Metal",
+  Via = "Via",
 }
 
 export function savedLayerType(choice: string | undefined, materials: readonly BrightnessMaterial[]): LayerType | "" {
   const key = choice?.trim().toLowerCase();
   if (!key) return "";
+  if (key === "via") return LayerType.Via;
   if (["oxid", "oxide", "sio2", "si"].includes(key)) return LayerType.Oxide;
   if (["dummym", "dummy metal"].includes(key)) return LayerType.DummyM;
   if (["metal", "al", "au", "pt", "cu", "w", "ti", "ta", "ag", "ni", "co", "fe", "cr", "pd"].includes(key))
@@ -41,19 +43,7 @@ export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | nul
     }
     layers.push(layer);
   }
-  return forbidDummyBetweenMetals(layers);
-}
-
-/**
- * Layer-order constraint: the layer in front of a metal layer is Oxide or DummyM, and mostly Oxide.
- * DummyM may only sit in front of the first metal layer. Between two metal layers it is forbidden,
- * so a DummyM run there is amended to Oxide.
- */
-function forbidDummyBetweenMetals(layers: LayerType[]): LayerType[] {
-  const first = layers.indexOf(LayerType.Metal);
-  const last = layers.lastIndexOf(LayerType.Metal);
-  return layers.map((layer, index) =>
-    layer === LayerType.DummyM && index > first && index < last && first >= 0 ? LayerType.Oxide : layer);
+  return layers;
 }
 
 export interface LayerRun {layer: LayerType | ""; first: number; last: number}

@@ -216,6 +216,7 @@ export const ADMIN_EXTRA_SCHEMA_FILES = [
   "022_restore_legacy_profile_data.sql",
   "023_layer_type.sql",
   "024_smh_calibration.sql",
+  "025_layer_via.sql",
 ];
 
 export async function applyAdminDatabaseSetup(options: AdminDatabaseSetupOptions): Promise<AdminDatabaseSetupResult> {

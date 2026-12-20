@@ -1,0 +1,103 @@
+import { LayerType, layerRuns } from "./layerType";
+
+type Status = "PASS" | "FAIL" | "UNKNOWN";
+type Fields = Record<string, unknown>;
+const regions = ["analog", "rf", "inductor", "esd", "seal_ring"];
+const fields = (v: unknown): Fields => v && typeof v === "object" && !Array.isArray(v) ? v as Fields : {};
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+const plane = (v: unknown): v is number => positive(v) && Number.isSafeInteger(v);
+const ratio = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
+const result = (v: unknown): Status => v === true ? "PASS" : v === false ? "FAIL" : "UNKNOWN";
+const combine = (values: Status[]): Status => values.includes("FAIL") ? "FAIL" :
+  values.length && values.every(v => v === "PASS") ? "PASS" : "UNKNOWN";
+
+// Keep measured connectivity independent of the sequential numbers inferred from images.
+export function layerIntegrity(layers: LayerType[], numbers: (number | undefined)[], node: string | null,
+  input: string) {
+  const checks: Record<string, Status> = {};
+  const runs = layerRuns(layers);
+  const dummy: Fields = {}, vias: Fields = {};
+  const parents: (number | undefined)[] = [];
+  let upper: number | undefined;
+  let seenMetal = false, viaCount = 0;
+  const links: {key: string; upper?: number; lower?: number}[] = [];
+  const fill: {key: string; parent?: number}[] = [];
+  const lowerPlanes = new Map<number, number | undefined>();
+  let next: number | undefined;
+  for (let i = layers.length - 1; i >= 0; i--) {
+    if (layers[i] === LayerType.Metal) next = numbers[i];
+    if (layers[i] === LayerType.Via) {
+      lowerPlanes.set(i, next);
+      next = undefined;
+    }
+    if (layers[i] === LayerType.DummyM) parents[i] = next;
+  }
+  for (const run of runs) {
+    const key = String(run.first + 1);
+    if (run.layer === LayerType.DummyM) {
+      fill.push({key, parent: parents[run.first]});
+      dummy[key] = {derived: null, plane: null};
+    }
+    if (run.layer === LayerType.Via) {
+      viaCount++;
+      const lower = lowerPlanes.get(run.last);
+      links.push({key, upper, lower});
+      vias[key] = {upper: null, lower: null, connected: null};
+    }
+    if (run.layer !== LayerType.Metal) continue;
+    for (let i = run.first; i <= run.last; i++) {
+      const n = numbers[i];
+      if (i > run.first && n === numbers[i - 1]) continue;
+      if (seenMetal && !viaCount) checks[`M${upper ?? "?"} → M${n ?? "?"} · Via`] = "UNKNOWN";
+      if (!plane(n)) checks[`Metal #${i + 1}`] = "UNKNOWN";
+      upper = n;
+      seenMetal = true;
+      viaCount = 0;
+    }
+  }
+  if (!links.length) checks.Via = "UNKNOWN";
+  const template = {node, corner: "", vias, dummy,
+    keepout_overlap: Object.fromEntries(regions.map(k => [k, null])),
+    pdk_bindings: {pitch_nm: null, min_width_nm: null, min_space_nm: null, mask_phases: 1,
+      density_window_um: null, density_bounds: [null, null], max_coupling_cap_ratio: null},
+    measured: {pitch_nm: null, min_width_nm: null, min_space_nm: null, mask_phases: null,
+      mask_compatible: null, density_window_um: null, density_bounds: [null, null], max_coupling_cap_ratio: null}};
+  let data: Fields = {};
+  try { data = fields(JSON.parse(input || "{}")); } catch { checks.JSON = "FAIL"; }
+  const scoped = !!node && data.node === node && typeof data.corner === "string" && !!data.corner.trim();
+  checks["node / corner"] = data.node && data.node !== node ? "FAIL" : scoped ? "PASS" : "UNKNOWN";
+  if (!scoped) data = {};
+  for (const {key, upper, lower} of links) {
+    const v = fields(fields(data.vias)[key]);
+    const endpoints = plane(v.upper) && plane(v.lower);
+    const mismatch = endpoints && (Number(v.upper) !== Number(v.lower) + 1 ||
+      (plane(upper) && upper !== v.upper) || (plane(lower) && lower !== v.lower));
+    checks[`Via #${key} · M${upper ?? "?"} → M${lower ?? "?"}`] =
+      mismatch || v.connected === false ? "FAIL" : endpoints && plane(upper) && plane(lower) ? result(v.connected) : "UNKNOWN";
+  }
+  for (const {key, parent} of fill) {
+    const d = fields(fields(data.dummy)[key]);
+    checks[`DummyM #${key} → M${parent ?? "?"}`] = !plane(parent) ? "UNKNOWN" :
+      plane(d.plane) ? result(d.plane === parent) : d.plane == null && d.derived === true ? "PASS" : "UNKNOWN";
+  }
+  for (const region of regions) {
+    const overlap = fields(data.keepout_overlap)[region];
+    checks[region] = typeof overlap === "boolean" ? result(!overlap) : "UNKNOWN";
+  }
+  const p = fields(data.pdk_bindings), m = fields(data.measured);
+  for (const key of ["pitch_nm", "min_width_nm", "min_space_nm"]) {
+    const limit = p[key], measured = m[key];
+    checks[key] = positive(limit) && positive(measured) ?
+      result(key === "pitch_nm" ? measured === limit : measured >= limit) : "UNKNOWN";
+  }
+  checks.mask_phases = plane(p.mask_phases) && plane(m.mask_phases) ?
+    result(p.mask_phases === m.mask_phases ? m.mask_compatible : false) : "UNKNOWN";
+  const bounds = (v: unknown): v is [number, number] =>
+    Array.isArray(v) && v.length === 2 && v.every(ratio) && v[0] <= v[1];
+  checks.density_bounds = positive(p.density_window_um) && p.density_window_um === m.density_window_um &&
+    bounds(p.density_bounds) && bounds(m.density_bounds) ?
+    result(m.density_bounds[0] >= p.density_bounds[0] && m.density_bounds[1] <= p.density_bounds[1]) : "UNKNOWN";
+  checks.max_coupling_cap_ratio = ratio(p.max_coupling_cap_ratio) && ratio(m.max_coupling_cap_ratio) ?
+    result(m.max_coupling_cap_ratio <= p.max_coupling_cap_ratio) : "UNKNOWN";
+  return {checks, status: combine(Object.values(checks)), template, parents};
+}

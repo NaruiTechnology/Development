@@ -1,6 +1,7 @@
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { HelpPopover } from "./HelpPopover";
 import { profileBoundaries, recessPassCount } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { apiUrl } from "../lib/backendUrl";
@@ -11,6 +12,7 @@ import { useTranslation } from "../i18n";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
 import { firstOxideLayerDefaultNM } from "../lib/technicalNodeDefaults";
+import { layerIntegrity } from "../lib/layerIntegrity";
 import { LayerType, layerRuns, profileLayerTypes, profileMetalNumbers, savedLayerType } from "../lib/layerType";
 import { DEFAULT_METAL_RATIO, profileMetalContrast, profileMetalEvidenceSeries, profileRegionalTransition, profileStepResponse,
   profileTransitionEvidence, type ProfileMetalContrast, type ProfileMetalEvidence, type ProfileSample, type ProfileTransitionEvidence,
@@ -26,6 +28,22 @@ import { NumberStepperInput } from "./NumberStepperField";
 import { LayerControl } from "./LayerControl";
 import { fullCanvasImageExtent } from "../lib/imageScale";
 import { selectGlobalPixelSize } from "../store/selectors";
+
+const LAYER_RULE_YAML = `layer_rule:
+  id: interconnect_plane_integrity
+  applies_to: [M_i, V_i, "M_{i+1}"]
+  invariants:
+    - via_connects_adjacent_planes: true
+    - dummy_is_derived_or_same_plane: true
+    - honor_keepout_regions: [analog, rf, inductor, esd, seal_ring]
+  pdk_bindings:
+    pitch_nm: null
+    min_width_nm: null
+    min_space_nm: null
+    mask_phases: 1
+    density_window_um: null
+    density_bounds: [null, null]
+    max_coupling_cap_ratio: null`;
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
@@ -450,7 +468,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const value = (key && (overrides[key] ?? savedChoice)) || closest || "";
     return {closest, savedChoice, value};
   };
-  const metalNumbers = useMemo(() => profileMetalNumbers(layers, startMetal, metalEvidence), [layers, startMetal, metalEvidence]);
+  const effective = allSamples.map(sample => materialChoice(sample).value as LayerType);
+  const metalNumbers = profileMetalNumbers(effective, startMetal, metalEvidence);
+  const [review, setReview] = useState<{samples: typeof allSamples; key: string; input: string}>();
+  const reviewKey = JSON.stringify([startMetal, effective, metalNumbers]);
+  const input = review?.samples === allSamples && review.key === reviewKey ? review.input : "";
+  const integrity = layerIntegrity(effective, metalNumbers, technologyNode, input);
+  const editReview = (input: string) => setReview({samples: allSamples, key: reviewKey, input});
   const hasMeasurements = metalEvidence.some(Boolean);
   const boundaryLabels = new Map<number, string>();
   const legacyNumbers = new Map<string, number>();
@@ -463,7 +487,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const metalNumberForSample = (sample: ProfileSample | undefined) => {
     if (!sample) return undefined;
     const key = profileTransitionSampleKey(sample);
-    return hasMeasurements ? metalNumbers[sampleIndex.get(key) ?? -1] : legacyNumbers.get(key);
+    return metalNumbers[sampleIndex.get(key) ?? -1] ?? (!hasMeasurements ? legacyNumbers.get(key) : undefined);
   };
   const materialSelect = (sample: ProfileSample | undefined, rowName: string) => {
     const setOverrides = savedSeries ? setSavedMaterials : setLiveMaterials;
@@ -714,7 +738,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }
     const spacing = (plotEnd - plotStart) / Math.max(1, samples.length - 1);
     const angled = spacing < 84;
-    const extraHeight = angled ? 80 : 0;
+    // Center diagonal labels below the ticks so both ends fit inside the plot margins.
+    const frameLabelY = angled ? 251 : 230;
+    const extraHeight = angled ? 60 : 0;
     const layerTicks = new Set<number>();
     for (const row of transitionRows) {
       const index = (sampleIndex.get(profileTransitionSampleKey(row)) ?? -1) - start;
@@ -724,7 +750,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const labels = new Set<number>();
     const frameTicks = samples.map((_, index) => index);
     for (const index of [...layerTicks, ...frameTicks]) {
-      if (![...labels].some(other => Math.abs(x(index) - x(other)) < 15)) labels.add(index);
+      if (![...labels].some(other => Math.abs(x(index) - x(other)) < 24)) labels.add(index);
     }
     const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
       let continuous = false;
@@ -835,7 +861,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const left = Math.max(0, x(run.first) - half), right = Math.min(plotWidth, x(run.last) + half);
         const first = samples[run.first], last = samples[run.last];
         const metalNumber = run.layer === LayerType.Metal ? metalNumberForSample(first) : undefined;
-        const name = metalNumber === undefined ? run.layer : `Metal (M ${metalNumber})`;
+        const parent = integrity.parents[start + run.first];
+        const name = parent !== undefined ? `DummyM → M${parent}?` :
+          metalNumber === undefined ? run.layer : `Metal (M ${metalNumber})`;
         const frames = run.first === run.last ? sampleId(first) : `${sampleId(first)}–${sampleId(last)}`;
         return <g key={`${run.layer}-${run.first}`} className={`profile-gray__layer-band profile-gray__layer-band--${run.layer.toLowerCase()}`}>
           <title>{`${name} · ${frames}`}</title>
@@ -906,9 +934,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
               aria-label={tick}>
               <line x1={position} x2={position} y1={212} y2={transition ? 219 : 216} />
-              {labels.has(index) && <text x={position} y={angled ? 223 : 230}
-                transform={angled ? `rotate(-70 ${position} 223)` : undefined}
-                textAnchor={angled ? "end" : "middle"}>{sequence
+              {labels.has(index) && <text x={position} y={frameLabelY}
+                transform={angled ? `rotate(-30 ${position} ${frameLabelY})` : undefined}
+                textAnchor="middle">{sequence
                   ? <>{prefix} · <tspan className="profile-gray__metal-sequence">{sequence}</tspan>)</>
                   : tick}</text>}
             </g>;
@@ -1061,25 +1089,46 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       <div className="profile-gray__actions profile-gray__controller">
       {boundaries.length === 0 ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
         <div className="profile-gray__target-row">
-        <label className="profile-gray__target"><span>{t("processing.customPatterns.profileTargetBoundary")}</span> <select className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
-          value={targetIndex ?? ""}
-          onChange={event => {
-            const choice = event.target.value;
-            setProfileSaveStatus(null);
-            setTargetIndex(choice === "" ? null : Number(choice));
-            const boundary = choice === "" ? undefined : boundaries[Number(choice)];
-            setPreviewFrame(null);
-            setBrowsingFrames(true);
-            const pass = boundary?.pass;
-            selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
-            setManualPasses(null); setRecessEdited(true);
-            if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
-          }}>
-          <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
-          {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
-            {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
-          </option>)}
-        </select></label>
+          <div className="profile-gray__target">
+            <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
+            <div className="profile-gray__boundary-controls">
+              <select id={`${chartId}-boundary`} className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
+                value={targetIndex ?? ""}
+                onChange={event => {
+                  const choice = event.target.value;
+                  setProfileSaveStatus(null);
+                  setTargetIndex(choice === "" ? null : Number(choice));
+                  const boundary = choice === "" ? undefined : boundaries[Number(choice)];
+                  setPreviewFrame(null);
+                  setBrowsingFrames(true);
+                  const pass = boundary?.pass;
+                  selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
+                  setManualPasses(null); setRecessEdited(true);
+                  if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
+                }}>
+                <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
+                {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
+                  {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
+                </option>)}
+              </select>
+              <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
+                ariaLabel={t("processing.customPatterns.profileRulesTitle")}>
+                <h3>{t("processing.customPatterns.profileTargetBoundary")}</h3>
+                <p>{t("processing.customPatterns.profileRulesBoundary")}</p>
+                <h3>{t("processing.customPatterns.profileLayerType")}</h3>
+                <p>{t("processing.customPatterns.profileRulesLayers")}</p>
+                <h3>{t("processing.customPatterns.profileIntegrity")}</h3>
+                <p>{t("processing.customPatterns.profileRulesChecks")}</p>
+                <p><a className="profile-rules-reference" href="https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html" target="_blank" rel="noopener noreferrer">
+                  {t("processing.customPatterns.profileRulesReference")}
+                </a></p>
+                <p>{t("processing.customPatterns.profileRulesReferenceNote")}</p>
+                <h3>{t("processing.customPatterns.profileRulesYaml")}</h3>
+                <p>{t("processing.customPatterns.profileRulesYamlNote")}</p>
+                <pre className="profile-rules-yaml" tabIndex={0}>{LAYER_RULE_YAML}</pre>
+              </HelpPopover>
+            </div>
+          </div>
         <label className="profile-gray__preview-frame">
           <span>{t("processing.customPatterns.profilePreviewFrame")} / {frameCount}</span>
           <NumberStepperInput className="profile-gray__endpoint-spinner" inputMode="numeric"
@@ -1208,6 +1257,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {samples.length > 0 && <>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--oxide"><span aria-hidden="true">▮</span> {LayerType.Oxide}</span>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym">▦ {LayerType.DummyM}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--via">▮ {LayerType.Via}</span>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--metal"><span aria-hidden="true">▮</span> {LayerType.Metal}</span>
       </>}
       {hasMetal && <>
@@ -1217,6 +1267,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")}</span>
       </>}
     </div>
+    {!!allSamples.length && <details className="profile-gray__help profile-integrity">
+      <summary>{t("processing.customPatterns.profileIntegrity")} · <strong role="status">{integrity.status}</strong></summary>
+      <p>{t("processing.customPatterns.profileIntegrityHelp")}</p>
+      <ul>{Object.entries(integrity.checks).map(([name, status]) =>
+        <li key={name}>{name} · <strong data-result={status}>{status}</strong></li>)}</ul>
+      <button type="button" className="btn" disabled={!!input}
+        onClick={() => editReview(JSON.stringify(integrity.template, null, 2))}>
+        {t("processing.customPatterns.profileTemplate")}</button>
+      <textarea rows={10} spellCheck={false} aria-label={t("processing.customPatterns.profileIntegrity") + " JSON"}
+        value={input} onChange={event => editReview(event.currentTarget.value)} />
+    </details>}
     <div ref={tableWrap} className="profile-gray__table-wrap" role="region"
       aria-labelledby={`${chartId}-transition-caption`} tabIndex={0}>
       <table className="profile-gray__table">
@@ -1285,6 +1346,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <li>{t("processing.customPatterns.profileDetailsAlignment")}</li>
         <li>{t("processing.customPatterns.profileDetailsEvidence")}</li>
         <li>{t("processing.customPatterns.profileDetailsMetal")}</li>
+        <li>{t("processing.customPatterns.profileIntegrityHelp")}</li>
         <li>{t("processing.customPatterns.profileDetailsDepth")}</li>
         <li>{t("processing.customPatterns.profileDetailsTechnicalNode")}</li>
       </ul>

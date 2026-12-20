@@ -101,7 +101,14 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(controls.findAll(node => node.props.className === "btn profile-gray__controller-reset-btn").length, 1);
     assert.equal(controls.findAll(node => node.props.className?.includes("profile-gray__controller-save-btn")).length, 1);
     assert.equal(renderer.root.findAllByType("button").some(button => button.children.includes("Reload saved plot")), false);
-    const plotTicks = renderer.root.findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"})
+    const frameAxis = renderer.root.findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"});
+    const labels = frameAxis.findAllByType("text");
+    assert.equal(labels.length, samples.length);
+    for (const {props} of labels) {
+      assert.equal(props.transform, `rotate(-30 ${props.x} ${props.y})`);
+      assert.equal(props.textAnchor, "middle");
+    }
+    const plotTicks = frameAxis
       .findAllByProps({className: "profile-gray__metal-sequence"}).map(tick => tick.props.children);
     assert.ok(plotTicks.some(tick => String(tick).includes("M 4")));
     assert.ok(plotTicks.some(tick => String(tick).includes("M 3")));

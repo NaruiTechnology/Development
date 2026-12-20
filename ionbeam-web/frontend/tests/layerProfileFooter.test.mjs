@@ -74,6 +74,21 @@ test("Layer profile footer tracks empty, live-only and saved profiles", async ()
     assert.deepEqual(reads.slice(-2), ["5nm", "7nm"]);
     assert.equal(body().props.hidden, false, "returning to a saved node opens the profile without Reload");
     assert.equal(body().findAllByType("button").some(node => node.children.includes("Reload saved plot")), false);
+    await choose("5nm");
+    saved.samples = [0, 0, 40, 40].map((gray, pass) => ({...saved.samples[0], pass,
+      referenceRelativeGray: gray, contrastJump: pass === 2 ? 40 : 0, referenceThreshold: 5}));
+    await choose("7nm");
+    const row = body().findByProps({className: "profile-gray__boundary-controls"});
+    assert.equal(row.children[0].props["aria-label"], "Target gray boundary");
+    assert.equal(row.children[1].findByType("button").props["aria-label"], "Layer detection and validation rules");
+    const reference = React.Children.toArray(row.children[1].props.children)
+      .map(child => child.props.children).find(child => child?.type === "a");
+    assert.equal(reference.props.href, "https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html");
+    assert.match(reference.props.children, /ALIGN.*DRC/);
+    const yaml = React.Children.toArray(row.children[1].props.children).find(child => child.type === "pre");
+    assert.match(yaml.props.children, /^layer_rule:\n  id: interconnect_plane_integrity/);
+    assert.ok(yaml.props.children.includes('applies_to: [M_i, V_i, "M_{i+1}"]'));
+    assert.match(yaml.props.children, /max_coupling_cap_ratio: null/);
   } finally {
     await act(async () => renderer?.unmount());
     await vite.close();

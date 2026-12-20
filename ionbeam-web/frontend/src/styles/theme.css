@@ -9379,10 +9379,12 @@ body {
   gap: 3px;
   flex: 1 1 100%;
 }
-.profile-gray__target .select { width: min(100%, 200px); }
+.profile-gray__boundary-controls { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.profile-gray__boundary-controls .select { flex: 1; min-width: 0; width: 100%; }
 .profile-gray__preview-frame { display: grid; margin-inline-start: auto; justify-items: end; gap: 3px; flex: none; color: var(--c-text); font-size: 11px; }
 .profile-gray__target-row { display: flex; align-items: end; gap: 6px; flex: 1 1 100%; min-width: 0; }
-.profile-gray__target-row .profile-gray__target { display: grid; gap: 3px; min-width: 0; flex: 0 1 200px; color: var(--c-text); font-size: 11px; }
+.profile-gray__boundary-controls > .help-btn { flex: none; width: 26px; height: 26px; }
+.profile-gray__target-row .profile-gray__target { display: grid; gap: 3px; min-width: 0; flex: 0 1 229px; color: var(--c-text); font-size: 11px; }
 .profile-gray__image-toggle { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: lawngreen; cursor: pointer; }
 .profile-gray__image-toggle > .icon { width: 1.5em; height: 1.5em; }
 .profile-gray__image-toggle[aria-expanded="false"] { color: gray; }
@@ -9941,3 +9943,30 @@ body {
 .smh-panel .field { min-width: 0; font-size: 12px; }
 .smh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .smh-panel [role=alert] { color: var(--c-warn); }
+
+.profile-gray__layer-band--via .profile-gray__layer-fill { fill: #30bfae88; }
+.profile-gray__layer-legend--via { color: #30bfae; }
+.profile-integrity textarea { display: block; box-sizing: border-box; width: 100%; margin-block: 6px; font: 12px monospace; }
+.profile-integrity ul { columns: 16rem; }
+.profile-integrity [data-result="FAIL"] { color: #ff7878; }
+.profile-integrity [data-result="PASS"] { color: #30bfae; }
+
+.dwell-help .profile-rules-reference {
+  color: #85e4ff;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  word-break: normal;
+  line-break: auto;
+}
+[data-theme="light"] .dwell-help .profile-rules-reference { color: #002354; }
+
+.dwell-help .profile-rules-yaml {
+  padding: 12px;
+  overflow-x: auto;
+  white-space: pre;
+  user-select: text;
+  line-height: 1.5;
+  background: var(--c-bg-input);
+  color: var(--c-text);
+  border-radius: var(--r-md);
+}

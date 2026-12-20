@@ -123,12 +123,12 @@ test("Profile fixtures separate the stripe pair at 5–6 from bright metal at 9�
     assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
     const {profileLayerTypes, profileMetalNumbers, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     const layers = profileLayerTypes(evidence);
-    // DummyM is forbidden between two metal layers: frames 7-8 sit between M8 (5-6) and M7 (9-11), so they are Oxide.
-    assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "Oxide", "Oxide", "Metal", "Metal", "Metal"]);
+    // Frames 7–8 are candidate dummy fill for M7.
+    assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "DummyM", "DummyM", "Metal", "Metal", "Metal"]);
     assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(4).fill(undefined), 8, 8, undefined, undefined, 7, 7, 7]);
     const {layerRuns} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     assert.deepEqual(layerRuns(layers), [{layer: "Oxide", first: 0, last: 3}, {layer: "Metal", first: 4, last: 5},
-      {layer: "Oxide", first: 6, last: 7}, {layer: "Metal", first: 8, last: 10}]);
+      {layer: "DummyM", first: 6, last: 7}, {layer: "Metal", first: 8, last: 10}]);
     const shifted = [samples[0], ...samples, ...samples.slice(6)];
     const repeated = profileLayerTypes(profile.profileMetalEvidenceSeries(shifted, minimumRatio));
     assert.deepEqual(repeated, ["Oxide", ...layers, ...layers.slice(6)]);
@@ -332,7 +332,7 @@ test("full-sequence X/Y scoring detects plateaus, fading layers, rotations and e
   }
 });
 
-test("DummyM is only allowed in front of the first metal layer", async () => {
+test("DummyM is retained before each confirmed metal plane", async () => {
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   try {
@@ -344,7 +344,7 @@ test("DummyM is only allowed in front of the first metal layer", async () => {
     [{}, {}, {}, {}, {metalLike: true, onset: true, confirmed: true}, {metalLike: true},
       {}, {}, {metalLike: true, onset: true, confirmed: true}, {metalLike: true}].forEach(add);
     assert.deepEqual(profileLayerTypes(evidence),
-      ["Oxide", "Oxide", "DummyM", "DummyM", "Metal", "Metal", "Oxide", "Oxide", "Metal", "Metal"]);
+      ["Oxide", "Oxide", "DummyM", "DummyM", "Metal", "Metal", "DummyM", "DummyM", "Metal", "Metal"]);
     assert.deepEqual(layerRuns(["Oxide", "Oxide", "", "Metal", undefined, undefined]),
       [{layer: "Oxide", first: 0, last: 1}, {layer: "", first: 2, last: 2}, {layer: "Metal", first: 3, last: 3},
         {layer: "", first: 4, last: 5}]);

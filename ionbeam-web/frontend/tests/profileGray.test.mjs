@@ -274,14 +274,14 @@ test("Profile replays in simulation while other patterns expose and analyze Live
       const choices = () => replayTable.findAllByProps({className: "select profile-gray__material"});
       const values = () => choices().map(select => select.props.value);
       assert.deepEqual(choices()[0].findAllByType("option").map(o => o.props.value),
-        ["", "Oxide", "DummyM", "Metal"]);
+        ["", "Oxide", "DummyM", "Metal", "Via"]);
       assert.deepEqual(values(), ["Oxide", "Oxide", "Oxide"]);
-      for (const value of ["DummyM", "Metal", ""]) {
+      for (const value of ["DummyM", "Metal", "Via", ""]) {
         await act(async () => choices()[2].props.onChange({currentTarget: {value}}));
         assert.deepEqual(values(), ["Oxide", value || "Oxide", value || "Oxide"]);
         const ticks = grayscaleBody().findByProps({className: "profile-gray__ticks profile-gray__frame-ticks"});
-        assert.deepEqual(ticks.findAllByType("text").map(node => node.props.children),
-          ["1 (Oxide)", `2 (${value || "Oxide"})`]);
+        assert.deepEqual(ticks.findAllByType("text").map(node => node.parent.props["aria-label"]),
+          ["1 (Oxide)", value === "Metal" ? "2 (Metal · M 8)" : `2 (${value || "Oxide"})`]);
         assert.equal(replayTable.findByProps({scope: "rowgroup"}).props.children, "2");
       }
     });
