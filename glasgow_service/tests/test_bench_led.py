@@ -80,3 +80,36 @@ def test_persistent_fixture(tmp_path, monkeypatch):
     assert led.armed(svc) is None
     led.ARM.write_text("persistent C3-test ../1-3")
     assert led.armed(svc) is None
+
+
+def test_auto_port_after_reboot(tmp_path, monkeypatch):
+    monkeypatch.setattr(led, "ARM", tmp_path / "arm")
+    monkeypatch.setattr(led, "USB", tmp_path)
+    action = {"simulation": {"enabled": True},
+              "beam": {"ion": {"pinout": {"scan_enable": "A0,A1"}}}}
+    svc = SimpleNamespace(_config=SimpleNamespace(IsProduction=False),
+                          _action_defaults=action, _allow_external_takeover=True)
+    serial = "C3-20251207T145552Z"
+    led.ARM.write_text(f"persistent {serial} auto")
+    assert led.armed(svc) is None
+
+    def attach(port, bus, address):
+        path = tmp_path / port
+        path.mkdir()
+        for key, value in dict(idVendor="20b7", idProduct="9db1", serial=serial,
+                               busnum=bus, devnum=address).items():
+            (path / key).write_text(str(value))
+        return path
+
+    old = attach("1-2", 1, 4)
+    assert led.armed(svc) == (serial, 1, 4)
+    (old / "serial").write_text("C3-other")
+    assert led.armed(svc) is None
+    new = attach("2-3.1", 2, 8)
+    assert led.armed(svc) == (serial, 2, 8)
+    (old / "serial").write_text(serial)
+    assert led.armed(svc) is None
+    (old / "idProduct").write_text("0001")
+    assert led.armed(svc) == (serial, 2, 8)
+    (new / "devnum").unlink()
+    assert led.armed(svc) is None

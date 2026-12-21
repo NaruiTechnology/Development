@@ -192,6 +192,9 @@ For a dedicated isolated fixture only, use `persistent FULL_C3_SERIAL 1-2`
 instead, substituting the board serial and Linux USB port from
 `/sys/bus/usb/devices/`. This permits automatic pulses at every service
 startup, including reboot, when the same serial appears on that port.
-Device numbers can change. If the board is absent at startup, reconnect
+Device numbers can change. If the VM also reassigns ports, use
+`persistent FULL_C3_SERIAL auto` for the dedicated isolated fixture.
+This requires exactly one visible Glasgow USB device with that serial
+(C3-YYYYMMDDTHHMMSSZ). It cannot attach a device from the host. If the board is absent at startup, reconnect
 it and restart the service. The service cannot detect instrument cables.
 Remove the file and power-cycle the board before changing wiring.

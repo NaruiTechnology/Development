@@ -18,7 +18,7 @@ USB = Path("/sys/bus/usb/devices")
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 
 
-def armed(svc):
+def armed(svc, logger=None):
     if not ARM.is_file() or svc._config.IsProduction is not False:
         return None
     action = svc._action_defaults
@@ -29,6 +29,26 @@ def armed(svc):
     fields = ARM.read_text().split()
     if len(fields) == 3 and fields[0] == "persistent":
         _, serial, port = fields
+        if port == "auto" and re.fullmatch(r"C3-[0-9]{8}T[0-9]{6}Z", serial):
+            matches = []
+            for device in USB.iterdir():
+                if not re.fullmatch(r"\d+-\d+(?:\.\d+)*", device.name):
+                    continue
+                try:
+                    if (int((device / "idVendor").read_text(), 16) == VID_QIHW
+                            and int((device / "idProduct").read_text(), 16) == PID_GLASGOW
+                            and (device / "serial").read_text().strip() == serial):
+                        matches.append(device)
+                except (OSError, ValueError):
+                    continue
+            if len(matches) != 1:
+                if logger:
+                    logger.warning("[bench_led] %d USB matches for %s; check USB passthrough",
+                                   len(matches), serial)
+                return None
+            port = matches[0].name
+            if logger:
+                logger.info("[bench_led] found %s on USB port %s", serial, port)
         if not serial.startswith("C3-") or not re.fullmatch(r"\d+-\d+(?:\.\d+)*", port):
             return None
         # Linux may assign a new device number after reboot. Resolve only
@@ -104,7 +124,7 @@ def image():
 
 async def run(svc, logger):
     try:
-        target = armed(svc)
+        target = armed(svc, logger)
         if not target:
             return
         serial, bus, address = target
