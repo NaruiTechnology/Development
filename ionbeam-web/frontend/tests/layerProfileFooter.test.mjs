@@ -47,6 +47,9 @@ test("Layer profile footer tracks empty, live-only and saved profiles", async ()
     await choose("7nm");
     assert.ok(reads.includes("7nm"), "selecting a node loads its profile before an ROI is drawn");
     const body = () => renderer.root.findByProps({className:"profile-gray__layer-profile-body"});
+    const headerHelp = body().parent.findByType("legend").find(node =>
+      node.type === "button" && node.props["aria-label"]?.includes("YAML"));
+    assert.equal(headerHelp.props.disabled, false, "YAML is available before any boundaries exist");
     const button = text => body().findByType("footer").find(node => node.type === "button" && node.children.includes(text));
     assert.equal(body().findAllByType("button").some(node => node.children.includes("Reload saved plot")), false);
     assert.equal(body().props.hidden, true);
@@ -85,7 +88,10 @@ test("Layer profile footer tracks empty, live-only and saved profiles", async ()
       .map(child => child.props.children).find(child => child?.type === "a");
     assert.equal(reference.props.href, "https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html");
     assert.match(reference.props.children, /ALIGN.*DRC/);
-    const yaml = React.Children.toArray(row.children[1].props.children).find(child => child.type === "pre");
+    const sharedReference = React.Children.toArray(row.children[1].props.children)
+      .find(child => child.type === React.Fragment);
+    const yaml = React.Children.toArray(sharedReference.props.children)
+      .find(child => child.props.className === "profile-rules-yaml");
     assert.match(yaml.props.children, /^layer_rule:\n  id: interconnect_plane_integrity/);
     assert.ok(yaml.props.children.includes('applies_to: [M_i, V_i, "M_{i+1}"]'));
     assert.match(yaml.props.children, /max_coupling_cap_ratio: null/);

@@ -1,23 +1,23 @@
 from types import SimpleNamespace
+import pytest
 from amaranth.lib import io
 from amaranth.sim import Simulator
 from glasgow_service import bench_led as led
 
 
-def test_isolated_session(tmp_path, monkeypatch):
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("takeover", [False, True])
+def test_isolated_session(tmp_path, monkeypatch, production, takeover):
     monkeypatch.setattr(led, "ARM", tmp_path / "arm")
     pins = {"scan_enable": "A0,A1"}
     action = {"simulation": {"enabled": True}, "beam": {"ion": {"pinout": pins}}}
-    svc = SimpleNamespace(_config=SimpleNamespace(IsProduction=False),
-                          _action_defaults=action, _allow_external_takeover=True)
+    svc = SimpleNamespace(_config=SimpleNamespace(IsProduction=production),
+                          _action_defaults=action, _allow_external_takeover=takeover)
     assert led.armed(svc) is None
     led.ARM.write_text("stale C3-test 1 4")
     assert led.armed(svc) is None
     led.ARM.write_text(led.BOOT.read_text().strip() + " C3-test 1 4")
     assert led.armed(svc) == ("C3-test", 1, 4)
-    svc._config.IsProduction = True
-    assert led.armed(svc) is None
-    svc._config.IsProduction = False
     pins["scan_enable"] = "A4"
     assert led.armed(svc) is None
     pins["scan_enable"] = "A0,A1"
@@ -71,7 +71,7 @@ def test_persistent_fixture(tmp_path, monkeypatch):
     (port / "devnum").write_text("7")
     assert led.armed(svc) == ("C3-test", 1, 7)
     svc._allow_external_takeover = False
-    assert led.armed(svc) is None
+    assert led.armed(svc) == ("C3-test", 1, 7)
     svc._allow_external_takeover = True
     (port / "serial").write_text("C3-other")
     assert led.armed(svc) is None

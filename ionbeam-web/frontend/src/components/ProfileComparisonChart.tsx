@@ -1248,6 +1248,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       dispatch(setProfileSaving(false));
     }
   }
+  const yamlReference = <>
+    <h3>{t("processing.customPatterns.profileRulesYaml")}</h3>
+    <p>{t("processing.customPatterns.profileRulesYamlNote")}</p>
+    <pre className="profile-rules-yaml" tabIndex={0}>{LAYER_RULE_YAML}</pre>
+  </>;
+  const profileTitle = <>
+    <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
+    <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
+      ariaLabel={t("processing.customPatterns.profileRulesYaml")}>
+      {yamlReference}
+    </HelpPopover>
+  </>;
   const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
     disabled={!canSave} onClick={saveProfile}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
@@ -1273,11 +1285,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </section>;
     }), messagesHost)}
     {profileCreation ? <div className="profile-gray__actions profile-gray__controller profile-gray__creation">
-      <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
+      {profileTitle}
       {saveAction}
     </div> : <fieldset className="profile-gray__layer-profile">
       <legend>
-        <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
+        {profileTitle}
         {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
           ariaLabel={t("processing.customPatterns.profileLoading")} />}
         <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
@@ -1331,9 +1343,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                   {t("processing.customPatterns.profileRulesReference")}
                 </a></p>
                 <p>{t("processing.customPatterns.profileRulesReferenceNote")}</p>
-                <h3>{t("processing.customPatterns.profileRulesYaml")}</h3>
-                <p>{t("processing.customPatterns.profileRulesYamlNote")}</p>
-                <pre className="profile-rules-yaml" tabIndex={0}>{LAYER_RULE_YAML}</pre>
+                {yamlReference}
               </HelpPopover>
             </div>
           </div>

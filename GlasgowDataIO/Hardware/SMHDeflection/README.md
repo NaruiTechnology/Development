@@ -177,7 +177,9 @@ Only with all instrument cables removed and independent current-limited LEDs att
 `~/.config/iobeam/isolated-led-c3` containing four whitespace-separated values from the
 current machine and USB attachment (Linux boot ID, full C3 serial, decimal USB bus and
 device address). This local opt-in is excluded from distributions. It requires simulation
-enabled, IsProduction false, allowExternalTakeover true and scan_enable A0,A1.
+enabled in the configuration and scan_enable A0,A1. Neither IsProduction nor
+Allow external 8-pole deflection takeover controls the isolated LED pulse.
+With IsProduction true, scans still use real hardware. Keep the fixture isolated.
 The Glasgow API startup, including the service restart after a confirmed Configuration
 Update, loads a temporary LED image. With Enable ion beam selected
 (enableIbeam true and enableEbeam false), A0 and A1 pulse high together at 3.3 V

@@ -19,12 +19,12 @@ BOOT = Path("/proc/sys/kernel/random/boot_id")
 
 
 def armed(svc, logger=None):
-    if not ARM.is_file() or svc._config.IsProduction is not False:
+    if not ARM.is_file():
         return None
     action = svc._action_defaults
     pins = action.get("beam", {}).get("ion", {}).get("pinout", {})
     if (action.get("simulation", {}).get("enabled") is not True
-            or pins.get("scan_enable") != "A0,A1" or not svc._allow_external_takeover):
+            or pins.get("scan_enable") != "A0,A1"):
         return None
     fields = ARM.read_text().split()
     if len(fields) == 3 and fields[0] == "persistent":
