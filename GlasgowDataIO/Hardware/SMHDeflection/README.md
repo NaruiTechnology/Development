@@ -186,4 +186,12 @@ selected both outputs stay low. The service releases USB after checking the pins
 Check GlasgowService.log for [bench_led] FPGA readback. This indication
 does not represent scan authorization. A browser refresh alone does not restart the API.
 Remove the opt-in file and power-cycle the board before reconnecting any instrument.
-A new boot or USB address requires a fresh opt-in.
+The four-field opt-in expires on reboot or USB address change.
+
+For a dedicated isolated fixture only, use `persistent FULL_C3_SERIAL 1-2`
+instead, substituting the board serial and Linux USB port from
+`/sys/bus/usb/devices/`. This permits automatic pulses at every service
+startup, including reboot, when the same serial appears on that port.
+Device numbers can change. If the board is absent at startup, reconnect
+it and restart the service. The service cannot detect instrument cables.
+Remove the file and power-cycle the board before changing wiring.

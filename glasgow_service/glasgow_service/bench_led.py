@@ -1,5 +1,6 @@
 """Local, isolated C3 LED fixture. Never use the beam controller for this."""
 import asyncio
+import re
 from contextlib import closing
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from GlasgowDataIO.IobeamControl.glasgowLib.glasgow.hardware.device import (
 from .device_lock import DeviceLock
 
 ARM = Path.home() / ".config/iobeam/isolated-led-c3"
+USB = Path("/sys/bus/usb/devices")
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 
 
@@ -24,9 +26,26 @@ def armed(svc):
     if (action.get("simulation", {}).get("enabled") is not True
             or pins.get("scan_enable") != "A0,A1" or not svc._allow_external_takeover):
         return None
-    boot, serial, bus, address = ARM.read_text().split()
-    if boot == BOOT.read_text().strip() and serial.startswith("C3-"):
-        return serial, int(bus), int(address)
+    fields = ARM.read_text().split()
+    if len(fields) == 3 and fields[0] == "persistent":
+        _, serial, port = fields
+        if not serial.startswith("C3-") or not re.fullmatch(r"\d+-\d+(?:\.\d+)*", port):
+            return None
+        # Linux may assign a new device number after reboot. Resolve only
+        # this port, then FixtureDevice independently verifies the USB serial.
+        device = USB / port
+        try:
+            if (device / "serial").read_text().strip() != serial:
+                return None
+            return serial, int((device / "busnum").read_text()), int((device / "devnum").read_text())
+        except (OSError, ValueError):
+            return None
+    if len(fields) == 4:
+        boot, serial, bus, address = fields
+        if (boot == BOOT.read_text().strip() and serial.startswith("C3-")
+                and bus.isdecimal() and address.isdecimal()):
+            return serial, int(bus), int(address)
+    return None
 
 
 def ion_selected(action):
@@ -97,6 +116,8 @@ async def run(svc, logger):
                 usb = device.usb_handle.getDevice()
                 if (usb.getBusNumber(), usb.getDeviceAddress()) != (bus, address):
                     raise RuntimeError("USB attachment changed; re-arm the isolated fixture")
+                if armed(svc) != target:
+                    return
                 # Linux cannot select a configuration while interface 0 is claimed.
                 device.usb_handle.releaseInterface(0)
                 await assembly.start(device=device, reload_bitstream=True)

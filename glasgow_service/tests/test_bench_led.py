@@ -48,3 +48,35 @@ def test_single_pulse_timeout_and_release():
             assert ctx.get(port.oe) == 3
     sim.add_testbench(check)
     sim.run()
+
+
+def test_persistent_fixture(tmp_path, monkeypatch):
+    monkeypatch.setattr(led, "ARM", tmp_path / "arm")
+    monkeypatch.setattr(led, "USB", tmp_path)
+    monkeypatch.setattr(led, "BOOT", tmp_path / "boot")
+    port = tmp_path / "1-2"
+    port.mkdir()
+    action = {"simulation": {"enabled": True},
+              "beam": {"ion": {"pinout": {"scan_enable": "A0,A1"}}}}
+    svc = SimpleNamespace(_config=SimpleNamespace(IsProduction=False),
+                          _action_defaults=action, _allow_external_takeover=True)
+    led.ARM.write_text("persistent C3-test 1-2")
+    assert led.armed(svc) is None
+    (port / "serial").write_text("C3-test\n")
+    (port / "busnum").write_text("1")
+    (port / "devnum").write_text("3")
+    led.BOOT.write_text("first")
+    assert led.armed(svc) == ("C3-test", 1, 3)
+    led.BOOT.write_text("second")
+    (port / "devnum").write_text("7")
+    assert led.armed(svc) == ("C3-test", 1, 7)
+    svc._allow_external_takeover = False
+    assert led.armed(svc) is None
+    svc._allow_external_takeover = True
+    (port / "serial").write_text("C3-other")
+    assert led.armed(svc) is None
+    (port / "serial").write_text("C3-test")
+    port.rename(tmp_path / "1-3")
+    assert led.armed(svc) is None
+    led.ARM.write_text("persistent C3-test ../1-3")
+    assert led.armed(svc) is None

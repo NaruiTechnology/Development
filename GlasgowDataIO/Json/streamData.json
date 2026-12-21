@@ -36,7 +36,7 @@
                     "timings": {
                         "ext_switch_delay_ms": 20
                     },
-                    "voltage": 3.3,
+                    "voltage": 5,
                     "bufferSize": "1024*1024",
                     "forceBitstreamReload": false,
                     "adcHalfPeriod": 3,
