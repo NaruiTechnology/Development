@@ -237,6 +237,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/components/ImageCanvas.tsx',
     'Development/ionbeam-web/frontend/src/styles/theme.css',
     'Development/ionbeam-web/frontend/src/components/SettingsDialog.tsx',
+    'Development/ionbeam-web/frontend/src/components/CustomPatternsGrid.tsx',
     'Development/ionbeam-web/frontend/src/components/SmhCalibration.tsx',
     'Development/ionbeam-web/frontend/src/lib/smhCalibration.ts',
     'Development/ionbeam-web/backend/src/adminDbService.ts',

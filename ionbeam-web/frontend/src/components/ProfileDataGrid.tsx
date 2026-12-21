@@ -106,7 +106,7 @@ export function ProfileDataGrid() {
       <h4 className="settings-form__group">{title}</h4>
       <div className="settings-admin-table__actions">
         <button type="button" className="btn" disabled={busy} onClick={() => void run(reload)}>
-          {t("settings.admin.profileData.refresh")}
+          <Icon name="refresh" /> {t("settings.admin.profileData.refresh")}
         </button>
         <button type="button" className="btn btn--primary" disabled={busy || data.equipment.length === 0}
           onClick={() => {
@@ -172,10 +172,10 @@ export function ProfileDataGrid() {
         </div>
         <div className="modal__footer">
           <button type="button" className="btn btn--cancel" disabled={busy} onClick={closeEditor}>
-            {t("settings.admin.customPatterns.cancel")}
+            <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
           </button>
           <button type="submit" className="btn btn--primary" disabled={busy || !equipment || !editor.technologyNode.trim()}>
-            {t("settings.admin.customPatterns.save")}
+            <Icon name="save" /> {t("settings.admin.customPatterns.save")}
           </button>
         </div>
       </form>
@@ -194,10 +194,10 @@ export function ProfileDataGrid() {
         </div>
         <div className="modal__footer">
           <button type="button" className="btn btn--cancel" disabled={busy} onClick={closeDelete}>
-            {t("settings.admin.customPatterns.cancel")}
+            <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
           </button>
           <button type="button" className="btn btn--warn" disabled={busy} onClick={remove}>
-            {t("settings.admin.customPatterns.delete")}
+            <Icon name="trash" /> {t("settings.admin.customPatterns.delete")}
           </button>
         </div>
       </div>

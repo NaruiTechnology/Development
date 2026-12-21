@@ -113,7 +113,7 @@ export function CustomPatternsGrid({ canManage }: { canManage: boolean }) {
           <label>{t("settings.admin.customPatterns.name")}<input className="input" value={name} maxLength={160} disabled={saving} onChange={e => setName(e.target.value)} /></label>
           <label className="custom-pattern-edit-dialog__upload">{t("settings.admin.customPatterns.upload")}
             <span className="custom-pattern-edit-dialog__file-control">
-              <button type="button" className="btn btn--cancel" disabled={saving} onClick={() => fileInputRef.current?.click()}>{t("settings.admin.customPatterns.browse")}</button>
+              <button type="button" className="btn btn--cancel" disabled={saving} onClick={() => fileInputRef.current?.click()}><Icon name="upload" /> {t("settings.admin.customPatterns.browse")}</button>
               <span className="custom-pattern-edit-dialog__filename">{fileName || t("settings.admin.customPatterns.noFileSelected")}</span>
             </span>
             <input ref={fileInputRef} className="custom-pattern-edit-dialog__file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={saving} aria-label={t("settings.admin.customPatterns.upload")} onChange={e => void chooseFile(e.target.files?.[0])} />
@@ -121,14 +121,14 @@ export function CustomPatternsGrid({ canManage }: { canManage: boolean }) {
           <span className="settings-form__hint">{fileName || (payload ? t("settings.admin.customPatterns.currentImage") : t("settings.admin.customPatterns.imageRequired"))}</span>
           {payload && <img className="custom-pattern-edit-dialog__preview" src={payload.data} alt={name || t("settings.admin.customPatterns.preview")} />}
         </div>
-        <div className="modal__footer"><button type="button" className="btn btn--cancel" onClick={closeEditor}>{t("settings.admin.customPatterns.cancel")}</button><button type="button" className="btn btn--primary" disabled={saving || !canManage} onClick={() => void save()}>{saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.save")}</button></div>
+        <div className="modal__footer"><button type="button" className="btn btn--cancel" onClick={closeEditor}><Icon name="x" /> {t("settings.admin.customPatterns.cancel")}</button><button type="button" className="btn btn--primary" disabled={saving || !canManage} onClick={() => void save()}><Icon name="save" /> {saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.save")}</button></div>
       </div>
     </div>}
     {deleteTarget && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget && !saving) setDeleteTarget(null); }}>
       <div className="modal custom-pattern-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="custom-pattern-delete-title">
         <div className="modal__header"><div id="custom-pattern-delete-title" className="modal__title">{t("settings.admin.customPatterns.deleteTitle")}</div></div>
         <div className="modal__body">{t("settings.admin.customPatterns.deleteConfirm", { name: deleteTarget.name })}</div>
-        <div className="modal__footer"><button type="button" className="btn btn--cancel" disabled={saving} onClick={() => setDeleteTarget(null)}>{t("settings.admin.customPatterns.cancel")}</button><button type="button" className="btn btn--warn" disabled={saving} onClick={() => void remove()}>{saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.delete")}</button></div>
+        <div className="modal__footer"><button type="button" className="btn btn--cancel" disabled={saving} onClick={() => setDeleteTarget(null)}><Icon name="x" /> {t("settings.admin.customPatterns.cancel")}</button><button type="button" className="btn btn--warn" disabled={saving} onClick={() => void remove()}><Icon name="trash" /> {saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.delete")}</button></div>
       </div>
     </div>}
   </>;

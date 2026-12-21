@@ -64,6 +64,7 @@ def make_workspace(base):
         "components/PatternTechnologyNode.tsx",
         "components/PatternProfilePanel.tsx",
         "components/ProfileDataGrid.tsx",
+        "components/CustomPatternsGrid.tsx",
         "components/TechNodeCalibrationGrid.tsx",
         "components/LoadingSpinner.tsx",
         "assets/spinner.gif",
