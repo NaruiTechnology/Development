@@ -331,6 +331,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileDetailsSources": "研究參考資料：",
   "processing.customPatterns.profileProvisionalScore": "待確認 · 閾值的 {score} 倍",
   "processing.customPatterns.profileConfirmedScore": "已確認 · 閾值的 {score} 倍",
+  "processing.customPatterns.profileMissingConfirm": "共 {total} 個樣本，其中 {missing} 個缺少灰階測量值。仍要儲存此不完整的剖面嗎？",
   "processing.customPatterns.profileAlignmentGap": "漂移校正後的擷取視窗超出掃描視野。剖面偵測將使用新的基準影格恢復比較。",
   "processing.customPatterns.profileRegionalStep": "最強局部階躍 {value} · {tiles} 個區域支持",
   "processing.customPatterns.profilePreviewFrame": "影格",

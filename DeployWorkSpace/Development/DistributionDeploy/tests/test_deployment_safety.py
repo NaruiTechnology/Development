@@ -355,6 +355,7 @@ class WorkflowContractTests(unittest.TestCase):
             (old / "manage-local-system.sh").write_text("stale")
             (fresh / "manage-local-system.sh").write_text("fresh")
             (fresh / "program-fpga-ram.py").write_text("programmer")
+            (fresh / "sync-iobeam-admin-database.py").write_text("sync")
             output = root / "out"
             module.copy_source_trees(str(root), str(output), ["Scripts"])
             self.assertEqual((output / "Development/Scripts/manage-local-system.sh").read_text(), "fresh")

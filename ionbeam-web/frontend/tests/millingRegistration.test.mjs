@@ -6,7 +6,7 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 import {
-  millingOffset, millingRegistrationBounds, registrationMask, registrationPitch, registrationRadius,
+  millingOffset, millingRegistrationBounds, profileCaptureRoi, registrationMask, registrationPitch, registrationRadius,
   placeRegistrationSamples, registrationRaster,
 } from "../.test-dist/lib/millingRegistration.js";
 import { millingSpotPositions } from "../.test-dist/lib/millingLiveView.js";
@@ -380,4 +380,28 @@ test("Advanced Milling starts without a reference circle and registers outside t
     await vite.close();
     Object.assign(globalThis, previous);
   }
+});
+
+test("profile capture reserves drift on both sides for all 38 samples", () => {
+  const field = {x_origin: 0, x_end: 20, y_origin: 0, y_end: 20};
+  const requested = {x_start: 0, x_end: 16383, y_start: 4915, y_end: 11468};
+  const pattern = {...requested, x_start: 1638, x_end: 14745};
+  const roi = profileCaptureRoi(requested, pattern, field, 2);
+  assert.deepEqual(roi, pattern);
+  assert.deepEqual(profileCaptureRoi(requested, pattern, field, 0), requested);
+  assert.equal(profileCaptureRoi(requested, requested, field, 2), null);
+  for (let pass = 0; pass < 38; pass++) {
+    const dx = pass < 2 ? 0 : [1, -1, 1638, -1638][pass % 4];
+    assert.deepEqual(millingOffset([dx, 0], field, 2), [dx, 0]);
+    assert.ok(roi.x_start + dx >= 0 && roi.x_end + dx <= 16383);
+  }
+});
+
+test("profile capture accounts for calibrated cross-axis drift", () => {
+  const field = {scanGeometry: {enabled: true, inverse: {a: [800, -400, 0, 800], b: [0, 0]}}};
+  const full = {x_start: 0, x_end: 16383, y_start: 0, y_end: 16383};
+  const pattern = {x_start: 3000, x_end: 12000, y_start: 2000, y_end: 10000};
+  assert.deepEqual(profileCaptureRoi(full, pattern, field, 2),
+    {x_start: 2400, x_end: 13983, y_start: 1600, y_end: 14783});
+  assert.deepEqual(profileCaptureRoi(pattern, pattern, field, 2), pattern);
 });

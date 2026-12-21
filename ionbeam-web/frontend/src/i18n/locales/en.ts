@@ -1863,6 +1863,7 @@ export const en = {
   "processing.customPatterns.profileDetailsSources": "Research references:",
   "processing.customPatterns.profileProvisionalScore": "Provisional · {score}× limit",
   "processing.customPatterns.profileConfirmedScore": "Confirmed · {score}× limit",
+  "processing.customPatterns.profileMissingConfirm": "{missing} of {total} samples have no gray-level measurement. Save this incomplete profile anyway?",
   "processing.customPatterns.profileAlignmentGap": "A drift-corrected capture fell outside the scan field. The next usable frame starts a new baseline.",
   "processing.customPatterns.profileRegionalStep": "Strongest regional step {value} · {tiles} supporting regions",
   "processing.customPatterns.profilePreviewFrame": "Frame",

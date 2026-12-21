@@ -36,7 +36,7 @@
                     "timings": {
                         "ext_switch_delay_ms": 20
                     },
-                    "voltage": 5,
+                    "voltage": 3.3,
                     "bufferSize": "1024*1024",
                     "forceBitstreamReload": false,
                     "adcHalfPeriod": 3,
@@ -210,7 +210,7 @@
     "LogName": "PatternScan",
     "Verbose": true,
     "IsProduction": false,
-    "allowExternalTakeover": true,
+    "allowExternalTakeover": false,
     "DumpData": false,
     "AdcTest": false,
     "transforms": {

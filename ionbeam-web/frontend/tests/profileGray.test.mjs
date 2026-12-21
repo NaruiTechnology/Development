@@ -702,3 +702,20 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     Object.assign(globalThis, previous);
   }
 });
+
+test("incomplete profile saves require confirmation but baseline frames are valid", async context => {
+  const vite = await createServer({server: {middlewareMode: true, hmr: false}, appType: "custom"});
+  context.after(() => vite.close());
+  const {confirmProfileSave} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
+  const original = globalThis.window;
+  context.after(() => { globalThis.window = original; });
+  const prompts = [];
+  globalThis.window = {confirm: text => { prompts.push(text); return prompts.length === 2; }};
+  const samples = [{grayLevel: 0, contrastJump: null}, {grayLevel: 64}];
+  const message = (missing, total) => [missing, total];
+  assert.equal(confirmProfileSave({samples}, message), true);
+  samples.push(...Array(36).fill({alignmentUnavailable: true, grayLevel: null}));
+  assert.equal(confirmProfileSave({samples}, message), false);
+  assert.equal(confirmProfileSave({samples}, message), true);
+  assert.deepEqual(prompts, [[36, 38], [36, 38]]);
+});

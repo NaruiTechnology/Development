@@ -323,6 +323,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileDetailsSources": "研究参考资料：",
   "processing.customPatterns.profileProvisionalScore": "待确认 · 阈值的 {score} 倍",
   "processing.customPatterns.profileConfirmedScore": "已确认 · 阈值的 {score} 倍",
+  "processing.customPatterns.profileMissingConfirm": "共 {total} 个样本，其中 {missing} 个缺少灰度测量值。仍要保存此不完整的剖面吗？",
   "processing.customPatterns.profileAlignmentGap": "漂移校正后的采集窗口超出扫描视场。剖面检测将使用新的基准帧恢复比较。",
   "processing.customPatterns.profileRegionalStep": "最强局部阶跃 {value} · {tiles} 个区域支持",
   "processing.customPatterns.profilePreviewFrame": "帧",

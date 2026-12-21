@@ -38,7 +38,7 @@ import { previewConfigDefaults } from "../store/statusSlice";
 import { effectiveScanRegions } from "../lib/scanRegions";
 import { encodeRegistrationFrame, latticeFitsWithOffset, millingDriftUM, millingOffset,
   millingRegistrationBounds, millingRegistrationOptions, millingRegistrationSelection,
-  placeRegistrationSamples, registrationMask, registrationPitch, registrationRadius, registrationRaster } from "../lib/millingRegistration";
+  placeRegistrationSamples, profileCaptureRoi, registrationMask, registrationPitch, registrationRadius, registrationRaster } from "../lib/millingRegistration";
 import { appendExposureViewFrame, clearExposureViewFrames, resetMillingFrame, appendMillingSamples, beginMillingPass, completeMillingPass, restoreMillingHistory, markMillingHistorySaved,
   type MillingFrame, type MillingHistory } from "../store/imageSlice";
 
@@ -567,8 +567,10 @@ export function useExposureRun() {
         const bounds = {...patternBoundsForCapture,
           x_start: Math.max(Math.min(field.x_origin, field.x_end), patternBoundsForCapture.x_start - margin),
           x_end: Math.min(Math.max(field.x_origin, field.x_end), patternBoundsForCapture.x_end + margin)};
-        const roi = worldSelectionToDacROI(bounds, field);
+        const requested = worldSelectionToDacROI(bounds, field);
         const pattern = worldSelectionToDacROI(patternBoundsForCapture, field);
+        const roi = profileCaptureRoi(requested, pattern, field, registrationBounds ? limitUm : 0);
+        if (!roi) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
         const span = Math.max(1, roi.x_end - roi.x_start);
         const strip = {left: (pattern.x_start - roi.x_start) / span, right: (pattern.x_end - roi.x_start) / span};
         const settings = snapshot.scan.raster;
@@ -602,6 +604,9 @@ export function useExposureRun() {
             y_start: roi.y_start + dy, y_end: roi.y_end + dy};
           // Keep the sampling footprint and scale fixed in sample coordinates.
           if (shiftedRoi.x_start < 0 || shiftedRoi.x_end > DAC_MAX || shiftedRoi.y_start < 0 || shiftedRoi.y_end > DAC_MAX) {
+            console.warn("[profile] Capture outside DAC range", {
+              pass, correctionDac: [dx, dy], originalRoi: roi, shiftedRoi, dacMax: DAC_MAX,
+            });
             const gap = profileAnalyzer ? profileAnalyzer.alignmentGap() : Promise.resolve(comparison.alignmentGap());
             profileAnalysisQueue = profileAnalysisQueue.then(async () => {
               const sample = {pass, estimatedDepthNM, cumulativeDose, ...await gap};

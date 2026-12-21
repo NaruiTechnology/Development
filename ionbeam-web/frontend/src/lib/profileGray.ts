@@ -181,6 +181,14 @@ function compareSignal(current: number[], previous: number[] | undefined, signal
   };
 }
 
+/** Baseline frames can lack contrast metrics while still having a valid gray level. */
+export function confirmProfileSave(document: unknown, message: (missing: number, total: number) => string): boolean {
+  const samples = (document as {samples?: unknown} | null)?.samples;
+  if (!Array.isArray(samples)) return true; // Schema validation reports malformed documents.
+  const missing = samples.filter(sample => sample?.alignmentUnavailable || sample?.grayLevel == null).length;
+  return !missing || window.confirm(message(missing, samples.length));
+}
+
 export class ProfileComparison {
   private previous: {whole: Strip; bands: Strip[]} | undefined;
   private dimensions: string | undefined;

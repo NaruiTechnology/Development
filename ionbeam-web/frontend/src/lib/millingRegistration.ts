@@ -4,7 +4,8 @@ import { dacCodePitch } from "./pixelSize.js";
 import { lineEndpoints, lineRoi, MODEL_REGISTRY, patternBounds, type PatternRoi } from "./processingPatterns.js";
 import { transform } from "./scanGeometry.js";
 
-const DAC_MAX = 16383;
+import { DAC_MAX } from "./roiDac.js";
+
 export const DEFAULT_MILLING_DRIFT_LIMIT_UM = 2;
 type RegistrationCapabilities = Pick<ServerDefaults, "milling_drift_registration" | "milling_registration_resolutions">;
 
@@ -135,6 +136,21 @@ function maxDacShift(field: MillingProjection, limitUm: number): [number, number
   const cross = worldToDac(field, limitUm, -limitUm);
   return [Math.max(Math.abs(diagonal[0] - zero[0]), Math.abs(cross[0] - zero[0])),
     Math.max(Math.abs(diagonal[1] - zero[1]), Math.abs(cross[1] - zero[1]))];
+}
+
+/** Trim only optional reference pixels, once per run. The calibrated drift
+ * envelope can span both DAC axes even for horizontal reference strips. */
+export function profileCaptureRoi(requested: ROIRequest, pattern: ROIRequest,
+  field: MillingProjection, limitUm: number): ROIRequest | null {
+  if (!limitUm) return requested;
+  // Accepted corrections are integer DAC codes within the physical limit.
+  const [x, y] = maxDacShift(field, limitUm + 1e-9).map(Math.floor);
+  const roi = {
+    x_start: Math.max(requested.x_start, x), x_end: Math.min(requested.x_end, DAC_MAX - x),
+    y_start: Math.max(requested.y_start, y), y_end: Math.min(requested.y_end, DAC_MAX - y),
+  };
+  return roi.x_start <= pattern.x_start && roi.x_end >= pattern.x_end &&
+    roi.y_start <= pattern.y_start && roi.y_end >= pattern.y_end ? roi : null;
 }
 
 export function registrationRadius(field: MillingProjection, axis: 0 | 1, resolution: number, limitUm = DEFAULT_MILLING_DRIFT_LIMIT_UM): number {

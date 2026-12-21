@@ -96,6 +96,7 @@ def make_workspace(base):
         "lib/exposureSequence.ts",
         "lib/exposureStream.ts",
         "lib/millingRegistration.ts",
+        "lib/roiDac.ts",
         "lib/patternExposure.ts",
         "lib/profileGray.ts",
         "lib/displayLevels.ts",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
+import { confirmProfileSave } from "../lib/profileGray";
 import { useTranslation } from "../i18n";
 import { adminGridTheme } from "../lib/agGridTheme";
 import { profileAdminApi, type ProfileRow, type ProfileVersion } from "../lib/profileAdminApi";
@@ -84,6 +85,8 @@ export function ProfileDataGrid() {
       let document: unknown;
       try { document = JSON.parse(editor.json); }
       catch { throw new Error(t("settings.admin.profileData.invalidJson")); }
+      if (!confirmProfileSave(document, (missing, total) =>
+        t("processing.customPatterns.profileMissingConfirm", {missing, total}))) return;
       await profileAdminApi.save({
         region: equipment.region, equipmentId: equipment.id, technologyNode: editor.technologyNode.trim(),
       }, document, editor.original);

@@ -194,6 +194,7 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/exposureSequence.ts',
     'Development/ionbeam-web/frontend/src/lib/exposureStream.ts',
     'Development/ionbeam-web/frontend/src/lib/millingRegistration.ts',
+    'Development/ionbeam-web/frontend/src/lib/roiDac.ts',
     'Development/ionbeam-web/frontend/src/components/PatternTable.tsx',
     'Development/ionbeam-web/frontend/src/components/PatternIcon.tsx',
     'Development/ionbeam-web/frontend/src/i18n/locales/en.ts',

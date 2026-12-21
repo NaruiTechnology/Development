@@ -10,6 +10,7 @@ import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { loadSavedProfile } from "../lib/savedProfileLoader";
+import { confirmProfileSave } from "../lib/profileGray";
 import { useTranslation } from "../i18n";
 import { scansUseHardware } from "../lib/takeoverTiming";
 import { nominalDepthPerPassNM } from "../lib/patternExposure";
@@ -1213,6 +1214,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           step: liveStep.trim() && Number.isFinite(Number(liveStep)) ? String(Number(liveStep)) : "",
         };
       }
+      if (!confirmProfileSave(document, (missing, total) =>
+        t("processing.customPatterns.profileMissingConfirm", {missing, total}))) return;
       const response = await fetch(endpoint, {
         method: "PUT", cache: "no-store",
         headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
