@@ -10,6 +10,8 @@ import { scanAuthHeaders } from "../lib/authIdentity";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { ProfileComparison, profileMetalContrast, profileSnapshotCandidateIndices, DEFAULT_METAL_RATIO, replayProfileImages, loadVirtualProfileSpecimen, type ProfileSample } from "../lib/profileGray";
 import {requestLiveViewCapture, type LiveViewCapture} from "../lib/liveViewCapture";
+import {createProfileMissCounter, encodeProfileRaster, profileUuid, ProfileRunAbort,
+  type ProfileMissReason} from "../lib/profileFrames";
 import { weakestMetalRatio } from "../lib/materialGrayLookup";
 import { simulationEndpointStep, type SimulationEndpointState } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
@@ -26,7 +28,7 @@ import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
   exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
-  profileHighlightSet, profileProgressStarted, profileRunStarted, profileSampleRecorded, profileSnapshotAttached, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
+  profileHighlightSet, profileProgressStarted, profileRunFailed, profileRunStarted, profileSampleRecorded, profileSnapshotAttached, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
 import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
 import { decodeScanSamples, scaleScanSample } from "../lib/scanSamples";
 import { millingRequestWithSourceImage, rasterRequestWithBitmapSelection } from "../lib/bitmapVector";
@@ -598,6 +600,50 @@ export function useExposureRun() {
         const recent: Array<{sample: ProfileSample; capture: LiveViewCapture | null; metalOnset: boolean}> = [];
         const persistedPasses = new Set<number>();
         profileAnalyzer = createProfileAnalyzer();
+        // IsProduction=true keeps every scheduled capture and stops the run when the dataset has holes.
+        const production = snapshot.status.defaults?.is_production === true;
+        const runId = production ? profileUuid() : "";
+        const countMiss = createProfileMissCounter();
+        const writeProfileData = async (dataset: "frames" | "snapshots", pass: number, body: Record<string, unknown>) => {
+          const response = await fetch(apiUrl(`/api/processing/profile-history/${dataset}`), {
+            method: "POST", headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
+            signal: AbortSignal.timeout(15_000),
+            body: JSON.stringify({...body, equipmentId: profileEquipment, region: profileRegion,
+              technologyNode: profileNode, patternKey: profilePattern, pass}),
+          });
+          if (!response.ok) {
+            const reply = await response.json().catch(() => null);
+            throw new Error(reply?.error ? `HTTP ${response.status}: ${reply.error}` : `HTTP ${response.status}`);
+          }
+        };
+        const writeAbort = (pass: number, error: unknown) => {
+          const detail = error instanceof Error ? error.message : String(error);
+          return new ProfileRunAbort(t("processing.profileFailure.writeError", {pass, error: detail}),
+            {kind: "write", runId, pass, detail});
+        };
+        /** Store the capture, plot it, then apply the consecutive-miss limit. Production only. */
+        const keepCapture = async (sample: ProfileSample & {pass: number}, stored: {pixels: Uint16Array;
+          bounds: typeof bounds; liveview: LiveViewCapture | null} | null,
+          problem: {reason: ProfileMissReason; detail?: string} | null) => {
+          let kept: ProfileSample = sample;
+          try {
+            if (stored) {
+              const id = profileUuid();
+              await writeProfileData("frames", sample.pass, {id, runId, width: resolution, height: resolution,
+                raster: encodeProfileRaster(stored.pixels), bounds: stored.bounds, liveview: stored.liveview});
+              kept = {...sample, frame: {id, runId}};
+            }
+          } catch (error) {
+            throw writeAbort(sample.pass, error);
+          } finally {
+            dispatch(profileSampleRecorded({key: profileKey, sample: kept}));
+          }
+          const misses = countMiss(sample.pass, problem ??
+            (sample.alignmentUnavailable || sample.grayLevel === null ? {reason: "noMeasurement"} : null));
+          if (misses) throw new ProfileRunAbort(
+            t("processing.profileFailure.missError", {count: misses.length, pass: sample.pass}),
+            {kind: "misses", runId, misses});
+        };
         captureProfile = async (pass, estimatedDepthNM, correction = [0, 0], cumulativeDose = null) => {
           const [dx, dy] = correction;
           const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
@@ -612,8 +658,10 @@ export function useExposureRun() {
               const sample = {pass, estimatedDepthNM, cumulativeDose, ...await gap};
               recent.push({sample, capture: null, metalOnset: false});
               if (recent.length > 5) recent.shift();
-              dispatch(profileSampleRecorded({key: profileKey, sample}));
+              if (production) await keepCapture(sample, null, {reason: "outsideRange"});
+              else dispatch(profileSampleRecorded({key: profileKey, sample}));
             });
+            if (production) await profileAnalysisQueue;
             return;
           }
           const liveFrame = store.getState().image.millingFrame;
@@ -627,54 +675,89 @@ export function useExposureRun() {
             dispatch(exposureViewExpectedSamples(frame.pixels.length));
           }
           const captureStarted = performance.now();
-          await runRequest({...raster, roi: shiftedRoi}, [frame]);
+          try {
+            await runRequest({...raster, roi: shiftedRoi}, [frame]);
+          } catch (error) {
+            // A dead exposure session cannot carry another pass, so that failure still ends the run.
+            if (!production || cancelled.current || socket.current?.failed) throw error;
+            const detail = error instanceof Error ? error.message : String(error);
+            console.warn("[profile] Capture failed", {pass, detail});
+            dispatch(millingProgressUpdated({profileCaptureStartedAt: undefined}));
+            if (advancedMilling) dispatch(exposureViewChanged({phase: "completed"}));
+            profileAnalysisQueue = profileAnalysisQueue.then(async () => {
+              const gap = profileAnalyzer ? await profileAnalyzer.alignmentGap() : comparison.alignmentGap();
+              const sample = {pass, estimatedDepthNM, cumulativeDose, ...gap};
+              recent.push({sample, capture: null, metalOnset: false});
+              if (recent.length > 5) recent.shift();
+              await keepCapture(sample, null, {reason: "captureFailed", detail});
+            });
+            await profileAnalysisQueue;
+            return;
+          }
           const captureMs = performance.now() - captureStarted;
           profileCaptureTotalMs += captureMs;
           profileCaptureCount++;
           dispatch(millingProgressUpdated({profileCaptureStartedAt: undefined,
             profileCaptureMs: profileCaptureTotalMs / profileCaptureCount}));
           if (cancelled.current) return;
+          const [wx, wy] = correction[0] || correction[1] ? millingDriftUM(correction, field) : [0, 0];
+          const capturedBounds = {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
+            y_start: bounds.y_start + wy, y_end: bounds.y_end + wy};
           if (advancedMilling) {
             dispatch(exposureViewSamplesReceived(frame.pixels.length));
-            const [wx, wy] = millingDriftUM(correction, field);
             dispatch(appendExposureViewFrame({key: selected, pass, resolution, pixels: frame.pixels,
-              bounds: {x_start: bounds.x_start + wx, x_end: bounds.x_end + wx,
-                y_start: bounds.y_start + wy, y_end: bounds.y_end + wy}}));
+              bounds: capturedBounds}));
             dispatch(exposureViewChanged({phase: "completed"}));
           }
           const record = profileAnalyzer
             ? profileAnalyzer.measure(frame.pixels, resolution, resolution, strip)
             : Promise.resolve(comparison.measure(frame.pixels, resolution, resolution, strip));
+          // Handled when the queue reaches it.
+          record.catch(() => {});
           profileAnalysisQueue = profileAnalysisQueue.then(async () => {
-            const sample = {pass, estimatedDepthNM, cumulativeDose, ...await record};
+            let measurement: Awaited<typeof record>;
+            let problem: {reason: ProfileMissReason; detail?: string} | null = null;
+            try { measurement = await record; }
+            catch (error) {
+              if (!production) throw error;
+              problem = {reason: "analysisFailed", detail: error instanceof Error ? error.message : String(error)};
+              // A crashed worker never answers again; a new one also drops the stale comparison baseline.
+              profileAnalyzer?.terminate();
+              profileAnalyzer = createProfileAnalyzer();
+              measurement = comparison.alignmentGap();
+            }
+            const sample = {pass, estimatedDepthNM, cumulativeDose, ...measurement};
             const metal = profileMetalContrast(sample, metalRatio);
             const onset = metal?.metalLike === true && previousMetal === false;
             if (metal) previousMetal = metal.metalLike;
             recent.push({sample, capture: liveCapture, metalOnset: onset});
             if (recent.length > 5) recent.shift();
-            dispatch(profileSampleRecorded({key: profileKey, sample}));
+            if (production) await keepCapture(sample, {pixels: frame.pixels, bounds: capturedBounds,
+              liveview: liveCapture}, problem);
+            else dispatch(profileSampleRecorded({key: profileKey, sample}));
             const measurements = recent.map(item => item.sample);
             for (const index of profileSnapshotCandidateIndices(measurements, recent.map(item => item.metalOnset))) {
               const item = recent[index];
               if (!("pass" in item.sample) || persistedPasses.has(item.sample.pass)) continue;
               persistedPasses.add(item.sample.pass);
               if (!item.capture) {
+                // Production already holds this pass's raster; LiveView is optional there.
+                if (production) continue;
                 profileSnapshotError = `LiveView was unavailable for transition pass ${item.sample.pass}.`;
                 continue;
               }
               const capture = {id: crypto.randomUUID(), source: "liveview" as const, ...item.capture};
               try {
-                const response = await fetch(apiUrl("/api/processing/profile-history/snapshots"), {
-                  method: "POST", headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
-                  signal: AbortSignal.timeout(15_000),
-                  body: JSON.stringify({id: capture.id, equipmentId: profileEquipment, region: profileRegion,
-                    technologyNode: profileNode, patternKey: profilePattern, pass: item.sample.pass, snapshot: capture}),
-                });
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                dispatch(profileSnapshotAttached({key: profileKey, pass: item.sample.pass, snapshot: capture}));
-              } catch (error) { profileSnapshotError = error instanceof Error ? error.message : String(error); }
+                await writeProfileData("snapshots", item.sample.pass, {id: capture.id, snapshot: capture});
+                // Production samples reference stored frames, so no image goes into the profile JSON.
+                if (!production) dispatch(profileSnapshotAttached({key: profileKey, pass: item.sample.pass, snapshot: capture}));
+              } catch (error) {
+                if (production) throw writeAbort(item.sample.pass, error);
+                profileSnapshotError = error instanceof Error ? error.message : String(error);
+              }
             }
           });
+          if (production) await profileAnalysisQueue;
         };
       }
       if (cancelled.current) return;
@@ -1047,6 +1130,11 @@ export function useExposureRun() {
       if (virtualSpecimen && endpointState.result === "tracking" && !cancelled.current)
         dispatch(simulationEndpointStatus("Simulation ended before the target was confirmed."));
     } catch (e) {
+      if (e instanceof ProfileRunAbort) {
+        // A lost dataset write is reported even if the operator pressed Stop meanwhile.
+        dispatch(profileRunFailed(e.failure));
+        stopError.current = e.message;
+      }
       if (!cancelled.current) {
         failure = e instanceof Error ? e.message : String(e);
         if (endpointConfig.enabled) dispatch(simulationEndpointStatus(`Simulation endpoint error: ${failure}`));

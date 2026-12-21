@@ -152,6 +152,7 @@ def make_workspace(base):
         "IobeamAdmin/Sql/024_smh_calibration.sql",
         "IobeamAdmin/Sql/025_layer_via.sql",
         "IobeamAdmin/Sql/026_tech_node_calibration.sql",
+        "IobeamAdmin/Sql/027_profile_frames.sql",
         "ionbeam-web/backend/src/adminDbService.ts",
         "ionbeam-web/backend/src/smhCalibration.ts",
         "ionbeam-web/backend/src/server.ts",

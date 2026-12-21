@@ -15,6 +15,7 @@ import { patternBounds, type PatternRoi, PROFILE_PATTERN_KEY } from "../lib/proc
 import { profileReplayPatternKey } from "../lib/profileScope";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
+import { ProfileFailureDialog } from "./ProfileFailureDialog";
 import { usePatternTableTab } from "./PatternTable";
 
 export function ExposureReviewPauseToggle() {
@@ -226,6 +227,7 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
       {t("processing.advanced.fitUnavailable", {limit})}
     </p>}
     {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
+    <ProfileFailureDialog />
     <div className="patterns-exposure__controls">
       <button type="button" className="btn btn--stop" disabled={!busy || state.phase === "stopping"}
         onClick={() => void stop()}><Icon name="hand" />{t("scan.stop")}</button>

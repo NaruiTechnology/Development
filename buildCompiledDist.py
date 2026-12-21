@@ -281,6 +281,7 @@ REQUIRED_DIST_FILES = (
     'Development/IobeamAdmin/Sql/024_smh_calibration.sql',
     'Development/IobeamAdmin/Sql/025_layer_via.sql',
     'Development/IobeamAdmin/Sql/026_tech_node_calibration.sql',
+    'Development/IobeamAdmin/Sql/027_profile_frames.sql',
     'Development/glasgow_service/requirements.txt',
     'Development/glasgow_service/scripts/vacuum_excursion_test.py',
     'Development/requirements.txt',

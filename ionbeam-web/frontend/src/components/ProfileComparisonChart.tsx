@@ -484,7 +484,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   type Snapshot = NonNullable<ProfileSample["snapshot"]>;
   type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
   const [runtimeCaptures, setRuntimeCaptures] = useState<RuntimeCapture[]>([]);
-  const [loadedCapture, setLoadedCapture] = useState<{key: string; image: string | null; status: string} | null>(null);
+  const [loadedCapture, setLoadedCapture] = useState<{key: string; image: string | null; status: string;
+    bounds?: Snapshot["bounds"]} | null>(null);
   const [captureListError, setCaptureListError] = useState("");
   useEffect(() => {
     if (!hasSelectedBoundary || !hasScope) return;
@@ -500,11 +501,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return () => controller.abort();
   }, [hasSelectedBoundary, hasScope, equipmentId, region, technologyNode, patternKey]);
   const linkChoices = useMemo(() => {
-    const choices: Array<{key: string; label: string; trusted: boolean; snapshot?: Snapshot; replayImage?: string; embeddedImage?: string}> = [];
+    const choices: Array<{key: string; label: string; trusted: boolean; snapshot?: Snapshot; replayImage?: string; embeddedImage?: string;
+      frame?: {id: string; runId: string}}> = [];
     const append = (items: readonly ProfileSample[], source: string) => {
       items.forEach(sample => {
         const name = "pass" in sample ? `Pass ${sample.pass}` : `Frame ${sample.replayIndex + 1}`;
-        if (sample.snapshot?.image) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
+        if (sample.frame) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
+          label: `${source} · ${name}`, trusted: true, frame: sample.frame});
+        else if (sample.snapshot?.image) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
           label: `${source} · ${name}${sample.snapshot.source === "fixture" ? ` · ${sample.snapshot.fixtureName}` : sample.snapshot.source === "liveview" ? "" : " · legacy source unverified"}`,
           trusted: sample.snapshot.source === "liveview" || sample.snapshot.source === "fixture", snapshot: sample.snapshot});
         else if (sample.fixtureImage) choices.push({key: `${source}:${profileTransitionSampleKey(sample)}`,
@@ -561,7 +565,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const snapshot = linkedCapture?.snapshot;
   const replayImage = linkedCapture?.replayImage;
   const embeddedImage = linkedCapture?.embeddedImage;
+  const storedFrame = linkedCapture?.frame;
   const captureImage = loadedCapture?.key === captureKey ? loadedCapture?.image ?? null : null;
+  const captureBounds = loadedCapture?.key === captureKey ? loadedCapture?.bounds : undefined;
   const captureStatus = captureKey
     ? loadedCapture?.key === captureKey ? loadedCapture.status : "Loading profile image…"
     : linkChoices.length ? "No verified image is available for this layer."
@@ -574,6 +580,16 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const controller = new AbortController();
     const load = async () => {
       let image = snapshot?.image ?? embeddedImage;
+      let bounds = snapshot?.bounds, note = "";
+      if (storedFrame) {
+        const response = await fetch(apiUrl(`/api/processing/profile-history/frames/${storedFrame.id}?${query}&runId=${storedFrame.runId}`),
+          {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const stored = await response.json();
+        image = stored.image;
+        bounds = stored.bounds;
+        if (stored.source === "raster") note = " (16-bit raster; no LiveView image was recorded)";
+      }
       if (!image && replayImage) {
         const response = await fetch(apiUrl(`/api/processing/profile-images/${encodeURIComponent(replayImage)}`),
           {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal});
@@ -588,8 +604,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       }
       if (!image?.startsWith("data:image/png;base64,")) throw new Error("The profile image is not a PNG.");
       if (!controller.signal.aborted) {
-        setLoadedCapture({key: captureKey, image,
-          status: snapshot?.bounds ? `${captureLabel} loaded.` : `${captureLabel} loaded without recorded coordinates.`});
+        setLoadedCapture({key: captureKey, image, bounds,
+          status: bounds ? `${captureLabel} loaded${note}.` : `${captureLabel} loaded without recorded coordinates.`});
       }
     };
     void load().catch(error => {
@@ -598,7 +614,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         status: `Could not open profile image: ${error instanceof Error ? error.message : String(error)}`});
     });
     return () => controller.abort();
-  }, [hasSelectedBoundary, captureKey, captureLabel, snapshot, replayImage, embeddedImage]);
+  }, [hasSelectedBoundary, captureKey, captureLabel, snapshot, replayImage, embeddedImage, storedFrame, endpoint]);
   const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
   const layers = useMemo(() => profileLayerTypes(metalEvidence), [metalEvidence]);
   const layerTypes = useAppSelector(s => s.processing.layerTypes);
@@ -1378,7 +1394,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             setProfileSaveStatus(null);
             if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
-          scaleExtentUM={snapshot?.bounds ? Math.abs(snapshot.bounds.x_end - snapshot.bounds.x_start) : profileImageScaleUM}
+          scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
           busy={busy} percent={recessPercent} passes={recessPasses}
           onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setRecessEdited(true);}}
           enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}

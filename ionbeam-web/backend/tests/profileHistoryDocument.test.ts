@@ -294,3 +294,58 @@ test("recess settings keep sample keys and distinguish automatic from manual pas
       assert.throws(() => parseProfileDocument({samples, recess: {...recess, ...bad}}));
   }
 });
+
+test("saved plots keep only the frame and run IDs of a stored capture", () => {
+  const frame = {id: "01234567-89ab-4cde-8123-456789abcdef", runId: "11234567-89ab-4cde-8123-456789abcdef"};
+  const live = {pass: 3, estimatedDepthNM: null, grayLevel: 63, ...contrast, regions: []};
+  const {samples} = parseProfileDocument({samples: [{...live, frame: {...frame, raster: "ignored"}}]});
+  assert.deepEqual((samples[0] as {frame?: unknown}).frame, frame);
+  for (const bad of [null, {id: frame.id}, {...frame, runId: "7"}])
+    assert.throws(() => parseProfileDocument({samples: [{...live, frame: bad}]}));
+});
+
+test("profile frame routes validate the raster and return the exact stored capture", async () => {
+  const {registerProfileHistoryRoutes, rasterPng} = await import("../src/profileHistoryRoutes");
+  const handlers = new Map<string, (req: Request, res: Response) => Promise<void>>();
+  const app = Object.fromEntries(["get", "put", "post"].map(method => [method,
+    (path: string, _auth: unknown, handler: never) => handlers.set(`${method} ${path}`, handler)])) as unknown as Express;
+  let payload: Record<string, unknown> | undefined, result = "1", status = 200, body: Record<string, unknown> = {};
+  registerProfileHistoryRoutes(app, (() => undefined) as never, (res, error) => res.status((error as ConfigError).status ?? 500).json({}),
+    async (_sql, input) => { payload = input as Record<string, unknown>; return result; });
+  const res = {sendStatus(code: number) { status = code; return this; }, status(code: number) { status = code; return this; },
+    set() { return this; }, json(value: Record<string, unknown>) { body = value; return this; }} as unknown as Response;
+  const ids = {id: "01234567-89ab-4cde-8123-456789abcdef", runId: "11234567-89ab-4cde-8123-456789abcdef"};
+  const raster = Buffer.from(new Uint16Array([100, 200, 300, 400]).buffer).toString("base64");
+  const scope = {equipmentId: 3, region: "Glasgow", technologyNode: "7nm"};
+  const capture = {...ids, ...scope, patternKey: "box", pass: 2, width: 2, height: 2, raster,
+    bounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}, liveview: null};
+  const save = handlers.get("post /api/processing/profile-history/frames")!;
+  await save({body: capture} as Request, res);
+  assert.equal(status, 201);
+  assert.equal(payload?.raster, raster);
+  assert.equal(payload?.runId, ids.runId);
+  for (const change of [{raster: raster.slice(4)}, {width: 3}, {runId: "x"}, {pass: -1}]) {
+    await save({body: {...capture, ...change}} as Request, res);
+    assert.equal(status, 422, JSON.stringify(change));
+  }
+  result = "0";
+  await save({body: capture} as Request, res);
+  assert.equal(status, 409);
+
+  const load = handlers.get("get /api/processing/profile-history/frames/:id")!;
+  const request = {params: {id: ids.id}, query: {...scope, equipmentId: "3", runId: ids.runId}} as unknown as Request;
+  result = JSON.stringify({pass: 2, width: 2, height: 2, bounds: capture.bounds, liveview: null, raster});
+  await load(request, res);
+  assert.equal(body.source, "raster");
+  assert.equal(body.image, rasterPng(Buffer.from(raster, "base64"), 2, 2));
+  assert.doesNotThrow(() => parseProfileDocument({samples: [sample(0, {imageData: body.image, imageWidth: 2, imageHeight: 2})]}),
+    "the rendered raster is a valid PNG");
+  result = JSON.stringify({pass: 2, width: 2, height: 2, bounds: capture.bounds, raster: null,
+    liveview: {image, width: 168, height: 139, bounds: capture.bounds}});
+  await load(request, res);
+  assert.equal(body.source, "liveview");
+  assert.equal(body.image, image);
+  result = "";
+  await load(request, res);
+  assert.equal(status, 404);
+});

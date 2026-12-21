@@ -50,6 +50,8 @@ export interface ProfileMeasurement extends ProfileContrast {
   materialMatches?: string[];
   /** Simulation-only fixture used to produce this measurement. */
   fixtureImage?: {name: string; data: string; width?: number; height?: number};
+  /** Stored 16-bit raster (and LiveView) of a production capture. */
+  frame?: {id: string; runId: string};
   /** Raw detector image and calibrated capture bounds at a metal-layer onset. */
   snapshot?: {id?: string; source?: "liveview" | "fixture"; fixtureName?: string; image: string; width: number; height: number; bounds: {x_start: number; x_end: number; y_start: number; y_end: number} | null;
     displayBounds?: {x_start: number; x_end: number; y_start: number; y_end: number}};

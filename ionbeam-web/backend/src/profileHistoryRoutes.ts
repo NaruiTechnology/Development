@@ -1,7 +1,7 @@
 import type {Express, Request, RequestHandler, Response} from "express";
 import {queryAdminStoredStrict} from "./adminDbRepository";
 import {ConfigError} from "./configManager";
-import {inflateSync} from "node:zlib";
+import {deflateSync, inflateSync} from "node:zlib";
 
 type Fields = Record<string, unknown>;
 
@@ -64,6 +64,41 @@ function structure(value: unknown) {
   return {floor, peak, brightFraction, ...stripes};
 }
 
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** 8-bit grayscale view of a stored 16-bit raster, stretched to its own sample range. */
+export function rasterPng(raster: Buffer, width: number, height: number): string {
+  let low = 0xffff, high = 0;
+  for (let i = 0; i < width * height; i++) {
+    const value = raster.readUInt16LE(i * 2);
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  const rows = Buffer.alloc((width + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+    rows[y * (width + 1) + 1 + x] = high > low
+      ? Math.round((raster.readUInt16LE((y * width + x) * 2) - low) * 255 / (high - low)) : low >> 8;
+  const chunk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, "ascii");
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)), data.length + 8);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8;
+  return "data:image/png;base64," + Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
+}
+
 function pngData(value: unknown, expectedWidth?: unknown, expectedHeight?: unknown): string {
   if (typeof value !== "string" || value.length > 2_000_000 ||
       !/^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) invalidDocument();
@@ -75,12 +110,7 @@ function pngData(value: unknown, expectedWidth?: unknown, expectedHeight?: unkno
     const length = bytes.readUInt32BE(offset), end = offset + 12 + length;
     if (end > bytes.length) invalidDocument();
     const type = bytes.toString("ascii", offset + 4, offset + 8);
-    let crc = 0xffffffff;
-    for (let i = offset + 4; i < offset + 8 + length; i++) {
-      crc ^= bytes[i];
-      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-    if (((crc ^ 0xffffffff) >>> 0) !== bytes.readUInt32BE(offset + 8 + length)) invalidDocument();
+    if (crc32(bytes.subarray(offset + 4, offset + 8 + length)) !== bytes.readUInt32BE(offset + 8 + length)) invalidDocument();
     if (!sawHeader) {
       if (type !== "IHDR" || length !== 13) invalidDocument();
       width = bytes.readUInt32BE(offset + 8); height = bytes.readUInt32BE(offset + 12);
@@ -132,6 +162,36 @@ function snapshot(value: unknown) {
     ...(fields.displayBounds === undefined ? {} : {displayBounds: captureBounds(fields.displayBounds)})};
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function uuid(value: unknown): string {
+  if (typeof value !== "string" || !UUID.test(value)) invalidDocument();
+  return value;
+}
+
+/** A profile sample refers to its stored capture; the images stay in profile_frame. */
+function frameReference(value: unknown) {
+  const {id, runId} = object(value);
+  return {id: uuid(id), runId: uuid(runId)};
+}
+
+function profileFrame(body: Fields) {
+  const {id, runId, patternKey, pass, width, height, raster, bounds, liveview} = body;
+  if (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200 ||
+      typeof pass !== "number" || !Number.isSafeInteger(pass) || pass < 0 || pass > 2147483647 ||
+      ![width, height].every(v => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= 2048)) invalidDocument();
+  const bytes = (width as number) * (height as number) * 2;
+  if (typeof raster !== "string" || raster.length !== Math.ceil(bytes / 3) * 4 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(raster) || Buffer.from(raster, "base64").length !== bytes) invalidDocument();
+  let view = null;
+  if (liveview != null) {
+    const {image, width, height, bounds, displayBounds} = object(liveview);
+    view = snapshot({source: "liveview", image, width, height, bounds, displayBounds});
+  }
+  return {id: uuid(id), runId: uuid(runId), patternKey, pass, width: width as number, height: height as number,
+    raster, bounds: captureBounds(bounds), liveview: view};
+}
+
 export function parseProfileDocument(value: unknown) {
   const {samples, replayDepth, patternKey, controller, recess, layerProfileZoom} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
@@ -152,6 +212,7 @@ export function parseProfileDocument(value: unknown) {
       regions: regions.map(contrast), ...(fields.structure == null ? {} : {structure: structure(fields.structure)}),
       ...(fields.fixtureImage === undefined ? {} : {fixtureImage: fixtureImage(fields.fixtureImage)}),
       ...(fields.snapshot === undefined ? {} : {snapshot: snapshot(fields.snapshot)}),
+      ...(fields.frame === undefined ? {} : {frame: frameReference(fields.frame)}),
       ...(alignmentUnavailable === true ? {alignmentUnavailable: true} : {})};
     if (replay) {
       if (typeof image !== "string" || !/^[^/\\]{1,240}\.png$/i.test(image)) invalidDocument();
@@ -257,6 +318,44 @@ export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved 
 
 export function registerProfileHistoryRoutes(app: Express, authorize: RequestHandler,
   sendError: (res: Response, error: unknown) => void, query = queryAdminStoredStrict) {
+  app.post(`${path}/frames`, authorize, async (req, res) => {
+    try {
+      const scope = parseProfileScope(req.body ?? {});
+      const frame = profileFrame(req.body ?? {});
+      const result = await query(`WITH input AS (SELECT $$payload$$ AS p), saved AS (
+        INSERT INTO ionbeam_asset.profile_frame
+          (id, run_id, equipment_id, region, technology_node, pattern_key, pass, width, height, raster, bounds, liveview)
+        SELECT (p->>'id')::uuid, (p->>'runId')::uuid, equipment.id, equipment.site, p->>'technologyNode',
+          p->>'patternKey', (p->>'pass')::integer, (p->>'width')::integer, (p->>'height')::integer,
+          decode(p->>'raster', 'base64'), p->'bounds', NULLIF(p->'liveview', 'null'::jsonb)
+        FROM input JOIN ionbeam_asset.equipment AS equipment
+          ON equipment.id = (p->>'equipment')::integer AND equipment.site = p->>'region'
+        ON CONFLICT DO NOTHING RETURNING 1
+      ) SELECT count(*) FROM saved;`, {...scope, ...frame});
+      if (result !== "1") throw new ConfigError("Equipment was not found or the frame already exists.", 409);
+      res.sendStatus(201);
+    } catch (error) { sendError(res, error); }
+  });
+  app.get(`${path}/frames/:id`, authorize, async (req, res) => {
+    try {
+      const scope = parseProfileScope(req.query);
+      const id = uuid(req.params.id), runId = uuid(req.query.runId);
+      // The raster is transferred only when there is no LiveView image to show.
+      const result = await query(`SELECT jsonb_build_object('pass', f.pass, 'width', f.width, 'height', f.height,
+          'bounds', f.bounds, 'liveview', f.liveview,
+          'raster', CASE WHEN f.liveview IS NULL THEN encode(f.raster, 'base64') END)
+        FROM ionbeam_asset.profile_frame f, (SELECT $$payload$$ AS p) input
+        WHERE f.id = (p->>'id')::uuid AND f.run_id = (p->>'runId')::uuid AND f.region = p->>'region'
+          AND f.equipment_id = (p->>'equipment')::integer AND f.technology_node = p->>'technologyNode';`,
+      {...scope, id, runId});
+      if (!result) throw new ConfigError("Profile frame was not found.", 404);
+      const {pass, width, height, bounds, liveview, raster} = JSON.parse(result);
+      res.set("Cache-Control", "no-store").json(liveview
+        ? {source: "liveview", pass, image: liveview.image, width: liveview.width, height: liveview.height, bounds: liveview.bounds}
+        // PostgreSQL wraps base64 lines; Buffer ignores the newlines.
+        : {source: "raster", pass, image: rasterPng(Buffer.from(raster, "base64"), width, height), width, height, bounds});
+    } catch (error) { sendError(res, error); }
+  });
   app.post(`${path}/snapshots`, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.body ?? {});
