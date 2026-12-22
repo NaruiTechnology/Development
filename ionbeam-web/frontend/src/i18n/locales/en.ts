@@ -1769,6 +1769,8 @@ export const en = {
   "processing.customPatterns.profileClosestMaterial": "Closest match",
   "processing.customPatterns.profileDepth": "Depth (nm)",
   "processing.customPatterns.profileBefore": "Before",
+  "processing.customPatterns.profileRaw": "Raw (Source)",
+  "processing.customPatterns.profileRowPreview": "Preview only · stop target unchanged",
   "processing.customPatterns.profileSource": "Source",
   "processing.customPatterns.profileAfter": "After",
   "processing.customPatterns.profileNoCandidates": "No layer boundary candidates yet.",

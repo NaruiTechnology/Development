@@ -1,3 +1,4 @@
+import {loadFrameImage} from "./FrameStrip";
 import { PROFILE_DELETED_EVENT, type ProfileScope } from "../lib/profileAdminApi";
 import { calibrations, withCalibrationProgress, type CalibrationDestination, type CalibrationRow } from "../lib/techNodeCalibration";
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
@@ -305,10 +306,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedAvailable, setSavedAvailable] = useState<boolean | null>(null);
   const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
+  const [rowPreview, setRowPreview] = useState<{key: string; phase: string} | null>(null);
   const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
   const [previewFrame, setPreviewFrame] = useState<number | null>(null);
-  const [savedImageExpanded, setSavedImageExpanded] = useState(false);
+  const [savedImageExpanded, setSavedImageExpanded] = useState(true);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
   const [recessEnabled, setRecessEnabled] = useState(false);
@@ -324,6 +326,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const restored = saved && savedSeries ? boundaries.findIndex(boundary =>
       profileTransitionSampleKey(savedSeries.samples[boundary.index]) === saved.target) : -1;
     const target = kept >= 0 ? kept : restored >= 0 ? restored : boundaries.length ? 0 : null;
+    setRowPreview(null);
     setTargetIndex(target);
     setRecessPercent(saved?.percent ?? 35);
     setRecessEnabled(target === restored && saved?.enabled === true);
@@ -397,7 +400,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       setSavedSeries(null);
       setSavedDepthStep(null);
       setPreviewFrame(null);
-      setSavedImageExpanded(false);
+      setSavedImageExpanded(true);
       setWindowEnd(null);
       setProfileSaveStatus(null);
       setMessage(null);
@@ -514,6 +517,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
   const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
   const hasSelectedBoundary = selectedBoundary !== undefined;
+  const canPreview = hasSelectedBoundary || !!rowPreview;
   const savingRecess = savedSeries !== null && recessEdited && hasSelectedBoundary;
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
   const canSave = hasScope && !pending && !busy &&
@@ -526,7 +530,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     bounds?: Snapshot["bounds"]} | null>(null);
   const [captureListError, setCaptureListError] = useState("");
   useEffect(() => {
-    if (!hasSelectedBoundary || !hasScope) return;
+    if (!canPreview || !hasScope) return;
     const controller = new AbortController();
     const url = apiUrl(`/api/processing/profile-history/snapshots?${query}`);
     setCaptureListError("");
@@ -537,7 +541,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         typeof item?.id === "string" && item.pattern_key === patternKey && typeof item.snapshot?.image === "string") : []);
     }).catch(error => { if (!controller.signal.aborted) setCaptureListError(`Could not load runtime captures: ${error instanceof Error ? error.message : String(error)}`); });
     return () => controller.abort();
-  }, [hasSelectedBoundary, hasScope, equipmentId, region, technologyNode, patternKey]);
+  }, [canPreview, hasScope, equipmentId, region, technologyNode, patternKey]);
   const linkChoices = useMemo(() => {
     const choices: Array<{key: string; label: string; trusted: boolean; snapshot?: Snapshot; replayImage?: string; embeddedImage?: string;
       frame?: {id: string; runId: string}}> = [];
@@ -584,7 +588,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   useEffect(() => {
     if (busy) setBrowsingFrames(false);
   }, [busy]);
-  const showPreviewCursor = !busy && !profileCreation && hasSelectedBoundary && frame > 0 &&
+  const showPreviewCursor = !busy && !profileCreation && canPreview && frame > 0 &&
     (cursorIndex === null || browsingFrames);
   function browseFrame(next: number) {
     setPreviewFrame(Math.max(1, Math.min(frameCount, next)));
@@ -597,7 +601,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       window.removeEventListener("blur", stopFrameDrag);
       stopFrameDrag();
     };
-  }, [busy, profileCreation, savedSeries, hasSelectedBoundary]);
+  }, [busy, profileCreation, savedSeries, canPreview]);
   const plotCursorIndex = showPreviewCursor ? previewIndex : cursorIndex;
   useEffect(() => {
     if (!showPreviewCursor) return;
@@ -609,13 +613,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     });
   }, [showPreviewCursor, previewIndex, savedSamples.length]);
   const zoomKey = previewSample ? profileTransitionSampleKey(previewSample) : null;
-  const linkedCapture = linkChoices.find(choice => choice.key === `Saved profile:${zoomKey}` && choice.trusted);
+  const captures = useMemo(() => new Map(linkChoices.filter(choice => choice.trusted)
+    .map(choice => [choice.key, choice])), [linkChoices]);
+  const linkedCapture = captures.get(`Saved profile:${zoomKey}`);
   const captureKey = linkedCapture?.key;
   const captureLabel = linkedCapture?.label;
   const snapshot = linkedCapture?.snapshot;
   const replayImage = linkedCapture?.replayImage;
   const embeddedImage = linkedCapture?.embeddedImage;
   const storedFrame = linkedCapture?.frame;
+  const [frameActive, setFrameActive] = useState(false);
+  const showFrameSpinner = frameActive || (!!captureKey && loadedCapture?.key !== captureKey);
   const captureImage = loadedCapture?.key === captureKey ? loadedCapture?.image ?? null : null;
   const captureBounds = loadedCapture?.key === captureKey ? loadedCapture?.bounds : undefined;
   const captureStatus = captureKey
@@ -623,36 +631,14 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     : linkChoices.length ? "No verified image is available for this layer."
       : captureListError || "No capture is available for this profile. Earlier live profiles did not save images.";
   useEffect(() => {
-    if (!hasSelectedBoundary || !captureKey) {
+    if (!canPreview || !captureKey) {
       setLoadedCapture(null);
       return;
     }
     const controller = new AbortController();
     const load = async () => {
-      let image = snapshot?.image ?? embeddedImage;
-      let bounds = snapshot?.bounds, note = "";
-      if (storedFrame) {
-        const response = await fetch(apiUrl(`/api/processing/profile-history/frames/${storedFrame.id}?${query}&runId=${storedFrame.runId}`),
-          {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal});
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const stored = await response.json();
-        image = stored.image;
-        bounds = stored.bounds;
-        if (stored.source === "raster") note = " (16-bit raster; no LiveView image was recorded)";
-      }
-      if (!image && replayImage) {
-        const response = await fetch(apiUrl(`/api/processing/profile-images/${encodeURIComponent(replayImage)}`),
-          {headers: scanAuthHeaders(), cache: "no-store", signal: controller.signal});
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const blob = await response.blob();
-        image = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read image."));
-          reader.onerror = () => reject(reader.error ?? new Error("Could not read image."));
-          reader.readAsDataURL(blob);
-        });
-      }
-      if (!image?.startsWith("data:image/png;base64,")) throw new Error("The profile image is not a PNG.");
+      const {image, bounds, note} = await loadFrameImage({snapshot, embeddedImage, replayImage, frame: storedFrame},
+        query.toString(), controller.signal);
       if (!controller.signal.aborted) {
         setLoadedCapture({key: captureKey, image, bounds,
           status: bounds ? `${captureLabel} loaded${note}.` : `${captureLabel} loaded without recorded coordinates.`});
@@ -664,7 +650,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         status: `Could not open profile image: ${error instanceof Error ? error.message : String(error)}`});
     });
     return () => controller.abort();
-  }, [hasSelectedBoundary, captureKey, captureLabel, snapshot, replayImage, embeddedImage, storedFrame, endpoint]);
+  }, [canPreview, captureKey, captureLabel, snapshot, replayImage, embeddedImage, storedFrame, endpoint]);
   const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
   const layers = useMemo(() => profileLayerTypes(metalEvidence), [metalEvidence]);
   const layerTypes = useAppSelector(s => s.processing.layerTypes);
@@ -771,8 +757,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       name: sampleName(previous), contrast: profileMetalContrast(previous, metalRatio), depth: depthNM(previous),
     } : null};
   };
-  const plottedRows = samples.map((sample, plotIndex) => {
-    const index = start + plotIndex;
+  const plotRow = (sample: ProfileSample, index: number) => {
     const candidate = "pass" in sample ? candidatesByPass.get(sample.pass) : undefined;
     const previous = allSamples[index - 1];
     return {
@@ -784,7 +769,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       previousDepthNM: candidate?.previousDepthNM ?? depthNM(previous),
       depth: depthNM(sample),
     };
-  });
+  };
+  const plottedRows = samples.map((sample, i) => plotRow(sample, start + i));
   const lastPlottedSample = samples[samples.length - 1];
   // Include exits as well as entries, even without an adaptive gray jump.
   const layerChanged = (index: number) => index > 0 && layers[index] !== layers[index - 1];
@@ -797,9 +783,28 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       previousGrayLevel: previous?.grayLevel ?? null, previousContrastJump: previous?.contrastJump ?? null,
       previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null, ...evidence}];
   });
-  const transitionRows = replay ? plottedRows.filter((row, i) => row.transition || row.metal?.onset || layerChanged(start + i)) :
+  const transitionRows = replay ? allSamples.map(plotRow).filter((row, i) => row.transition || row.metal?.onset || layerChanged(i)) :
     [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
       ...layerOnsetRows].sort((a, b) => a.pass - b.pass);
+  const transitionOptions = savedSeries ? transitionRows.flatMap(row => {
+    const key = profileTransitionSampleKey(row);
+    const index = sampleIndex.get(key);
+    if (index === undefined) return [];
+    return (["before", "raw", "after"] as const).map(phase => {
+      // Match the measurements in the table. After uses the current sample.
+      const i = phase === "before" ? index - 1 : index;
+      const sample = savedSamples[i];
+      const measurement = phase === "before" ? t("processing.customPatterns.profileBefore")
+        : phase === "raw" ? t("processing.customPatterns.profileRaw") : t("processing.customPatterns.profileAfter");
+      const layer = sample ? layerLabel(materialChoice(sample).value, metalNumberForSample(sample)) : "";
+      const frame = frameForIndex(i);
+      const available = i >= firstFrameIndex && !!sample;
+      return {key, phase, value: `${key}:${phase}`, frame, available,
+        label: `${sampleId(row)} · ${measurement} · ${layer || "—"} · ${available ? t("processing.customPatterns.profileFrame", {frame}) : "—"}`};
+    });
+  }) : [];
+  const activeRow = rowPreview && transitionOptions.find(option =>
+    option.key === rowPreview.key && option.phase === rowPreview.phase && option.frame === frame);
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
@@ -851,7 +856,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return reached ? [key] : [];
   }).join(" ") : "";
   const highlighted = useMemo(() => new Set(reachedSignature ? reachedSignature.split(" ") : []), [reachedSignature]);
-  const currentTransition = reachedSignature.split(" ").at(-1);
+  // Preview selection is independent of the milling target and run progress.
+  const previewTransition = showPreviewCursor && transitionRows.length
+    ? profileTransitionSampleKey(transitionRows.filter(row =>
+        (sampleIndex.get(profileTransitionSampleKey(row)) ?? Infinity) <= previewIndex).at(-1) ?? transitionRows[0])
+    : undefined;
+  const currentTransition = (showPreviewCursor && activeRow ? activeRow.key : undefined) ?? previewTransition ?? reachedSignature.split(" ").at(-1);
   useEffect(() => {
     const wrap = tableWrap.current;
     const row = wrap?.querySelector<HTMLElement>('[aria-current="step"]');
@@ -861,7 +871,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const header = wrap.querySelector("thead")?.offsetHeight ?? 0;
     if (rect.top < top + header || rect.bottom > top + wrap.clientHeight)
       wrap.scrollTop += rect.top - top - (wrap.clientHeight + header - rect.height) / 2;
-  }, [currentTransition]);
+  }, [currentTransition, activeRow?.phase]);
   const number = (value: number | null) => value === null ? "—" :
     fmt(Math.abs(value) < 0.05 ? 0 : value, {maximumFractionDigits: 1});
   const formatDepth = (value: number | null) => value === null ? "—" : fmt(value, {maximumFractionDigits: 3});
@@ -941,7 +951,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const live = changes(liveSamples, livePlotStart, livePlotSamples.length);
 
   function renderPlot(plotWidth: number) {
-    const canSlide = !busy && !profileCreation && hasSelectedBoundary && frameCount > 1;
+    const canSlide = !busy && !profileCreation && canPreview && frameCount > 1;
     const canPan = !busy && allSamples.length > PLOT_WINDOW;
     const plotStart = Math.min(42, plotWidth / 4);
     const plotEnd = plotWidth - plotStart;
@@ -1457,15 +1467,23 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </legend>
       <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
       <div className="profile-gray__actions profile-gray__controller">
-      {boundaries.length === 0 ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
+      {boundaries.length === 0 && !transitionOptions.length ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
         <div className="profile-gray__target-row">
           <div className="profile-gray__target">
             <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
             <div className="profile-gray__boundary-controls">
               <select id={`${chartId}-boundary`} className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
-                value={targetIndex ?? ""}
+                value={activeRow?.value ?? targetIndex ?? ""}
                 onChange={event => {
                   const choice = event.target.value;
+                  const option = transitionOptions.find(item => item.value === choice);
+                  if (option) {
+                    if (!option.available) return;
+                    setRowPreview({key: option.key, phase: option.phase});
+                    browseFrame(option.frame);
+                    return;
+                  }
+                  setRowPreview(null);
                   setProfileSaveStatus(null);
                   setTargetIndex(choice === "" ? null : Number(choice));
                   const boundary = choice === "" ? undefined : boundaries[Number(choice)];
@@ -1480,6 +1498,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
                   {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
                 </option>)}
+                {transitionOptions.length > 0 && <optgroup label={t("processing.customPatterns.profileRowPreview")}>
+                  {transitionOptions.map(option => <option key={option.value} value={option.value}
+                    disabled={!option.available}>{option.label}</option>)}
+                </optgroup>}
               </select>
               <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
                 ariaLabel={t("processing.customPatterns.profileRulesTitle")}>
@@ -1502,11 +1524,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               </HelpPopover>
             </div>
           </div>
+        <span className="profile-gray__frame-loading" aria-hidden={!showFrameSpinner}
+          style={{visibility: showFrameSpinner ? "visible" : "hidden"}}>
+          <LoadingSpinner inline size={20} ariaLabel="Loading frame" />
+        </span>
         <label className="profile-gray__preview-frame">
           <span>{t("processing.customPatterns.profilePreviewFrame")} / {frameCount}</span>
           <NumberStepperInput className="profile-gray__endpoint-spinner" inputMode="numeric"
             ariaLabel={t("processing.customPatterns.profilePreviewFrame")} value={frame}
-            min={1} max={frameCount} step={1} resetOnBlur disabled={!selectedBoundary || !frameCount}
+            min={1} max={frameCount} step={1} resetOnBlur disabled={!canPreview || !frameCount}
             onValueChange={value => {
               const next = Number(value);
               if (!Number.isSafeInteger(next) || next < 1 || next > frameCount) return;
@@ -1519,17 +1545,20 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
             {pass: stopPass, boundary: selectedBoundary.pass, recess: recessPasses ?? 0})}
         </small>}
-        {selectedBoundary && <LayerControl key={selectedBoundary.pass}
+        {activeRow && <small role="status">{t("processing.customPatterns.profileRowPreview")} · {t("processing.customPatterns.profileTargetBoundary")} · {selectedBoundary ? t("processing.customPatterns.profileFrame", {frame: boundaryFrame}) : "—"}</small>}
+        {canPreview && <LayerControl key={selectedBoundary?.pass ?? "preview"}
+          filmstrip={{samples: savedSamples, first: firstFrameIndex, selected: frame,
+            onSelect: browseFrame, captures, query: query.toString()}}
           imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
           onToggleImage={() => setSavedImageExpanded(value => !value)}
-          image={captureImage} captureStatus={captureStatus} captureKey={captureKey ?? ""}
+          image={captureImage} captureStatus={captureStatus} onFrameActivity={setFrameActive}
           zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
           onZoomChange={zoom => {
             setProfileSaveStatus(null);
             if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
           scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
-          busy={busy} percent={recessPercent} passes={recessPasses}
+          busy={busy || !selectedBoundary} percent={recessPercent} passes={recessPasses}
           onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setRecessEdited(true);}}
           enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}
           onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value); setRecessEdited(true);}}
@@ -1538,7 +1567,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         />}
       </>}
       </div>
-      {!selectedBoundary && <footer className="profile-gray__actions profile-gray__footer">{saveAction}</footer>}
+      {!canPreview && <footer className="profile-gray__actions profile-gray__footer">{saveAction}</footer>}
       </div>
     </fieldset>}
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
@@ -1716,9 +1745,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           const index = sampleIndex.get(key) ?? -1;
           const currentSample = allSamples[index];
           const previousSample = allSamples[index - 1];
+          const phase = showPreviewCursor && activeRow ? activeRow.phase : "raw";
+          const focus = (part: string) => key === currentTransition && phase === part ? "step" as const : undefined;
           return <tbody key={label(row)} id={onset ? transitionId(row) : undefined}
             className={onset ? "profile-gray__metal-transition" : undefined}>
-            <tr>
+            <tr aria-current={focus("before")}>
               <th scope="rowgroup" rowSpan={3}>{sampleId(row)}</th>
               <th scope="row">{t("processing.customPatterns.profileBefore")}</th>
               <td>{materialSelect(previousSample, `${sampleName(row)} ${t("processing.customPatterns.profileBefore")}`)}</td>
@@ -1726,7 +1757,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <td>{number(row.previousContrastJump)}</td>
               <td>{formatDepth(row.previousDepthNM)}</td>
             </tr>
-            <tr aria-current={key === currentTransition ? "step" : undefined}
+            <tr aria-current={focus("raw")}
               className={`profile-gray__source-row${highlighted.has(key) ? " profile-gray__row--highlight" : ""}`}>
               <th scope="row" title={label(row)}>{t("processing.customPatterns.profileSource")}</th>
               <td>{materialSelect(currentSample, `${sampleName(row)} ${t("processing.customPatterns.profileSource")}`)}</td>
@@ -1734,7 +1765,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <td>{number(row.contrastJump)}</td>
               <td>{formatDepth(row.depth)}</td>
             </tr>
-            <tr>
+            <tr aria-current={focus("after")}>
               <th scope="row">{t("processing.customPatterns.profileAfter")}
                 {!onset && row.metal?.metalLike && <small className="profile-gray__metal-note">{metalRatioNote(row.metal)}</small>}
               </th>

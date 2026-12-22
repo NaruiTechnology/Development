@@ -1,3 +1,4 @@
+import {FrameStrip, type FrameStripProps} from "./FrameStrip";
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import {applyGrayLut, grayHistogram, grayLevelLut, resolveLevels} from "../lib/displayLevels";
 import {sharpenGrayImage} from "../lib/sharpenGray";
@@ -14,12 +15,12 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
   return {pixelWidth: pixelWidth * lengthUM / extentUM, label: `${Number(lengthUM.toPrecision(3))} µm`};
 }
 
-export function LayerControl({image, captureStatus, captureKey,
+export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
   zoom, onZoomChange, scaleExtentUM,
   busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, saveAction, imageExpanded, imageCardId, onToggleImage}: {
   image: string | null;
   captureStatus: string;
-  captureKey: string;
+  onFrameActivity: (active: boolean) => void;
   zoom: number;
   onZoomChange: (zoom: number) => void;
   scaleExtentUM: number | null;
@@ -35,6 +36,7 @@ export function LayerControl({image, captureStatus, captureKey,
   onEnabledChange: (value: boolean) => void;
   onReset: () => void;
   saveAction?: ReactNode;
+  filmstrip: FrameStripProps;
   imageExpanded?: boolean;
   imageCardId?: string;
   onToggleImage?: () => void;
@@ -46,8 +48,8 @@ export function LayerControl({image, captureStatus, captureKey,
     <section className="layer-control__saved-card" aria-label={t("processing.customPatterns.profileViewSavedImage")}>
       <button type="button" className="layer-control__saved-title" aria-expanded={!!imageExpanded} aria-controls={imageCardId} onClick={onToggleImage}>{t("processing.customPatterns.profileViewSavedImage")}<Icon name="chevronDown" /></button>
       <div id={imageCardId} hidden={!imageExpanded}>
-        <ProfileImage key={captureKey} image={image} status={captureStatus}
-          zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />
+        {imageExpanded && <ProfileImage onFrameActivity={onFrameActivity} filmstrip={filmstrip} image={image} status={captureStatus}
+          zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />}
         <div className="profile-gray__controller-fields">
           <div className="recess-switch">
             <label className="checkbox vacuum-switch app-switch recess-toggle">
@@ -84,14 +86,24 @@ export function LayerControl({image, captureStatus, captureKey,
   </div>;
 }
 
-function ProfileImage({image, status, zoom, onZoomChange, scaleExtentUM}: {
-  image: string | null; status: string;
+function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scaleExtentUM, filmstrip}: {
+  filmstrip: FrameStripProps;
+  image: string | null; status: string; onFrameActivity: (active: boolean) => void;
   scaleExtentUM: number | null;
   zoom: number; onZoomChange: (zoom: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
-  const [zoomValue, setZoomValue] = useState(zoom);
+  const zoomValue = zoom;
+  const [scrolling, setScrolling] = useState(false);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
+  function onScrollActivity() {
+    setScrolling(true);
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => setScrolling(false), 600);
+  }
+  const viewport = useRef<HTMLDivElement>(null);
   const [imageWidthUM, setImageWidthUM] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -108,8 +120,8 @@ function ProfileImage({image, status, zoom, onZoomChange, scaleExtentUM}: {
       target.width = width; target.height = height;
       const context = target.getContext("2d", {willReadFrequently: true});
       if (!context) {setError("The image canvas is unavailable."); return;}
-      context.drawImage(bitmap, 0, 0, width, height);
       try {
+        context.drawImage(bitmap, 0, 0, width, height);
         const display = context.getImageData(0, 0, width, height);
         applyGrayLut(display.data, grayLevelLut(resolveLevels(grayHistogram(display.data), {mode: "auto"}, 255 * 256)));
         sharpenGrayImage(display.data, width, height, 50);
@@ -121,16 +133,30 @@ function ProfileImage({image, status, zoom, onZoomChange, scaleExtentUM}: {
     bitmap.onerror = () => {if (active) setError("The profile image could not be loaded.");};
     bitmap.src = image;
     return () => {active = false;};
-  }, [image]);
-  useEffect(() => setZoomValue(zoom), [zoom]);
+  }, [image, filmstrip.selected]);
+  useEffect(() => setImageWidthUM(""), [filmstrip.selected]);
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    node.scrollLeft = (node.scrollWidth - node.clientWidth) / 2;
+    node.scrollTop = (node.scrollHeight - node.clientHeight) / 2;
+  }, [size, zoomValue]);
+  const width = 120 * zoomValue * (size.width ? size.width / Math.max(size.width, size.height) : 1);
   const scaleBar = size.width > 0 ? profileScaleBar(scaleExtentUM ?? Number(imageWidthUM), size.width) : null;
+  const active = scrolling || (!!image && !size.width && !error);
+  useEffect(() => {
+    onFrameActivity(active);
+    return () => onFrameActivity(false);
+  }, [active, onFrameActivity]);
   return <div className="layer-control__image">
-    {image && <>
-      <label className="layer-control__zoom">Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
-        value={zoomValue} onChange={event => { const nextZoom = Number(event.target.value); setZoomValue(nextZoom); onZoomChange(nextZoom); }} /> <output>{zoomValue}×</output></label>
-      <div className="layer-control__viewport"><div className="layer-control__canvas-wrap"
-        style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}}>
-        <canvas ref={canvas} aria-label="Profile image" style={{width: size.width ? `${size.width * zoomValue}px` : "100%"}} />
+    <label className="layer-control__zoom">
+      Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
+        disabled={!image} value={zoomValue} onChange={event => onZoomChange(Number(event.target.value))} /> <output>{zoomValue}×</output>
+    </label>
+    <FrameStrip {...filmstrip} onScrollActivity={onScrollActivity}>
+      {image ? <div ref={viewport} className="layer-control__viewport"><div className="layer-control__canvas-wrap"
+        style={{width}}>
+        <canvas ref={canvas} aria-label="Profile image" style={{width}} />
         {scaleBar && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}>
           <g aria-label={`Scale bar: ${scaleBar.label}`}>
             <path d={`M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 14} h ${scaleBar.pixelWidth} M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 20} v 6 M ${size.width - 14} ${size.height - 20} v 6`}
@@ -141,10 +167,10 @@ function ProfileImage({image, status, zoom, onZoomChange, scaleExtentUM}: {
               strokeWidth={1.5} paintOrder="stroke" fontSize={6.5} fontWeight={600}>{scaleBar.label}</text>
           </g>
         </svg>}
-      </div></div>
-      {!scaleExtentUM && <label className="layer-control__scale-field">Image width (µm) <input className="input" type="number" min={0} step="any"
+      </div></div> : <span>—</span>}
+    </FrameStrip>
+    {image && !scaleExtentUM && <label className="layer-control__scale-field">Image width (µm) <input className="input" type="number" min={0} step="any"
         aria-label="Profile image width in micrometres" value={imageWidthUM} onChange={event => setImageWidthUM(event.target.value)} /></label>}
-    </>}
     {status && <small role="status">{status}</small>}
     {error && <p role="alert">{error}</p>}
   </div>;

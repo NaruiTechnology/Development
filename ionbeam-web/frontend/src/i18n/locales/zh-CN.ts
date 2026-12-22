@@ -227,6 +227,8 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileClosestMaterial": "最接近的匹配",
   "processing.customPatterns.profileDepth": "深度（nm）",
   "processing.customPatterns.profileBefore": "变化前",
+  "processing.customPatterns.profileRaw": "原始（源帧）",
+  "processing.customPatterns.profileRowPreview": "仅预览 · 停止目标不变",
   "processing.customPatterns.profileSource": "源帧",
   "processing.customPatterns.profileAfter": "变化后",
   "processing.customPatterns.profileNoCandidates": "尚未检测到候选层界面。",

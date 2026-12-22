@@ -235,6 +235,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileClosestMaterial": "最接近的配對",
   "processing.customPatterns.profileDepth": "深度（nm）",
   "processing.customPatterns.profileBefore": "變化前",
+  "processing.customPatterns.profileRaw": "原始（來源影格）",
+  "processing.customPatterns.profileRowPreview": "僅預覽 · 停止目標不變",
   "processing.customPatterns.profileSource": "來源影格",
   "processing.customPatterns.profileAfter": "變化後",
   "processing.customPatterns.profileNoCandidates": "尚未偵測到候選層界面。",

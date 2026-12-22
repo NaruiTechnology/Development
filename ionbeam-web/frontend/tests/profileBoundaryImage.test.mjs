@@ -71,6 +71,9 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(renderer.root.findAllByType(LayerControl).length, 1);
     const frame = () => renderer.root.findByProps({"aria-label": "Frame"});
     const preview = () => renderer.root.findByType(LayerControl).props;
+    assert.equal(preview().imageExpanded, true, "saved image opens by default");
+    await act(async () => preview().onToggleImage());
+    assert.equal(preview().imageExpanded, false);
     assert.equal(frame().props.value, replay ? "3" : "2");
     const cursor = () => renderer.root.findByProps({className: "profile-gray__cursor"}).props;
     const drawPlot = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
@@ -78,10 +81,68 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(cursor()["data-frame"], Number(frame().props.value));
     const changeFrame = value => act(async () => frame().props.onChange({target: {value: String(value)}}));
     const transitionFrame = replay ? 3 : 2;
+    const rows = target.findByType("optgroup").findAllByType("option");
+    assert.equal(rows.length, renderer.root.findAllByProps({scope: "rowgroup"}).length * 3);
+    const stop = () => Object.values(store.getState().exposure.profileGates)[0].stopPass;
+    const originalStop = stop();
+    for (const [index, name] of ["Before", "Raw (Source)", "After"].entries()) {
+      const option = rows[index];
+      assert.ok(option.children.join("").includes(name));
+      await act(async () => target.props.onChange({target: {value: option.props.value}}));
+      assert.equal(frame().props.value, String(transitionFrame - (index === 0 ? 1 : 0)));
+      assert.equal(stop(), originalStop);
+      const highlighted = renderer.root.findByProps({"aria-current": "step"});
+      assert.equal(highlighted.findByProps({scope: "row"}).children[0], index === 1 ? "Source" : name);
+    }
+    await act(async () => target.props.onChange({target: {value: "0"}}));
     await changeFrame(1);
     await changeFrame(transitionFrame);
     assert.equal(preview().imageExpanded, true);
     assert.equal(preview().image, source === "legacy" ? null : atTransition);
+    const strip = () => renderer.root.findByProps({className: "frame-strip"});
+    const tile = index => strip().findAllByType("button")[index - 1];
+    assert.equal(tile(transitionFrame).props["aria-pressed"], true);
+    const zoom = () => renderer.root.findByProps({"aria-label": "Profile image zoom"});
+    if (source !== "legacy") {
+      assert.equal(renderer.root.findAllByType("canvas").length, 1);
+      const canvas = () => tile(transitionFrame).findByType("canvas");
+      const initial = canvas().props.style.width;
+      await act(async () => zoom().props.onChange({target: {value: "2"}}));
+      assert.equal(canvas().props.style.width, initial * 2);
+      assert.equal(tile(transitionFrame + 1).findAllByType("canvas").length, 0);
+    }
+    await act(async () => tile(transitionFrame + 1).props.onClick());
+    assert.equal(zoom().props.value, 1);
+    await drawPlot();
+    assert.equal(frame().props.value, String(transitionFrame + 1));
+    assert.equal(cursor()["data-frame"], transitionFrame + 1);
+    assert.equal(tile(transitionFrame + 1).props["aria-pressed"], true);
+    // The mock Image stays pending. Unverified legacy images skip decoding.
+    const zoomRow = renderer.root.findByProps({className: "layer-control__zoom"});
+    assert.equal(zoomRow.findAllByProps({className: "loading-spinner__gif"}).length, 0);
+    const frameLoading = renderer.root.findByProps({className: "profile-gray__frame-loading"});
+    assert.equal(frameLoading.parent.children.at(-2), frameLoading);
+    assert.equal(frameLoading.parent.children.at(-1).props.className, "profile-gray__preview-frame");
+    const spinnerVisibility = () => frameLoading.props.style.visibility;
+    const resting = source === "legacy" ? "hidden" : "visible";
+    assert.equal(spinnerVisibility(), resting);
+    assert.ok(frameLoading.findByProps({className: "loading-spinner__gif"}));
+    await act(async () => strip().props.onWheelCapture({deltaX: 0, deltaY: 12}));
+    assert.equal(spinnerVisibility(), "visible", "wheel input gives immediate feedback even at the end");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    await act(async () => strip().props.onScrollCapture());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    assert.equal(spinnerVisibility(), "visible", "scrolling extends the visible interval");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
+    assert.equal(spinnerVisibility(), resting, "scroll end preserves an ongoing frame load");
+    assert.equal(strip().findAllByProps({"aria-label": "Loading frame"}).length, 0);
+    assert.equal(target.props.value, 0);
+    assert.equal(renderer.root.findAllByProps({"aria-current": "step"}).length, 1);
+    await changeFrame(transitionFrame);
+    if (source !== "legacy") {
+      assert.equal(zoom().props.value, 2);
+      await act(async () => zoom().props.onChange({target: {value: "1"}}));
+    }
     const spinner = renderer.root.findByProps({className: "profile-gray__preview-frame"});
     const increase = () => act(async () => spinner.findByProps({"aria-label": "Increase value"}).props.onClick());
     await drawPlot();
