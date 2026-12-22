@@ -6,6 +6,15 @@ BEGIN
         RETURN;
     END IF;
 
+    -- Setup runs on backend startup. Claim recovery in the same transaction
+    -- so later admin deletes and moves survive setup, and failures can retry.
+    INSERT INTO ionbeam_asset.schema_migration (migration_key)
+    VALUES ('022_restore_legacy_profile_data')
+    ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
     WITH candidates AS (
         SELECT profile.region, profile.equipment_id, profile.document, profile.updated_at,
             CASE WHEN node.samples = node.named_samples AND node.minimum_nm > 0
