@@ -27,6 +27,7 @@
 #   pipxTarget     argument to `pipx install -e ...`
 #   pipxPython     optional Python executable for pipx --python
 #   pipxRequired   fail workflow when pipx install fails (default False)
+#   isolatedLedFixture explicit dedicated LED fixture opt-in; requires usbSerial
 #   plugdevUsers   extra existing OS users to add to plugdev
 #   adminConfigFile admin config used to discover active login_name values
 #   addAllLoginUsersToPlugdev add all local UID>=1000 login users (default True)
@@ -168,10 +169,24 @@ class setupGlasgow_state(distributionDeploy_state):
                     if stopOnError:
                         break
 
+            if allOk:
+                self._configureLedFixture(actionData)
             self._success = allOk
         except Exception as e:
             self.error("[{}] error: {}".format(type(self).__name__, e))
             self._success = False
+
+    def _configureLedFixture(self, config):
+        if config.get("isolatedLedFixture") is not True:
+            return
+        serial = str(config.get("usbSerial") or "").strip()
+        if not re.fullmatch(r"C3-[0-9]{8}T[0-9]{6}Z", serial):
+            raise ValueError("isolatedLedFixture requires a full C3 usbSerial")
+        fixture = Path.home() / ".config/iobeam/isolated-led-c3"
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_text(f"persistent {serial} auto\n", encoding="utf-8")
+        fixture.chmod(0o600)
+        self.info(f"[setupGlasgow] configured isolated LED fixture {serial}: {fixture}")
 
     async def _checkUsb(self, config, vendor, product, root=Path("/sys/bus/usb/devices")):
         serial = config.get("usbSerial", "").strip()

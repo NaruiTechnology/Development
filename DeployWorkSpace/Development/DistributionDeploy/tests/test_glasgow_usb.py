@@ -95,3 +95,22 @@ def test_guest_waits_for_configured_board(tmp_path, monkeypatch):
     assert check(1, True)
     device("1-3", SERIAL)
     assert not check(0, True)
+
+
+def test_install_configures_explicit_led_fixture(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state = Mock()
+    configure = setupGlasgow_state._configureLedFixture
+    fixture = tmp_path / ".config/iobeam/isolated-led-c3"
+    configure(state, {})
+    assert not fixture.exists()
+    for serial in ("", "*", "C3-invalid", SERIAL + "\nother"):
+        with pytest.raises(ValueError):
+            configure(state, {"isolatedLedFixture": True, "usbSerial": serial})
+        assert not fixture.exists()
+    config = {"isolatedLedFixture": True, "usbSerial": SERIAL}
+    configure(state, config)
+    assert fixture.read_text() == f"persistent {SERIAL} auto\n"
+    assert fixture.stat().st_mode & 0o777 == 0o600
+    configure(state, config)
+    assert fixture.read_text() == f"persistent {SERIAL} auto\n"

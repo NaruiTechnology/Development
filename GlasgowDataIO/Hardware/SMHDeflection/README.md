@@ -173,6 +173,14 @@ automatically apply them to another installation.
 
 ### Isolated C3 LED indicators on local service startup
 
+The installer `setupGlasgow` action creates the local enable file when
+`actionData.isolatedLedFixture` is explicitly `true` and `usbSerial` contains the
+full fixture serial. It writes `persistent SERIAL auto` with owner-only access
+after successful toolchain setup. The supplied workflow enables this for dedicated
+fixture `C3-20251207T145552Z`; set `isolatedLedFixture` to `false` for instrument
+installations, or change `usbSerial` for a different isolated fixture. Run the
+installer as the same user that runs the Glasgow service.
+
 Only with all instrument cables removed and independent current-limited LEDs attached, create
 `~/.config/iobeam/isolated-led-c3` containing four whitespace-separated values from the
 current machine and USB attachment (Linux boot ID, full C3 serial, decimal USB bus and
