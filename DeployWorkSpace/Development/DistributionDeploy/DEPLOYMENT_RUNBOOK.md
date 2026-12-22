@@ -392,3 +392,32 @@ ss -ltnp | grep -E ':(8765|8766|8780|4000|5173)\\b'
 If deployment fails, correct the reported state and rerun the workflow. The
 deploy-root operation is deliberately a fresh deployment, not an in-place
 upgrade. Back up site-specific data before rerunning.
+
+## Glasgow USB in VirtualBox
+
+For a dedicated C3 board, run the packaged helper once **on the VirtualBox host**
+under the account that owns the powered-off VM. Use the actual VM name and
+board serial from VBoxManage list usbhost. Python 3.9+ and VirtualBox are
+required. On Windows use py -3 in place of python3.
+
+```sh
+python3 configureGlasgowUsb.py "VM name" C3-YYYYMMDDTHHMMSSZ
+```
+
+The helper installs or updates a local USB filter for that VM, serial and
+20b7:9db1. It does not change other filters or start the VM. To undo, remove
+the named Iobeam Glasgow filter in the VM USB settings. Start the VM with
+the device connected and check lsusb -d 20b7:9db1 in the guest. If missing,
+check host USB permissions, controller settings and competing device claims.
+The guest cannot attach a board held by the host.
+
+The setupGlasgow workstate reloads and triggers the Glasgow udev rules, waits
+for udev, then checks USB enumeration for up to usbWaitSeconds (default 10).
+Set usbSerial to require a specific board. Otherwise it uses the existing
+isolated fixture serial when configured. Set usbRequired to true to fail
+installation on missing or ambiguous devices. The default warns so that
+offline and simulation installations can proceed.
+
+USB detection does not arm indicators or verify wiring. An existing isolated
+LED opt-in can trigger outputs at service startup. Keep that fixture isolated
+from instrument cables. Remove the opt-in and power-cycle before rewiring.

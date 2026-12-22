@@ -39,6 +39,8 @@ import asyncio
 import json
 import os
 import pwd
+import re
+from pathlib import Path
 import shlex
 
 from buildingblocks.decorators import overrides
@@ -66,6 +68,8 @@ class setupGlasgow_state(distributionDeploy_state):
             rulesDst    = actionData.get("rulesDst", "/etc/udev/rules.d")
             idVendor    = actionData.get("idVendor", "20b7")
             idProduct   = actionData.get("idProduct", "9db1")
+            if not all(re.fullmatch(r"[0-9a-fA-F]{4}", value) for value in (idVendor, idProduct)):
+                raise ValueError("Glasgow USB identifiers must be four hexadecimal digits")
             pipxTarget  = actionData.get("pipxTarget", "glasgow/software[builtin-toolchain]")
             pipxPython  = actionData.get("pipxPython", "python3.13")
             pipxRequired = bool(actionData.get("pipxRequired", False))
@@ -119,7 +123,7 @@ class setupGlasgow_state(distributionDeploy_state):
                 "bash -c 'cd \"{root}\" && sudo cp {src} {dst} "
                 "&& sudo udevadm control --reload "
                 "&& sudo udevadm trigger -v -c add -s usb "
-                "-a idVendor={v} -a idProduct={p}'".format(
+                "-a idVendor={v} -a idProduct={p} && sudo udevadm settle --timeout=10'".format(
                     root=deployRoot, src=rulesSrc, dst=rulesDst,
                     v=idVendor, p=idProduct)
             ))
@@ -148,6 +152,8 @@ class setupGlasgow_state(distributionDeploy_state):
                 self.info("[{}][{}] >> {}"
                           .format(type(self).__name__, label, cmd))
                 ok = await self._runWithTimeout(cmd, deployRoot, timeout)
+                if ok and label == "udev":
+                    ok = await self._checkUsb(actionData, idVendor.lower(), idProduct.lower())
                 if not ok:
                     self.error("[{}][{}] FAILED.\n{}".format(
                         type(self).__name__, label,
@@ -166,6 +172,38 @@ class setupGlasgow_state(distributionDeploy_state):
         except Exception as e:
             self.error("[{}] error: {}".format(type(self).__name__, e))
             self._success = False
+
+    async def _checkUsb(self, config, vendor, product, root=Path("/sys/bus/usb/devices")):
+        serial = config.get("usbSerial", "").strip()
+        if not serial:
+            fixture = Path.home() / ".config/iobeam/isolated-led-c3"
+            if fixture.is_file():
+                fields = fixture.read_text().split()
+                if len(fields) in (3, 4) and fields[1].startswith("C3-"):
+                    serial = fields[1]
+        required = config.get("usbRequired", False)
+        wait = max(0, min(60, int(config.get("usbWaitSeconds", 10))))
+        for attempt in range(wait + 1):
+            matches = []
+            for device in root.glob("*"):
+                try:
+                    if ((device / "idVendor").read_text().strip().lower() == vendor
+                            and (device / "idProduct").read_text().strip().lower() == product
+                            and (not serial or (device / "serial").read_text().strip() == serial)):
+                        matches.append(device.name)
+                except OSError:
+                    continue  # Interfaces and devices removed during enumeration.
+            if matches or attempt == wait:
+                break
+            await asyncio.sleep(1)
+        if len(matches) == 1:
+            self.info(f"[setupGlasgow] USB {vendor}:{product} visible on {matches[0]}")
+            return True
+        message = (f"[setupGlasgow] {len(matches)} matching USB devices for {vendor}:{product} "
+                   f"serial {serial or 'unspecified'}. Check the USB cable. For VirtualBox, run "
+                   "configureGlasgowUsb.py on the host before starting the VM.")
+        (self.error if required else self.warn)(message)
+        return not required
 
     async def _runWithTimeout(self, cmd, runDir, timeout):
         if timeout and timeout > 0:
