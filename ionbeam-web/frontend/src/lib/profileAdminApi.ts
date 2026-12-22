@@ -24,6 +24,8 @@ interface ProfileEquipment {
   region: string;
 }
 
+export const PROFILE_DELETED_EVENT = "ionbeam:profile-deleted";
+
 const base = "/api/admin/iobeam/profile-data";
 
 function search(scope: ProfileScope) {
@@ -51,9 +53,10 @@ export const profileAdminApi = {
   detail: (scope: ProfileScope) => request<{document: unknown; revision: string}>(`/document?${search(scope)}`),
   save: (scope: ProfileScope, document: unknown, original?: ProfileVersion) =>
     request<void>("", original ? "PUT" : "POST", {scope, document, original}),
-  remove: (profile: ProfileVersion) => {
+  remove: async (profile: ProfileVersion) => {
     const query = search(profile);
     query.set("revision", profile.revision);
-    return request<void>(`?${query}`, "DELETE");
+    await request<void>(`?${query}`, "DELETE");
+    window.dispatchEvent(new CustomEvent(PROFILE_DELETED_EVENT, {detail: profile}));
   },
 };

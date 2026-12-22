@@ -1,3 +1,4 @@
+import { PROFILE_DELETED_EVENT, type ProfileScope } from "../lib/profileAdminApi";
 import { calibrations, withCalibrationProgress, type CalibrationDestination, type CalibrationRow } from "../lib/techNodeCalibration";
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
@@ -349,6 +350,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedDepthStep, setSavedDepthStep] = useState<string | null>(null);
   const enteredDepthStep = savedSeries ? savedDepthStep : liveDepthStep;
   const setDepthStep = savedSeries ? setSavedDepthStep : setLiveDepthStep;
+  const frameDrag = useRef<{id: number; end: number; clientX: number; direction: number; timer?: ReturnType<typeof setInterval>} | null>(null);
+  function stopFrameDrag() {
+    clearInterval(frameDrag.current?.timer);
+    frameDrag.current = null;
+  }
+  const plotDrag = useRef<{id: number; x: number; end: number; step: number} | null>(null);
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
   const hasScope = equipmentId !== null && region !== "" && technologyNode !== null;
   const [loadingInitialPlot, setLoadingInitialPlot] = useState(hasScope);
@@ -380,30 +387,61 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         if (!controller.signal.aborted) setLoadingInitialPlot(false);
       }
     };
+    let availabilityRequest: AbortController | undefined;
+    const clearSavedPlot = () => {
+      activeRequest?.abort();
+      availabilityRequest?.abort();
+      setLoadingInitialPlot(false);
+      stopFrameDrag();
+      setSavedAvailable(false);
+      setSavedSeries(null);
+      setSavedDepthStep(null);
+      setPreviewFrame(null);
+      setSavedImageExpanded(false);
+      setWindowEnd(null);
+      setProfileSaveStatus(null);
+      setMessage(null);
+    };
+    const onDeleted = (event: Event) => {
+      const scope = (event as CustomEvent<ProfileScope>).detail;
+      if (scope.region === region && scope.equipmentId === equipmentId && scope.technologyNode === technologyNode)
+        clearSavedPlot();
+    };
     const checkSavedAvailability = async () => {
+      availabilityRequest?.abort();
+      const controller = new AbortController();
+      availabilityRequest = controller;
       try {
         const response = await fetch(`${endpoint}&available=1`, {
-          cache: "no-store", headers: scanAuthHeaders(), signal: AbortSignal.timeout(30_000),
+          cache: "no-store", headers: scanAuthHeaders(), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
         });
         if (!response.ok) return;
         const available = (await response.json()).available === true;
-        setSavedAvailable(available);
+        if (controller.signal.aborted) return;
+        if (available) setSavedAvailable(true);
+        else clearSavedPlot();
       } catch {
         // A failed availability check does not invalidate the last successful load.
       }
     };
     const markSaved = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === endpoint) setSavedAvailable(true);
+      if ((event as CustomEvent<string>).detail === endpoint) {
+        availabilityRequest?.abort();
+        setSavedAvailable(true);
+      }
     };
     void loadInitialPlot();
+    window.addEventListener(PROFILE_DELETED_EVENT, onDeleted);
     window.addEventListener("focus", checkSavedAvailability);
     window.addEventListener(PROFILE_SAVED_EVENT, markSaved);
     return () => {
+      availabilityRequest?.abort();
+      window.removeEventListener(PROFILE_DELETED_EVENT, onDeleted);
       window.removeEventListener("focus", checkSavedAvailability);
       window.removeEventListener(PROFILE_SAVED_EVENT, markSaved);
       activeRequest?.abort();
     };
-  }, [endpoint, hasScope, t]);
+  }, [endpoint, hasScope, region, equipmentId, technologyNode, t]);
   useEffect(() => {
     if (allSamples.length === 0) setWindowEnd(null);
   }, [allSamples.length]);
@@ -548,6 +586,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   }, [busy]);
   const showPreviewCursor = !busy && !profileCreation && hasSelectedBoundary && frame > 0 &&
     (cursorIndex === null || browsingFrames);
+  function browseFrame(next: number) {
+    setPreviewFrame(Math.max(1, Math.min(frameCount, next)));
+    setBrowsingFrames(!busy);
+    setSavedImageExpanded(true);
+  }
+  useEffect(() => {
+    window.addEventListener("blur", stopFrameDrag);
+    return () => {
+      window.removeEventListener("blur", stopFrameDrag);
+      stopFrameDrag();
+    };
+  }, [busy, profileCreation, savedSeries, hasSelectedBoundary]);
   const plotCursorIndex = showPreviewCursor ? previewIndex : cursorIndex;
   useEffect(() => {
     if (!showPreviewCursor) return;
@@ -891,6 +941,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const live = changes(liveSamples, livePlotStart, livePlotSamples.length);
 
   function renderPlot(plotWidth: number) {
+    const canSlide = !busy && !profileCreation && hasSelectedBoundary && frameCount > 1;
+    const canPan = !busy && allSamples.length > PLOT_WINDOW;
     const plotStart = Math.min(42, plotWidth / 4);
     const plotEnd = plotWidth - plotStart;
     const range = normalized ? 8 : Math.max(1, ...[...saved, ...live].map(v => Math.abs(v ?? 0)),
@@ -1110,7 +1162,26 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     });
     return (
       <svg viewBox={`0 ${plotTop} ${plotWidth} ${246 + ratioHeight + extraHeight - plotTop}`}
-        role="img" aria-label={t("processing.customPatterns.profileGrayAxes")}>
+        style={canPan ? {cursor: "grab", userSelect: "none"} : undefined}
+        onPointerDown={event => {
+          if (!canPan || event.pointerType !== "mouse" || event.button !== 0) return;
+          const svg = event.currentTarget;
+          const scale = svg.getScreenCTM()?.a;
+          if (!scale) return;
+          svg.setPointerCapture(event.pointerId);
+          plotDrag.current = {id: event.pointerId, x: event.clientX, end,
+            step: scale * (plotEnd - plotStart) / Math.max(1, samples.length - 1)};
+          event.preventDefault();
+        }}
+        onPointerMove={event => {
+          const drag = plotDrag.current;
+          if (!canPan || !drag || drag.id !== event.pointerId || !(event.buttons & 1)) return;
+          const delta = Math.round((event.clientX - drag.x) / drag.step);
+          const next = Math.max(Math.min(PLOT_WINDOW, drag.end), drag.end - delta);
+          setWindowEnd(next >= allSamples.length ? null : next);
+        }}
+        onLostPointerCapture={() => { plotDrag.current = null; }}
+        role={canSlide ? "group" : "img"} aria-label={t("processing.customPatterns.profileGrayAxes")}>
         <defs>
           <pattern id={`${bandId}-dummy`} width="8" height="8" patternUnits="userSpaceOnUse">
             <rect className="profile-gray__dummy-square" x="1.5" y="1.5" width="5" height="5" />
@@ -1197,7 +1268,72 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {plotCursorIndex !== null && plotCursorIndex >= start && plotCursorIndex < end && (
           <g className="profile-gray__cursor" data-pass={showPreviewCursor ? undefined : cursorPass}
             data-frame={showPreviewCursor ? frame : undefined}
+            {...canSlide && {
+              role: "slider", tabIndex: 0, "aria-label": t("processing.customPatterns.profilePreviewFrame") + " · " + t("processing.customPatterns.profileSavedPlot"),
+              "aria-valuemin": 1, "aria-valuemax": frameCount, "aria-valuenow": frame,
+            }}
+            onPointerDown={event => {
+              if (!canSlide || event.button !== 0) return;
+              event.stopPropagation();
+              event.preventDefault();
+              event.currentTarget.focus({preventScroll: true});
+              event.currentTarget.setPointerCapture(event.pointerId);
+              stopFrameDrag();
+              frameDrag.current = {id: event.pointerId, end, clientX: event.clientX, direction: 0};
+            }}
+            onPointerMove={event => {
+              const drag = frameDrag.current;
+              if (!canSlide || !drag || drag.id !== event.pointerId) return;
+              event.stopPropagation();
+              const matrix = event.currentTarget.ownerSVGElement?.getScreenCTM();
+              if (!matrix?.a) return;
+              const fraction = ((event.clientX - matrix.e) / matrix.a - plotStart) / (plotEnd - plotStart);
+              const direction = fraction <= 0.04 ? -1 : fraction >= 0.96 ? 1 : 0;
+              // Pan one frame per two frame spacings dragged. Keep sub-frame motion
+              // between events and discard overshoot when history hits either limit.
+              if (savedSamples.length > PLOT_WINDOW) {
+                const step = 2 * matrix.a * (plotEnd - plotStart) / (PLOT_WINDOW - 1);
+                const delta = Math.round((event.clientX - drag.clientX) / step);
+                const next = Math.min(savedSamples.length, Math.max(Math.min(PLOT_WINDOW, drag.end), drag.end + delta));
+                drag.clientX = next === drag.end + delta ? drag.clientX + delta * step : event.clientX;
+                if (next !== drag.end) {
+                  drag.end = next;
+                  setWindowEnd(next === savedSamples.length ? null : next);
+                }
+              }
+              const left = Math.max(0, drag.end - PLOT_WINDOW);
+              const position = savedSamples.length > PLOT_WINDOW && direction ? (direction < 0 ? 0 : 1) : fraction;
+              const offset = Math.round(Math.max(0, Math.min(1, position)) * (drag.end - left - 1));
+              browseFrame(frameForIndex(left + offset));
+              if (drag.direction === direction) return;
+              clearInterval(drag.timer);
+              drag.direction = direction;
+              if (!direction || savedSamples.length <= PLOT_WINDOW) return;
+              // Keep scrolling while the pointer is stationary at either edge.
+              drag.timer = setInterval(() => {
+                if (direction < 0 ? drag.end <= PLOT_WINDOW : drag.end >= savedSamples.length) {
+                  clearInterval(drag.timer);
+                  return;
+                }
+                drag.end += direction;
+                setWindowEnd(drag.end === savedSamples.length ? null : drag.end);
+                browseFrame(frameForIndex(direction < 0 ? drag.end - PLOT_WINDOW : drag.end - 1));
+              }, 50);
+            }}
+            onPointerUp={stopFrameDrag}
+            onPointerCancel={stopFrameDrag}
+            onLostPointerCapture={stopFrameDrag}
+            onKeyDown={event => {
+              if (!canSlide) return;
+              const next = event.key === "ArrowLeft" ? frame - 1 : event.key === "ArrowRight" ? frame + 1 :
+                event.key === "Home" ? 1 : event.key === "End" ? frameCount : null;
+              if (next === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              browseFrame(next);
+            }}
             style={{transform: `translateX(${x(plotCursorIndex - start)}px)`}}>
+            {canSlide && <rect x={-9} y={3} width={18} height={215} fill="transparent" />}
             <line y1={12} y2={212} strokeWidth={1} vectorEffect="non-scaling-stroke" />
             <path d="M-4 7H4L0 13Z" />
             <circle cy={212} r={3} />
@@ -1374,9 +1510,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             onValueChange={value => {
               const next = Number(value);
               if (!Number.isSafeInteger(next) || next < 1 || next > frameCount) return;
-              setPreviewFrame(next);
-              setBrowsingFrames(!busy);
-              setSavedImageExpanded(true);
+              browseFrame(next);
             }} />
         </label>
         </div>
@@ -1482,14 +1616,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       {saved.every(v => v === null) && live.every(v => v === null)
         ? t("processing.customPatterns.profileWarmup") : t("processing.customPatterns.profileSigmaHelp")}
     </small>}
-    {allSamples.length > PLOT_WINDOW && <div className="profile-gray__actions">
-      <button type="button" className="btn" disabled={start === 0}
-        onClick={() => setWindowEnd(start)}>{t("processing.customPatterns.profileEarlier")}</button>
-      <button type="button" className="btn" disabled={end >= allSamples.length}
-        onClick={() => setWindowEnd(end + PLOT_WINDOW >= allSamples.length ? null : end + PLOT_WINDOW)}>
-        {t("processing.customPatterns.profileLater")}
-      </button>
-    </div>}
     <div className="profile-gray__legend">
       {savedSeries && <span className="profile-gray__saved-legend">━ {t("processing.customPatterns.profileSavedPlot")}</span>}
       <span className="profile-gray__level-legend">━ {savedSeries && livePlotSamples.length

@@ -9219,6 +9219,13 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   transition: transform 240ms linear;
 }
 .profile-gray__cursor line { stroke: lawngreen; opacity: .55; }
+.profile-gray__cursor[role="slider"] {
+  pointer-events: all;
+  cursor: ew-resize;
+  touch-action: none;
+  transition: none;
+}
+.profile-gray__cursor[role="slider"]:is(:hover, :focus) line { opacity: 1; stroke-width: 2; }
 .profile-gray__plot { min-width: 0; }
 .profile-gray__plot > svg { display: block; width: 100%; height: auto; }
 .profile-gray__grid { fill: none; stroke: var(--c-border); }

@@ -93,6 +93,18 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     assert.equal(preview().image, source === "legacy" ? null : later);
     assert.equal(target.props.value, 0);
     const last = replay ? samples.length : samples.length - 1;
+    const pointer = {button: 0, pointerId: 12, stopPropagation() {}, preventDefault() {},
+      currentTarget: {focus() {}, setPointerCapture() {}, ownerSVGElement: {getScreenCTM: () => ({a: 2, e: 100})}}};
+    await act(async () => cursor().onPointerDown(pointer));
+    await act(async () => cursor().onPointerMove({...pointer, clientX: 0}));
+    assert.equal(frame().props.value, "1");
+    await act(async () => cursor().onPointerMove({...pointer, clientX: 4000}));
+    await act(async () => cursor().onLostPointerCapture());
+    assert.equal(frame().props.value, String(last));
+    await drawPlot();
+    await act(async () => cursor().onKeyDown({...pointer, key: "ArrowLeft"}));
+    assert.equal(frame().props.value, String(last - 1));
+    assert.equal(target.props.value, 0);
     await changeFrame(last);
     await increase();
     await drawPlot();
