@@ -835,7 +835,13 @@ export function useExposureRun() {
         ? registrationMask(registrationBounds, field, registrationResolution, limitUm, referenceSelection) : null;
       let captureRegistrationFrame: (() => Promise<string>) | undefined;
       const plannedPasses = plannedEntries.reduce((total, entry) => total + entry.request.lattice!.passes, 0);
-      const totalPasses = stopPass === undefined ? plannedPasses : Math.min(stopPass, plannedPasses * repeatCount);
+      const needsProfileExtension = stopPass !== undefined && stopPass > plannedPasses * repeatCount;
+      if (needsProfileExtension && plannedEntries.length !== 1)
+        throw new Error("The saved profile target exceeds this multi-step recipe's pass budget. Adjust the recipe before starting.");
+      const runRepeatCount = needsProfileExtension && plannedPasses > 0 ? Math.ceil(stopPass! / plannedPasses) : repeatCount;
+      if (!Number.isSafeInteger(runRepeatCount) || runRepeatCount > 1000)
+        throw new Error("The saved profile target exceeds the supported exposure pass limit.");
+      const totalPasses = stopPass === undefined ? plannedPasses : Math.min(stopPass, plannedPasses * runRepeatCount);
       if (advancedMilling && registrationResolution !== undefined) {
         if (!plannedEntries.every(e => latticeFitsWithOffset(e.request.lattice!, [0, 0])))
           throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
@@ -952,7 +958,7 @@ export function useExposureRun() {
         const limitedPasses = fullCycles * passes + Math.max(0, Math.min(passes, remaining - precedingPasses));
         precedingPasses += passes;
         return {...e.node, exposure: {...e.node.exposure,
-          plan: {...e.node.exposure.plan, passes: stopPass === undefined ? passes * repeatCount : limitedPasses}}};
+          plan: {...e.node.exposure.plan, passes: stopPass === undefined ? passes * runRepeatCount : limitedPasses}}};
       })));
       // Yield so the pattern cards can render their calculated spot counts before the first lattice starts.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
@@ -962,7 +968,7 @@ export function useExposureRun() {
       let completedProfilePasses = 0;
       const timingTotals = {captureMs: 0, matchMs: 0, exposureMs: 0, otherMs: 0, cycleMs: 0};
       let timedPasses = 0;
-      exposureCycles: for (let repeatCycle = 0; repeatCycle < repeatCount && !cancelled.current; repeatCycle++) {
+      exposureCycles: for (let repeatCycle = 0; repeatCycle < runRepeatCount && !cancelled.current; repeatCycle++) {
         const rounds = exposureRounds(plannedEntries, milling ? false : snapshot.exposure.parallel);
         let upcoming = rounds.next();
         while (!upcoming.done) {
@@ -970,7 +976,7 @@ export function useExposureRun() {
         upcoming = rounds.next();
         // Count complete passes across repeats. Never interrupt a segmented pass.
         const atTarget = stopPass !== undefined && pass + 1 === stopPass;
-        const processDone = atTarget || (upcoming.done === true && repeatCycle + 1 === repeatCount);
+        const processDone = atTarget || (upcoming.done === true && repeatCycle + 1 === runRepeatCount);
         if (cancelled.current) break;
         pass++;
         const cycleStarted = performance.now();

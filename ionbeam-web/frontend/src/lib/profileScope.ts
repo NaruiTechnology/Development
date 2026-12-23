@@ -55,6 +55,8 @@ export interface ProfileGateState {
   stopPass?: number;
   /** Explicit, operator-selected transition target for a milling stop. */
   millingTargetPass?: number;
+  /** Last pass represented in the loaded saved profile. */
+  savedTotalPasses?: number;
   boundaryPass?: number;
   recessEnabled?: boolean;
   recessEquivalent?: number;
@@ -83,7 +85,7 @@ export function profileMillingStopPass({processing, exposure, status}:
   const node = profileTechnologyNode(pattern);
   if (!node) return;
   const gate = exposure.profileGates[profileSeriesKey(selected, node)];
-  const pass = gate?.millingTargetPass;
+  const pass = gate?.stopPass ?? (gate?.recessEnabled ? undefined : gate?.millingTargetPass);
   if (gate?.status === "available" && Number.isSafeInteger(pass) && pass! > 0) return pass;
 }
 

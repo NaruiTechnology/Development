@@ -852,17 +852,24 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     ? `${exposure.beamCurrentPA} pA · ${exposure.dwellUS / 1000} → ${Number((exposure.dwellUS * (schedule.finalDwell + 1) / (dwell + 1) / 1000).toPrecision(6))} ms` : "";
   const transitionStopPass = !profileCreation && millingMode && savedAvailable === true && activeRow?.available && Number.isSafeInteger(activeRow.pass) && activeRow.pass! > 0
     ? activeRow.pass : undefined;
-  const stopPass = transitionStopPass ?? (selectedBoundary
-    ? selectedBoundary.pass + (recessPasses ?? 0) : undefined);
-  const stopBoundaryPass = transitionStopPass ?? selectedBoundary?.pass;
+  const savedTotalPasses = savedSamples.reduce((maximum, sample) => Math.max(maximum,
+    "pass" in sample ? sample.pass : sample.replayIndex + 1), 0);
+  const targetPass = transitionStopPass ?? selectedBoundary?.pass;
+  const recessAddition = !recessEnabled || recessPercent === 0 ? 0 : recessPasses;
+  const selectedStopPass = targetPass !== undefined && recessAddition !== null
+    ? targetPass + recessAddition : undefined;
+  const stopPass = selectedStopPass ?? (!profileCreation && millingMode && savedAvailable === true && targetPass === undefined
+    ? savedTotalPasses || undefined : undefined);
+  const stopBoundaryPass = targetPass ?? (stopPass === savedTotalPasses ? savedTotalPasses : undefined);
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
     dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, millingTargetPass: transitionStopPass,
+      savedTotalPasses,
       recessEnabled,
       recessEquivalent: transitionStopPass === undefined ? recessEquivalent : undefined,
       boundaryPass: stopBoundaryPass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass, stopBoundaryPass, transitionStopPass]);
+  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass, stopBoundaryPass, transitionStopPass, savedTotalPasses]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
   const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
@@ -1568,11 +1575,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             }} />
         </label>
         </div>
-        {!profileCreation && millingMode && stopPass !== undefined && (selectedBoundary || activeRow) && <small role="status" className="profile-gray__stop">
+        {!profileCreation && millingMode && stopPass !== undefined && (selectedBoundary || activeRow || stopPass === savedTotalPasses) && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
             ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
-            {pass: stopPass, boundary: activeRow?.pass ?? selectedBoundary?.pass ?? stopPass,
-              recess: activeRow ? 0 : recessPasses ?? 0})}
+            {pass: stopPass, boundary: targetPass ?? stopPass,
+              recess: recessAddition ?? 0})}
         </small>}
         {activeRow && <small role="status">{t(!profileCreation && millingMode
           ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}

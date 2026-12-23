@@ -45,7 +45,7 @@ import { ExposureControls, LiveViewPanel, MillingRegistrationPanel } from "./Exp
 import { millingRegistrationOptions, millingRegistrationSelection } from "../lib/millingRegistration";
 import { ProfileComparisonChart } from "./ProfileComparisonChart";
 import { profileTestEnabled } from "../lib/profileTestSetting";
-import { profileReplayPatternKey } from "../lib/profileScope";
+import { profileReplayPatternKey, profileSeriesKey, profileTechnologyNode } from "../lib/profileScope";
 
 const MATERIAL_WORKFLOW = "MaterialLinelCut";
 
@@ -328,6 +328,17 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
     } catch (error) { return { passes: null, error: error instanceof Error ? error.message : String(error) }; }
   }, [spec, instance, lensLookup, scanField, simulation, adcHalfPeriod, stairPresets, materials, materialRemovalRates]);
   const plannedPasses = planned.passes;
+  const savedProfilePasses = useAppSelector(state => {
+    if (state.exposure.mode !== "milling" || state.exposure.profileCreation) return undefined;
+    const node = profileTechnologyNode(state.processing.instances[spec.key]);
+    if (!node) return undefined;
+    const gate = state.exposure.profileGates[profileSeriesKey(spec.key, node)];
+    if (gate?.status !== "available") return undefined;
+    if (gate.stopPass !== undefined) return gate.stopPass;
+    if (gate.recessEnabled) return null;
+    return gate.savedTotalPasses ?? null;
+  });
+  const displayedPasses = savedProfilePasses === undefined ? plannedPasses : savedProfilePasses;
   if (!instance) return null;
   const materialBrightness = selectedMaterial?.brightness;
   const parametersId = `pattern-parameters-${encodeURIComponent(spec.key)}`;
@@ -431,7 +442,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
                 {p.name === "passes" ? <div className="field pattern-parameters-card__pass-readout">
                   <label>{tr(`processing.param.common.${p.name}`, tr(`processing.param.${spec.key}.${p.name}`, p.label))}</label>
                   <output aria-label={`${caption}: ${p.label}`} title={planned.error || t("processing.plannedPassesHelp")}>
-                    {plannedPasses === null ? "—" : plannedPasses.toLocaleString()}
+                    {displayedPasses === null ? "—" : displayedPasses.toLocaleString()}
                   </output>
                 </div> : <ParameterField spec={p} label={tr(`processing.param.common.${p.name}`, tr(`processing.param.${spec.key}.${p.name}`, p.label))}
                   value={instance.parameters[p.name]} unit={p.unit === "world" ? unit : p.unit === "us" ? "µs" : p.unit === "um" ? "µm" : p.unit}
