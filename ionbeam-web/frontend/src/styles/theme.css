@@ -9463,6 +9463,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   border-radius: 5px;
   cursor: pointer;
 }
+.frame-strip__pending { width: 126px; height: 124px; background: #050b14; }
 .frame-strip button > img { width: 126px; height: 124px; object-fit: contain; background: #050b14; }
 .frame-strip button:hover { border-color: var(--c-accent); }
 .frame-strip button[aria-pressed="true"] {

@@ -84,7 +84,12 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     assert.equal(simulationProfileStopPass({...state, status: {defaults: {is_production: true}}}, "profile"), undefined);
     let run;
     function Harness() {run = useExposureRun(); return null;}
-    await act(async () => {renderer = create(React.createElement(Provider, {store}, React.createElement(Harness)));});
+    const film = {scrollLeft: 0, addEventListener() {}, removeEventListener() {}};
+    await act(async () => {
+      renderer = create(React.createElement(Provider, {store}, React.createElement(Harness)), {
+        createNodeMock: node => node.props.className === "frame-strip" ? film : null,
+      });
+    });
     await act(async () => run.start());
     const result = store.getState().exposure;
     assert.equal(result.phase, "completed", result.error);
@@ -143,6 +148,13 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
     await act(async () => {await new Promise(resolve => setTimeout(resolve, 20));});
     const cursor = renderer.root.findByProps({className: "profile-gray__cursor"});
     assert.equal(cursor.props["data-pass"], 5, "the plot cursor follows the completed pass");
+    assert.equal(cursor.props["data-frame"], 6, "replay pass zero is frame one");
+    assert.equal(cursor.findByType("text").children.join(""), "6");
+    assert.equal(renderer.root.findByProps({"aria-label": "Frame"}).props.value, "6");
+    const strip = renderer.root.findByProps({className: "frame-strip"});
+    assert.equal(strip.findByProps({"aria-pressed": true}).children.at(-1), "Frame 6");
+    assert.equal(strip.findByProps({"aria-pressed": true}).props.style.left,
+      `calc(50% + ${film.scrollLeft}px)`, "the selected tile is centered");
     const currentRow = renderer.root.findByProps({"aria-current": "step"});
     assert.match(currentRow.props.className, /profile-gray__row--highlight/);
 

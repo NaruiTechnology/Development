@@ -12,13 +12,32 @@ type Capture = {
   frame?: {id: string; runId: string};
 };
 
-export async function loadFrameImage({snapshot, embeddedImage, replayImage, frame: storedFrame}: Capture,
-  query: string, signal: AbortSignal) {
+const loadedFrames = new Map<string, Promise<{image: string; bounds?: ProfileSample["snapshot"] extends infer _T ? NonNullable<ProfileSample["snapshot"]>["bounds"] : never; note: string}>>();
+const FRAME_CACHE_LIMIT = 32;
+
+export function loadFrameImage(capture: Capture, query: string, signal?: AbortSignal) {
+  const id = capture.frame ? `frame:${capture.frame.id}:${capture.frame.runId}`
+    : capture.replayImage ? `replay:${capture.replayImage}`
+      : capture.embeddedImage ? `embedded:${capture.embeddedImage.slice(0, 96)}` : "";
+  const cached = id && loadedFrames.get(id);
+  if (cached) return cached;
+  // Preloads outlive thumbnail components. A virtualized tile unmount must not abort a shared fetch.
+  const loading = readFrameImage(capture, query);
+  if (id) {
+    loadedFrames.set(id, loading);
+    while (loadedFrames.size > FRAME_CACHE_LIMIT) loadedFrames.delete(loadedFrames.keys().next().value!);
+    void loading.catch(() => { if (loadedFrames.get(id) === loading) loadedFrames.delete(id); });
+  }
+  return loading;
+}
+
+async function readFrameImage({snapshot, embeddedImage, replayImage, frame: storedFrame}: Capture,
+  query: string) {
   let image = snapshot?.image ?? embeddedImage;
   let bounds = snapshot?.bounds, note = "";
   if (storedFrame) {
     const response = await fetch(apiUrl(`/api/processing/profile-history/frames/${storedFrame.id}?${query}&runId=${storedFrame.runId}`),
-      {headers: scanAuthHeaders(), cache: "no-store", signal});
+      {headers: scanAuthHeaders(), cache: "force-cache"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const stored = await response.json();
     image = stored.image;
@@ -27,7 +46,7 @@ export async function loadFrameImage({snapshot, embeddedImage, replayImage, fram
   }
   if (!image && replayImage) {
     const response = await fetch(apiUrl(`/api/processing/profile-images/${encodeURIComponent(replayImage)}`),
-      {headers: scanAuthHeaders(), cache: "no-store", signal});
+      {headers: scanAuthHeaders(), cache: "force-cache"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const blob = await response.blob();
     image = await new Promise<string>((resolve, reject) => {
@@ -38,25 +57,29 @@ export async function loadFrameImage({snapshot, embeddedImage, replayImage, fram
     });
   }
   if (!image?.startsWith("data:image/png;base64,")) throw new Error("The profile image is not a PNG.");
+  const decoded = new Image();
+  decoded.src = image;
+  if (typeof decoded.decode === "function") await decoded.decode();
   return {image, bounds, note};
 }
 
 function Thumbnail({capture, query}: {capture?: Capture; query: string}) {
   const [image, setImage] = useState<string>();
   useEffect(() => {
+    let active = true;
     setImage(undefined);
     if (!capture) return;
-    const controller = new AbortController();
-    void loadFrameImage(capture, query, controller.signal).then(result => {
-      if (!controller.signal.aborted) setImage(result.image);
-    }).catch(() => { /* Leave missing frames in sequence. */ });
-    return () => controller.abort();
+    void loadFrameImage(capture, query).then(result => {
+      if (active) setImage(result.image);
+    }).catch(() => { /* Failed or unavailable frames stay visually empty. */ });
+    return () => { active = false; };
   }, [capture, query]);
-  return image ? <img src={image} alt="" draggable={false} /> : <span>—</span>;
+  return image ? <img src={image} alt="" draggable={false} /> : <span className="frame-strip__pending" aria-hidden="true" />;
 }
 
 // The first and last frames need half a viewport of space to center.
 const pitch = 144;
+const PRELOAD_RADIUS = 5;
 export interface FrameStripProps {
   samples: readonly ProfileSample[]; first: number; selected: number; captures: ReadonlyMap<string, Capture>;
   query: string; onSelect: (frame: number) => void;
@@ -85,8 +108,10 @@ export function FrameStrip({samples, first, selected, captures, query, children,
     node.addEventListener("wheel", wheel, {passive: false});
     return () => node.removeEventListener("wheel", wheel);
   }, []);
-  const begin = Math.max(1, center - 6);
-  const end = Math.min(count, center + 6);
+  // Keep five frames on each side warm, even when the visible strip is still
+  // rendering its first thumbnails. Near an end, fill the window from the other side.
+  const begin = Math.max(1, Math.min(center - PRELOAD_RADIUS, count - PRELOAD_RADIUS * 2));
+  const end = Math.min(count, Math.max(center + PRELOAD_RADIUS, PRELOAD_RADIUS * 2 + 1));
   return <div className="frame-strip" ref={strip} role="group"
     aria-label={t("processing.customPatterns.profileViewSavedImage")}
     onWheelCapture={event => {

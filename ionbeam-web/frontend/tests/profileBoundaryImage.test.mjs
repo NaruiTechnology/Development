@@ -116,6 +116,11 @@ for (const source of ["live", "fixture", "legacy"]) test(`LayerControl opens the
     await drawPlot();
     assert.equal(frame().props.value, String(transitionFrame + 1));
     assert.equal(cursor()["data-frame"], transitionFrame + 1);
+    const chip = renderer.root.findByProps({className: "profile-gray__frame-chip"});
+    assert.equal(chip.props.transform, "translate(0 112)");
+    assert.equal(chip.findByType("rect").props.fill, "none");
+    assert.equal(chip.findByType("rect").props.stroke, "lawngreen");
+    assert.equal(chip.findByType("text").children.join(""), String(transitionFrame + 1));
     assert.equal(tile(transitionFrame + 1).props["aria-pressed"], true);
     // The mock Image stays pending. Unverified legacy images skip decoding.
     const zoomRow = renderer.root.findByProps({className: "layer-control__zoom"});

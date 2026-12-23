@@ -51,7 +51,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
         <button type="button" className="pattern-profile-panel__recognition-toggle"
           aria-expanded={recognitionExpanded}
           onClick={toggleRecognition}>
-        <span>Image recognition</span>
+        <span>{t("processing.imageRecognition")}</span>
         </button>
         <HelpPopover title={t("processing.advanced.helpTitle")} ariaLabel={t("processing.advanced.helpTitle")}>
           <ol>

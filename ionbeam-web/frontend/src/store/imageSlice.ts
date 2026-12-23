@@ -26,7 +26,7 @@ export type VectorPattern = "default" | "custom";
 export type VectorSource = "vector" | "roi";
 
 export interface MillingFrame { lattice?:LatticeRequest; lattices?:LatticeRequest[]; projection?:MillingProjection; aggregate?:boolean; changePercent: Float32Array; key: string; bounds: ROIRequest; resolution: number; pixels: Uint16Array; valid: Uint8Array; revision: number;
-  referenceKey: string; pass: number; passComplete: boolean; sums: Float64Array; counts: Uint32Array;
+  referenceKey: string; pass: number; passComplete: boolean; completedPassCount?: number; sums: Float64Array; counts: Uint32Array;
   previousMeans: Float64Array | null; previousValid: Uint8Array | null; previousCounts: Uint32Array|null;
   completedMeans: Float64Array | null; completedValid: Uint8Array | null; completedCounts: Uint32Array|null;
 }
@@ -212,7 +212,7 @@ const slice = createSlice({
       const displayValid=keepPrevious ? previous!.valid.slice() : restoreHistory ? history!.valid.slice() : new Uint8Array(size);
       const framePayload={...a.payload};delete framePayload.preserveDisplay;delete framePayload.restoreDisplay;
       state.millingFrame = {...framePayload, resolution, changePercent:new Float32Array(size).fill(-1), revision: 0,
-        referenceKey,pass:0, passComplete:false, sums:new Float64Array(size),counts:new Uint32Array(size),previousMeans:null,previousValid:null,previousCounts:null,completedMeans:history?.means??null,completedValid:history?.valid??null,completedCounts:history?.counts??null,
+        referenceKey,pass:0, passComplete:false, completedPassCount:0, sums:new Float64Array(size),counts:new Uint32Array(size),previousMeans:null,previousValid:null,previousCounts:null,completedMeans:history?.means??null,completedValid:history?.valid??null,completedCounts:history?.counts??null,
         pixels:displayPixels,valid:displayValid};
     },
     beginMillingPass(state,a:PayloadAction<string>) {
@@ -229,7 +229,8 @@ const slice = createSlice({
         if(frame.counts[i])means[i]=frame.sums[i]/frame.counts[i];
         else if(frame.completedValid?.[i]) {means[i]=frame.completedMeans![i];counts[i]=frame.completedCounts?.[i]??1;}
       }
-      frame.completedMeans=means;frame.completedValid=Uint8Array.from(counts, count => count > 0 ? 1 : 0);frame.completedCounts=counts;frame.passComplete=true;frame.revision++;
+      frame.completedMeans=means;frame.completedValid=Uint8Array.from(counts, count => count > 0 ? 1 : 0);frame.completedCounts=counts;
+      frame.completedPassCount=(frame.completedPassCount??0)+1;frame.passComplete=true;frame.revision++;
       state.millingHistoryPersisted=false;
       state.millingHistory={resolution:frame.resolution,referenceKey:frame.referenceKey,key:frame.key,bounds:{...frame.bounds},means,valid:frame.completedValid,counts:frame.completedCounts};
     },

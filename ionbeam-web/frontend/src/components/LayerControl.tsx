@@ -92,6 +92,7 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
   scaleExtentUM: number | null;
   zoom: number; onZoomChange: (zoom: number) => void;
 }) {
+  const {t} = useTranslation();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
   const zoomValue = zoom;
@@ -150,7 +151,7 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
   }, [active, onFrameActivity]);
   return <div className="layer-control__image">
     <label className="layer-control__zoom">
-      Zoom <input aria-label="Profile image zoom" type="range" min={1} max={8} step={0.25}
+      {t("processing.profileImageZoom")} <input aria-label={t("processing.profileImageZoom")} type="range" min={1} max={8} step={0.25}
         disabled={!image} value={zoomValue} onChange={event => onZoomChange(Number(event.target.value))} /> <output>{zoomValue}×</output>
     </label>
     <FrameStrip {...filmstrip} onScrollActivity={onScrollActivity}>

@@ -292,6 +292,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
   const startMetal = useAppSelector(s => s.exposure.startMetal);
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
+  const millingMode = useAppSelector(s => s.exposure.mode === "milling");
   const simulatedProfile = useAppSelector(s => !s.exposure.profileCreation &&
     s.exposure.mode === "milling" && !scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
   const progress = useAppSelector(s => s.exposure.profileProgress?.key === scopeKey ? s.exposure.profileProgress : null);
@@ -457,8 +458,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   useEffect(() => {
     setLiveMaterials({});
   }, [firstLiveSample]);
-  const cursorPass = simulatedProfile && progress && progress.boundary === boundaries[targetIndex ?? -1]?.pass
-    ? progress.pass : null;
+  const [cursorPass, setCursorPass] = useState<number | null>(null);
   // Replay pass zero is the first image. Live profiles can skip passes between captures.
   const cursorIndex = useMemo(() => {
     if (cursorPass === null || !allSamples.length) return null;
@@ -580,11 +580,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const frameCount = savedSamples.length - firstFrameIndex;
   const frameForIndex = (index: number) => Math.max(1, index - firstFrameIndex + 1);
   const boundaryFrame = selectedBoundary ? frameForIndex(selectedBoundary.index) : 1;
-  const frame = Math.min(previewFrame ?? boundaryFrame, frameCount);
+  const [browsingFrames, setBrowsingFrames] = useState(false);
+  // Interpolated passes between sparse captures use the nearest saved frame.
+  // Keep the actual stop boundary independent of the displayed image.
+  const following = !profileCreation && canPreview && cursorIndex !== null && (busy || !browsingFrames);
+  const frame = Math.min(following ? frameForIndex(Math.round(cursorIndex)) : previewFrame ?? boundaryFrame, frameCount);
   const previewIndex = firstFrameIndex + frame - 1;
   const previewSample = savedSamples[previewIndex];
   // Keep the completed run's cursor until the operator browses frames again.
-  const [browsingFrames, setBrowsingFrames] = useState(false);
+  useEffect(() => {
+    if (following) setSavedImageExpanded(true);
+  }, [following]);
   useEffect(() => {
     if (busy) setBrowsingFrames(false);
   }, [busy]);
@@ -799,12 +805,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       const layer = sample ? layerLabel(materialChoice(sample).value, metalNumberForSample(sample)) : "";
       const frame = frameForIndex(i);
       const available = i >= firstFrameIndex && !!sample;
-      return {key, phase, value: `${key}:${phase}`, frame, available,
+      const pass = sample ? ("pass" in sample ? sample.pass : sample.replayIndex + 1) : undefined;
+      return {key, phase, value: `${key}:${phase}`, frame, pass, available,
         label: `${sampleId(row)} · ${measurement} · ${layer || "—"} · ${available ? t("processing.customPatterns.profileFrame", {frame}) : "—"}`};
     });
   }) : [];
   const activeRow = rowPreview && transitionOptions.find(option =>
-    option.key === rowPreview.key && option.phase === rowPreview.phase && option.frame === frame);
+    option.key === rowPreview.key && option.phase === rowPreview.phase);
+  const trackedBoundaryPass = !profileCreation && millingMode && activeRow?.available && Number.isSafeInteger(activeRow.pass) && activeRow.pass! > 0
+    ? activeRow.pass : boundaries[targetIndex ?? -1]?.pass;
+  useEffect(() => {
+    setCursorPass(!profileCreation && millingMode && progress && progress.boundary === trackedBoundaryPass ? progress.pass : null);
+  }, [profileCreation, millingMode, progress?.boundary, progress?.pass, trackedBoundaryPass]);
   // Start reads this report for the gray layer profile gate (see profileExposureGateDecision).
   const gateStatus: ProfileGateStatus = !hasScope ? "unavailable" : loadingInitialPlot ? "loading"
     : savedAvailable === true ? "available" : savedAvailable === false ? "unavailable" : message?.error ? "error" : "loading";
@@ -838,13 +850,19 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const recessEquivalent = recessEnabled && recessPercent > 0 ? equivalent ?? undefined : undefined;
   const adjustment = exposure && schedule && dwell !== undefined && schedule.finalDwell !== null
     ? `${exposure.beamCurrentPA} pA · ${exposure.dwellUS / 1000} → ${Number((exposure.dwellUS * (schedule.finalDwell + 1) / (dwell + 1) / 1000).toPrecision(6))} ms` : "";
-  const stopPass = selectedBoundary
-    ? selectedBoundary.pass + (recessPasses ?? 0) : undefined;
+  const transitionStopPass = !profileCreation && millingMode && savedAvailable === true && activeRow?.available && Number.isSafeInteger(activeRow.pass) && activeRow.pass! > 0
+    ? activeRow.pass : undefined;
+  const stopPass = transitionStopPass ?? (selectedBoundary
+    ? selectedBoundary.pass + (recessPasses ?? 0) : undefined);
+  const stopBoundaryPass = transitionStopPass ?? selectedBoundary?.pass;
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
-    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, recessEnabled, recessEquivalent, boundaryPass: selectedBoundary?.pass,
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, millingTargetPass: transitionStopPass,
+      recessEnabled,
+      recessEquivalent: transitionStopPass === undefined ? recessEquivalent : undefined,
+      boundaryPass: stopBoundaryPass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass]);
+  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass, stopBoundaryPass, transitionStopPass]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
   const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
@@ -1154,6 +1172,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         </g>;
       });
     };
+    const chipWidth = Math.max(26, 12 + String(frame).length * 7);
     const plotTop = hasMetal ? -20 : 0;
     const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
       const absoluteIndex = livePlotStart + index;
@@ -1277,7 +1296,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {metalRail(liveMetalRows, liveX, -5)}
         {plotCursorIndex !== null && plotCursorIndex >= start && plotCursorIndex < end && (
           <g className="profile-gray__cursor" data-pass={showPreviewCursor ? undefined : cursorPass}
-            data-frame={showPreviewCursor ? frame : undefined}
+            data-frame={frame}
             {...canSlide && {
               role: "slider", tabIndex: 0, "aria-label": t("processing.customPatterns.profilePreviewFrame") + " · " + t("processing.customPatterns.profileSavedPlot"),
               "aria-valuemin": 1, "aria-valuemax": frameCount, "aria-valuenow": frame,
@@ -1344,7 +1363,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             }}
             style={{transform: `translateX(${x(plotCursorIndex - start)}px)`}}>
             {canSlide && <rect x={-9} y={3} width={18} height={215} fill="transparent" />}
-            <line y1={12} y2={212} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            <line y1={12} y2={104} vectorEffect="non-scaling-stroke" />
+            <line y1={120} y2={212} vectorEffect="non-scaling-stroke" />
+            <g className="profile-gray__frame-chip" transform="translate(0 112)">
+              <rect x={-chipWidth / 2} y={-8} width={chipWidth} height={16} rx={5}
+                fill="none" stroke="lawngreen" vectorEffect="non-scaling-stroke" />
+              <text x={0} y={0} textAnchor="middle" dominantBaseline="central"
+                fill="lawngreen" stroke="#102017" strokeWidth={2} paintOrder="stroke"
+                fontSize={11} fontWeight={700}>{frame}</text>
+            </g>
             <path d="M-4 7H4L0 13Z" />
             <circle cy={212} r={3} />
           </g>
@@ -1473,7 +1500,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
             <div className="profile-gray__boundary-controls">
               <select id={`${chartId}-boundary`} className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
-                value={activeRow?.value ?? targetIndex ?? ""}
+                value={activeRow ? activeRow.value : targetIndex ?? ""}
                 onChange={event => {
                   const choice = event.target.value;
                   const option = transitionOptions.find(item => item.value === choice);
@@ -1498,9 +1525,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                 {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
                   {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
                 </option>)}
-                {transitionOptions.length > 0 && <optgroup label={t("processing.customPatterns.profileRowPreview")}>
+                {transitionOptions.length > 0 && <optgroup label={t(!profileCreation && millingMode
+                  ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}>
                   {transitionOptions.map(option => <option key={option.value} value={option.value}
-                    disabled={!option.available}>{option.label}</option>)}
+                    disabled={!option.available || (!profileCreation && millingMode && (!Number.isSafeInteger(option.pass) || option.pass! <= 0))}>{option.label}</option>)}
                 </optgroup>}
               </select>
               <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
@@ -1540,12 +1568,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             }} />
         </label>
         </div>
-        {simulatedProfile && selectedBoundary && stopPass !== undefined && <small role="status" className="profile-gray__stop">
+        {!profileCreation && millingMode && stopPass !== undefined && (selectedBoundary || activeRow) && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
             ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
-            {pass: stopPass, boundary: selectedBoundary.pass, recess: recessPasses ?? 0})}
+            {pass: stopPass, boundary: activeRow?.pass ?? selectedBoundary?.pass ?? stopPass,
+              recess: activeRow ? 0 : recessPasses ?? 0})}
         </small>}
-        {activeRow && <small role="status">{t("processing.customPatterns.profileRowPreview")} · {t("processing.customPatterns.profileTargetBoundary")} · {selectedBoundary ? t("processing.customPatterns.profileFrame", {frame: boundaryFrame}) : "—"}</small>}
+        {activeRow && <small role="status">{t(!profileCreation && millingMode
+          ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}
+          {!profileCreation && millingMode && activeRow.pass !== undefined ? ` · ${t("processing.customPatterns.profileStopAt", {pass: activeRow.pass, boundary: activeRow.pass, recess: 0})}` : ""}</small>}
         {canPreview && <LayerControl key={selectedBoundary?.pass ?? "preview"}
           filmstrip={{samples: savedSamples, first: firstFrameIndex, selected: frame,
             onSelect: browseFrame, captures, query: query.toString()}}
@@ -1558,7 +1589,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
           }}
           scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
-          busy={busy || !selectedBoundary} percent={recessPercent} passes={recessPasses}
+          busy={busy || (!selectedBoundary && !activeRow)} percent={recessPercent} passes={recessPasses}
           onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setRecessEdited(true);}}
           enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}
           onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value); setRecessEdited(true);}}

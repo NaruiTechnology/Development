@@ -53,6 +53,8 @@ export interface ProfileGateState {
   transitions: ProfileTransitionSampleKey[];
   /** The displayed target pass plus the current recess spinner, including unsaved edits. */
   stopPass?: number;
+  /** Explicit, operator-selected transition target for a milling stop. */
+  millingTargetPass?: number;
   boundaryPass?: number;
   recessEnabled?: boolean;
   recessEquivalent?: number;
@@ -69,6 +71,20 @@ export function simulationProfileStopPass({processing, exposure, status}:
   const gate = exposure.profileGates[profileSeriesKey(selected, node)];
   if (gate?.status === "available" && gate.stopPass !== undefined &&
       Number.isSafeInteger(gate.stopPass) && gate.stopPass > 0) return gate.stopPass;
+}
+
+/** Only an explicitly selected, verified saved transition can bound production milling. */
+export function profileMillingStopPass({processing, exposure, status}:
+  Pick<RootState, "processing" | "exposure" | "status">, selected: string | null): number | undefined {
+  if (!selected || exposure.mode !== "milling" || exposure.profileCreation ||
+      !scansUseHardware(status.defaults?.is_production, status.sessionSimulation)) return;
+  const pattern = processing.instances[selected];
+  if (!pattern) return;
+  const node = profileTechnologyNode(pattern);
+  if (!node) return;
+  const gate = exposure.profileGates[profileSeriesKey(selected, node)];
+  const pass = gate?.millingTargetPass;
+  if (gate?.status === "available" && Number.isSafeInteger(pass) && pass! > 0) return pass;
 }
 
 /**

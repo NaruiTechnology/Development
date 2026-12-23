@@ -17,7 +17,7 @@ import { simulationEndpointStep, type SimulationEndpointState } from "../lib/pro
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
-  shouldCreateProfile, shouldCaptureProfilePass, simulationProfileStopPass } from "../lib/profileScope";
+  shouldCreateProfile, shouldCaptureProfilePass, simulationProfileStopPass, profileMillingStopPass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
@@ -26,7 +26,7 @@ import {recessSchedule} from "../lib/profileEndpoint";
 import { prepareExposureSequence, exposureRounds, exposureSegments, maxLatticeSpotsPerRequest, MAX_LATTICE_SPOTS_PER_REQUEST } from "../lib/exposureSequence";
 import { selectPattern } from "../store/processingSlice";
 import { exposurePreparing, exposurePrepared, exposureStepStarted, exposureStepCompleted,
-  exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
+  exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted, exposureStepSkipped, exposureStopping, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
   profileHighlightSet, profileProgressStarted, profileRunFailed, profileRunStarted, profileSampleRecorded, profileSnapshotAttached, simulationEndpointStatus, setProfileExpanded, type MillingProgress } from "../store/exposureSlice";
 import type { LatticeRequest, RasterRequest, ServerDefaults, VectorRequest } from "../types/api";
@@ -409,7 +409,9 @@ export function useExposureRun() {
       ? activePattern
       : snapshot.processing.specs.find(spec => snapshot.processing.instances[spec.key]?.enabled && snapshot.processing.instances[spec.key]?.roi)?.key ?? null;
     // The test pattern replays PNGs independently of live milling capture.
-    const stopPass = simulationProfileStopPass(snapshot, selected);
+    const simulationStopPass = simulationProfileStopPass(snapshot, selected);
+    const productionMillingStopPass = profileMillingStopPass(snapshot, selected);
+    const stopPass = simulationStopPass ?? productionMillingStopPass;
     const selectedSpec = snapshot.processing.specs.find(spec => spec.key === selected);
     const createProfile = shouldCreateProfile(milling, snapshot.exposure.profileCreation, selectedSpec?.model);
     const replayPattern = profileReplayPatternKey(snapshot, advancedMilling);
@@ -432,7 +434,7 @@ export function useExposureRun() {
     if (!release) return;
     running.current = true; cancelled.current = false; pendingStop.current = null; stopError.current = null;
     viewPending.current = false; resumeAfterView.current = false;
-    simulationOnly.current = stopPass !== undefined;
+    simulationOnly.current = simulationStopPass !== undefined;
     dispatch(exposurePreparing());
     if (profileKey) dispatch(setProfileExpanded(profilePattern));
     if (advancedMilling && !replayPattern) dispatch(millingProgressStarted());
@@ -525,9 +527,14 @@ export function useExposureRun() {
       if (stopPass !== undefined) {
         const live = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store", headers: scanAuthHeaders(), signal});
         if (cancelled.current) return;
-        if (live?.is_production !== false || live.simulation_only_guard !== true || live.defaults_source === "local-config" || live.service_error ||
-            scansUseHardware(live.is_production, snapshot.status.sessionSimulation))
+        if (simulationStopPass !== undefined) {
+          if (live?.is_production !== false || live.simulation_only_guard !== true || live.defaults_source === "local-config" || live.service_error ||
+              scansUseHardware(live.is_production, snapshot.status.sessionSimulation))
+            throw new Error(t("processing.customPatterns.profileModeChanged"));
+        } else if (live?.is_production !== true || live.defaults_source === "local-config" || live.service_error ||
+            snapshot.status.defaults?.is_production !== true || !scansUseHardware(live.is_production, snapshot.status.sessionSimulation)) {
           throw new Error(t("processing.customPatterns.profileModeChanged"));
+        }
       }
       if (advancedMilling) {
         capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
@@ -984,6 +991,7 @@ export function useExposureRun() {
         }
         if (cancelled.current) break;
         if (reference) dispatch(millingProgressUpdated({stage: "exposing", pass}));
+        for (const run of round) dispatch(exposurePassStarted(run.entry.node.id));
         const queues = round.map(run => ({run, requests: (cellRanges
           ? exposureSegments({...run.request.lattice!, passes: 1})
           : [{...run.request.lattice!, passes: 1}])[Symbol.iterator]()}));

@@ -21,6 +21,7 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   const threshold=useAppSelector(s=>s.exposure.millingChangeThresholdPercent);
   const zoom=useAppSelector(s=>s.exposure.viewZoom),rawFrame=useAppSelector(s=>s.image.millingFrame);
   const frame=rawFrame?.key.startsWith(`${patterns.activeKey}:`)?rawFrame:null;
+  const completedPassCount=frame?.completedPassCount??(frame?.passComplete?(frame.pass??0):0);
   const canvasRef=useRef<HTMLCanvasElement|null>(null);
   const [offset,setOffset]=useState<Point|null>(null);
   const drag=useRef<{start:Point;offset:Point}|null>(null);
@@ -45,14 +46,14 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   const [sharpness,setSharpness]=useState(50);
   const [band,setBand]=useState<[number,number]>([0,16383]),[bandEnabled,setBandEnabled]=useState(true);
   const minimumWindow=Math.round((effectiveMode==="change"?LIVE_FULL_SCALE*2:LIVE_FULL_SCALE)*autoWindowPercent/100);
-  const rawStats=useMemo(()=>liveStatistics(frame?.pixels??[],frame?.valid??[]),[frame]);
+  const rawStats=useMemo(()=>liveStatistics(frame?.pixels??[],frame?.valid??[]),[frame,completedPassCount]);
   // Use a complete exposure for automatic contrast once it is available.
   // Mixing retained pixels with a partially replaced pass shifts the quantiles
   // during acquisition and can undo the enhancement at the next pass boundary.
   const completedStats=useMemo(()=>frame?.completedMeans&&frame?.completedValid
     ?liveStatistics(frame.completedMeans,frame.completedValid):null,
-    [frame?.completedMeans,frame?.completedValid]);
-  const changes=useMemo(()=>liveChanges(frame?.pixels??[],frame?.valid??[],frame?.sums,frame?.counts,frame?.previousMeans,frame?.previousValid,frame?.previousCounts),[frame]);
+    [frame?.completedMeans,frame?.completedValid,completedPassCount]);
+  const changes=useMemo(()=>liveChanges(frame?.pixels??[],frame?.valid??[],frame?.sums,frame?.counts,frame?.previousMeans,frame?.previousValid,frame?.previousCounts),[frame,completedPassCount]);
   const changeStats=useMemo(()=>liveStatistics(changes.values,changes.valid,[0,LIVE_FULL_SCALE*2],LIVE_FULL_SCALE*2),[changes]);
   const sampleBand: [number,number]=bandEnabled?[band[0]*4,band[1]*4]:[0,LIVE_FULL_SCALE];
   const selectedStats=useMemo(()=>liveStatistics(frame?.pixels??[],frame?.valid??[],sampleBand),[frame,band[0],band[1],bandEnabled]);
@@ -85,14 +86,16 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   const channel=effectiveMode==="change"?"change":"raw";
   const candidate=liveAutoLevels(automaticStats,minimumWindow,effectiveMode==="change");
   const completedPass=retainedContrast.current.completedPass??0;
-  const completedPassAdvanced=Boolean(frame?.passComplete&&(frame.pass??0)>completedPass);
+  // passComplete is cleared as soon as the next pass begins. Use the
+  // monotonic counter so React batching cannot lose the just-completed pass.
+  const completedPassAdvanced=completedPassCount>completedPass;
   const passesToStrengthen=completedPassAdvanced
-    ?completedPass>0?(frame?.pass??completedPass)-completedPass:Math.max(0,(frame?.pass??1)-1):0;
+    ?Math.max(1,completedPassCount-completedPass):0;
   const progressiveFactor=setting.mode==="auto"?Math.pow(0.85,passesToStrengthen):1;
   const autoLevels=automaticStats.count?retainLiveContrast(retainedContrast.current[channel],candidate,progressiveFactor,minimumWindow)
     :retainedContrast.current[channel]??candidate;
   if (automaticStats.count && setting.mode==="auto") retainedContrast.current[channel]=autoLevels;
-  if(completedPassAdvanced)retainedContrast.current.completedPass=frame?.pass??retainedContrast.current.completedPass;
+  if(completedPassAdvanced)retainedContrast.current.completedPass=completedPassCount;
   const levels=setting.mode==="auto"?autoLevels:setting;
   const aroundMean=()=>{
     const mean=rawStats.mean/4,radius=Math.max(8,rawStats.deviation/4);
@@ -147,7 +150,7 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(scratch,cx(window.x_start),cy(window.y_start),cx(window.x_end)-cx(window.x_start),cy(window.y_end)-cy(window.y_start));
     ctx.restore();
-  },[frame,display,threshold,sharpness,levels.low,levels.high,deltaEnhancementAvailable,shapeKey,zoom,offset,roi,effectiveMode,changes,selectedStats,band[0],band[1],bandEnabled,strength,minimumWindow]);
+  },[frame,completedPassCount,display,threshold,sharpness,levels.low,levels.high,deltaEnhancementAvailable,shapeKey,zoom,offset,roi,effectiveMode,changes,selectedStats,band[0],band[1],bandEnabled,strength,minimumWindow]);
   useEffect(() => {
     const capture = (event: Event) => {
       const request = (event as CustomEvent<LiveViewCaptureRequest>).detail;
@@ -169,7 +172,8 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
     return () => globalThis.window.removeEventListener(LIVE_VIEW_CAPTURE_EVENT, capture);
   }, [workspace, frame, display, shapeKey, zoom, offset, roi]);
   return <>
-    <div className="milling-live-layer" aria-label="LiveViewCanvas">
+    <div className="milling-live-layer" aria-label="LiveViewCanvas"
+      data-pass={frame?.pass??0} data-completed-pass={completedPassCount}>
       <canvas ref={canvasRef} width={640} height={640} aria-label="Milling spot feedback image" />
       {window && <div className="milling-live-window" role="group" aria-label="Draggable LiveView rectangle"
         style={{left:`${cx(window.x_start)/6.4}%`,top:`${cy(window.y_start)/6.4}%`,width:`${(cx(window.x_end)-cx(window.x_start))/6.4}%`,height:`${(cy(window.y_end)-cy(window.y_start))/6.4}%`}}

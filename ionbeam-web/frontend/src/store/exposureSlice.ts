@@ -265,7 +265,16 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   },
   exposureSamplesReceived(s, a: PayloadAction<{id: string; count: number}>) {
     const n = s.progress.find(n => n.id === a.payload.id);
-    if (n?.exposure) n.exposure.receivedSamples = (n.exposure.receivedSamples ?? 0) + a.payload.count;
+    if (n?.exposure) {
+      n.exposure.receivedSamples = (n.exposure.receivedSamples ?? 0) + a.payload.count;
+      n.exposure.passSamples = (n.exposure.passSamples ?? 0) + a.payload.count;
+    }
+  },
+  exposurePassStarted(s, a: PayloadAction<string>) {
+    const exposure = s.progress.find(node => node.id === a.payload)?.exposure;
+    if (!exposure) return;
+    exposure.passSamples = 0;
+    exposure.passComplete = false;
   },
   exposureSegmentTimed(s, a: PayloadAction<{ id: string; elapsedMs: number }>) {
     const exposure = s.progress.find(node => node.id === a.payload.id)?.exposure;
@@ -275,6 +284,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     const exposure = s.progress.find(node => node.id === a.payload)?.exposure;
     if (!exposure) return;
     exposure.completedPasses = (exposure.completedPasses ?? 0) + 1;
+    exposure.passComplete = true;
     if (s.profileProgress) s.profileProgress.pass++;
     exposure.completedPassExposureMs = (exposure.completedPassExposureMs ?? 0) + (exposure.currentPassExposureMs ?? 0);
     exposure.currentPassExposureMs = 0;
@@ -340,7 +350,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileSaving, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileSaving, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

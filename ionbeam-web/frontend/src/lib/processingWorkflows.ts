@@ -35,6 +35,9 @@ export interface WorkflowProgress {
     lineSpacingUM?: number;
     simulation: boolean;
     receivedSamples?: number;
+    /** Samples received in the current pass; reset at every pass boundary. */
+    passSamples?: number;
+    passComplete?: boolean;
     latticeBeamOnS?: number;
     completedPasses?: number;
     completedPassExposureMs?: number;

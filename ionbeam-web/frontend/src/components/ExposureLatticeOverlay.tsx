@@ -39,7 +39,9 @@ const ExposureStep = memo(function ExposureStep({ node, index, depthRank, depthC
   const e = node.exposure!;
   const spots = useMemo(() => sampleExposureLattice(e.model, e.shape, e.plan.lattice, budget, e.parameters),
     [e.model, e.shape, e.plan.lattice, e.parameters, budget]);
-  const fraction = exposureTraceFraction(e.receivedSamples ?? 0, e.plan.count, node.status === "completed");
+  const passSamples = e.passSamples ?? e.receivedSamples ?? 0;
+  const fraction = exposureTraceFraction(passSamples, e.plan.count,
+    node.status === "completed" || e.passComplete === true);
   const color = COLORS[index % COLORS.length];
   const circle = "cx" in e.shape && ("radius" in e.shape || "r_outer" in e.shape) ? e.shape : null;
   const projectSpot = useMemo<Project>(() => circle
@@ -58,7 +60,7 @@ const ExposureStep = memo(function ExposureStep({ node, index, depthRank, depthC
     .map(p => `M${p.x - 1.5},${p.y}a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0`).join("");
   const pending = markerPath(false), painted = markerPath(true);
   const traced = points.filter(p => p.order <= fraction);
-  const headFraction = exposureHeadFraction(e.receivedSamples ?? 0, e.plan.count);
+  const headFraction = exposureHeadFraction(passSamples, e.plan.count);
   const headPoints = points.filter(p => p.order <= headFraction);
   const last = headPoints[headPoints.length - 1];
   const b = patternBounds(e.depthBand ?? e.shape);
