@@ -2,6 +2,7 @@ import type {Express, Request, RequestHandler, Response} from "express";
 import {queryAdminStoredStrict} from "./adminDbRepository";
 import {ConfigError} from "./configManager";
 import {deflateSync, inflateSync} from "node:zlib";
+import {createHash} from "node:crypto";
 
 type Fields = Record<string, unknown>;
 
@@ -163,6 +164,59 @@ function snapshot(value: unknown) {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type FrameImage = {source: "liveview" | "raster"; pass: number; image: string; width: number; height: number; bounds: unknown};
+type FrameCacheEntry = {value: FrameImage; expiresAt: number; bytes: number};
+const FRAME_CACHE_TTL_MS = 30_000;
+const FRAME_CACHE_MAX_ENTRIES = 24;
+const FRAME_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const FRAME_CACHE_MAX_ENTRY_BYTES = 4 * 1024 * 1024;
+const frameImageCache = new Map<string, FrameCacheEntry>();
+let frameImageCacheBytes = 0;
+
+function frameCacheKey(scope: ReturnType<typeof parseProfileScope>, id: string, runId: string): string {
+  return createHash("sha256").update(JSON.stringify([scope.region, scope.equipment, scope.technologyNode, runId, id])).digest("hex");
+}
+
+function getCachedFrame(key: string): FrameImage | undefined {
+  const entry = frameImageCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    frameImageCache.delete(key);
+    frameImageCacheBytes -= entry.bytes;
+    return undefined;
+  }
+  // Refresh insertion order to keep the hottest frames when the cache is full.
+  frameImageCache.delete(key);
+  frameImageCache.set(key, entry);
+  return entry.value;
+}
+
+function removeCachedFrame(key: string): void {
+  const entry = frameImageCache.get(key);
+  if (!entry) return;
+  frameImageCache.delete(key);
+  frameImageCacheBytes -= entry.bytes;
+}
+
+function cacheFrame(key: string, value: FrameImage): void {
+  const bytes = Buffer.byteLength(value.image, "utf8") + 128;
+  if (bytes > FRAME_CACHE_MAX_ENTRY_BYTES) return;
+  const previous = frameImageCache.get(key);
+  if (previous) {
+    frameImageCache.delete(key);
+    frameImageCacheBytes -= previous.bytes;
+  }
+  while (frameImageCache.size >= FRAME_CACHE_MAX_ENTRIES || frameImageCacheBytes + bytes > FRAME_CACHE_MAX_BYTES) {
+    const oldestKey = frameImageCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = frameImageCache.get(oldestKey);
+    frameImageCache.delete(oldestKey);
+    if (oldest) frameImageCacheBytes -= oldest.bytes;
+  }
+  frameImageCache.set(key, {value, expiresAt: Date.now() + FRAME_CACHE_TTL_MS, bytes});
+  frameImageCacheBytes += bytes;
+}
 
 function uuid(value: unknown): string {
   if (typeof value !== "string" || !UUID.test(value)) invalidDocument();
@@ -340,6 +394,23 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
     try {
       const scope = parseProfileScope(req.query);
       const id = uuid(req.params.id), runId = uuid(req.query.runId);
+      const cacheKey = frameCacheKey(scope, id, runId);
+      const cached = getCachedFrame(cacheKey);
+      if (cached) {
+        // Keep existence and scope checks live even on hits so removed or re-scoped
+        // database rows cannot be served until the cache expires.
+        const available = await query(`SELECT EXISTS (
+          SELECT 1 FROM ionbeam_asset.profile_frame f, (SELECT $$payload$$ AS p) input
+          WHERE f.id = (p->>'id')::uuid AND f.run_id = (p->>'runId')::uuid AND f.region = p->>'region'
+            AND f.equipment_id = (p->>'equipment')::integer AND f.technology_node = p->>'technologyNode'
+        );`, {...scope, id, runId});
+        if (available === "t") {
+          res.set("Cache-Control", "no-store").json(cached);
+          return;
+        }
+        removeCachedFrame(cacheKey);
+        throw new ConfigError("Profile frame was not found.", 404);
+      }
       // The raster is transferred only when there is no LiveView image to show.
       const result = await query(`SELECT jsonb_build_object('pass', f.pass, 'width', f.width, 'height', f.height,
           'bounds', f.bounds, 'liveview', f.liveview,
@@ -350,10 +421,12 @@ export function registerProfileHistoryRoutes(app: Express, authorize: RequestHan
       {...scope, id, runId});
       if (!result) throw new ConfigError("Profile frame was not found.", 404);
       const {pass, width, height, bounds, liveview, raster} = JSON.parse(result);
-      res.set("Cache-Control", "no-store").json(liveview
+      const frame: FrameImage = liveview
         ? {source: "liveview", pass, image: liveview.image, width: liveview.width, height: liveview.height, bounds: liveview.bounds}
         // PostgreSQL wraps base64 lines; Buffer ignores the newlines.
-        : {source: "raster", pass, image: rasterPng(Buffer.from(raster, "base64"), width, height), width, height, bounds});
+        : {source: "raster", pass, image: rasterPng(Buffer.from(raster, "base64"), width, height), width, height, bounds};
+      cacheFrame(cacheKey, frame);
+      res.set("Cache-Control", "no-store").json(frame);
     } catch (error) { sendError(res, error); }
   });
   app.post(`${path}/snapshots`, authorize, async (req, res) => {
