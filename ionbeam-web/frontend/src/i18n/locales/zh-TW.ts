@@ -384,6 +384,8 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileEndpointHelp": "僅使用夾具影格視窗和灰階證據；不使用金屬和 Link 規則。僅用於模擬。",
   "processing.customPatterns.profileBoundaryOption": "{boundary} · 第 {pass} 遍",
   "processing.customPatterns.profileSave": "儲存",
+  "processing.customPatterns.profileOverrideTitle": "更新已儲存的層剖面？",
+  "processing.customPatterns.profileOverrideConfirm": "此設備、區域和技術節點已有已儲存的層剖面。要以目前的剖面資料更新嗎？",
   "processing.customPatterns.profileGrayLevel": "灰階",
   "processing.customPatterns.profileLoading": "正在載入已儲存的圖表",
   "processing.customPatterns.profileUnload": "卸載已儲存的圖表",

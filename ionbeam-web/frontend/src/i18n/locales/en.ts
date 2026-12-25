@@ -1916,6 +1916,8 @@ export const en = {
   "processing.customPatterns.profileEndpointHelp": "Fixture frame window and gray evidence only; metal and Link rules are not used. Simulation only.",
   "processing.customPatterns.profileBoundaryOption": "{boundary} · pass {pass}",
   "processing.customPatterns.profileSave": "Save",
+  "processing.customPatterns.profileOverrideTitle": "Update saved Layer profile?",
+  "processing.customPatterns.profileOverrideConfirm": "This equipment, region, and Tech node already have a saved Layer profile. Update it with the current profile data?",
   "processing.customPatterns.profileGrayLevel": "Gray level",
   "processing.customPatterns.profileLoading": "Loading saved plot",
   "processing.customPatterns.profileUnload": "Unload saved plot",

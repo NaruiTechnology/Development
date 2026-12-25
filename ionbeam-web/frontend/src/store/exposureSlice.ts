@@ -77,6 +77,7 @@ export interface ExposureState {
   profileProgress: {key: string; boundary: number; pass: number} | null;
   recessLocks: Record<string, true | undefined>;
   profileGates: Record<string, ProfileGateState | undefined>;
+  profileSaveActions: Record<string, "save" | "update" | undefined>;
   /**
    * Layer transition list rows that Start accepted for this exposure (scope key from profileSeriesKey).
    * tracking turns on when this run starts recording its own profile samples, so samples left over from
@@ -99,7 +100,7 @@ const initialState: ExposureState = {
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
-  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileFailure: null, profileGates: {}, recessLocks: {}, profileProgress: null, profileHighlight: null,
+  profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileFailure: null, profileGates: {}, profileSaveActions: {}, recessLocks: {}, profileProgress: null, profileHighlight: null,
 };
 
 export function selectProfileImageReview({exposure, scan}: {exposure: ExposureState; scan: {phase: ScanPhase}}) {
@@ -136,6 +137,10 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     if (!exposureBusy(s.phase)) s.millingReferenceSelectionActive = a.payload;
   },
   setProfileSaving(s, a: PayloadAction<boolean>) { s.profileSaving = a.payload; },
+  setProfileSaveAction(s, a: PayloadAction<{key: string; action: "save" | "update" | null}>) {
+    if (a.payload.action) s.profileSaveActions[a.payload.key] = a.payload.action;
+    else delete s.profileSaveActions[a.payload.key];
+  },
   setAdvancedMillingContext(s, a: PayloadAction<boolean>) {
     s.advancedMillingContext = a.payload;
     if (!a.payload) s.millingReferenceSelectionActive = false;
@@ -350,7 +355,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileSaving, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

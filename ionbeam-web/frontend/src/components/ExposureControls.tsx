@@ -13,6 +13,7 @@ import { MAX_SCAN_ZOOM } from "../lib/scanRegions";
 import { fitMillingRoi, millingRegistrationBounds } from "../lib/millingRegistration";
 import { patternBounds, type PatternRoi, PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { profileReplayPatternKey } from "../lib/profileScope";
+import { PROFILE_SAVE_REQUEST_EVENT } from "../lib/profileAdminApi";
 import { Icon } from "./Icon";
 import { HelpPopover } from "./HelpPopover";
 import { ProfileFailureDialog } from "./ProfileFailureDialog";
@@ -204,6 +205,7 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
       instance?.enabled && instance.roi && (advanced || instance.typeKey !== PROFILE_PATTERN_KEY);
   });
   const replayingProfile = useAppSelector(s => profileReplayPatternKey(s, advancedMilling) !== null);
+  const profileSaveAction = useAppSelector(s => patterns.activeKey ? s.exposure.profileSaveActions[patterns.activeKey] : undefined);
   const imageRequired = advancedMilling && !replayingProfile && !imageAvailable;
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
     !patterns.lensLookup || !enabled || imageRequired;
@@ -221,6 +223,8 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
     ? `${t("processing.advanced.fitHint", {limit})}\n${roiSize(fit.original)} → ${roiSize(fit.proposal)}`
     : undefined;
   const startDisabled = state.mode !== "milling" || !!fit || disabled || !defaultsReady || busy || scanBusy || otherBusy || (!replayingProfile && exposureUnavailable);
+  const showProfileSave = state.profileCreation && !!profileSaveAction &&
+    ["completed", "stopped", "error"].includes(state.phase);
   return <footer className="patterns-exposure patterns-exposure__body" aria-label={t("processing.exposure.millingTab")}>
     {state.phase === "paused" && !state.millingProgress && <p className="scan-inline-note" role="status">{t("processing.exposure.paused").replace("{step}", state.progress.find(n => n.id === state.pausedAfterId)?.caption ?? "")}</p>}
     {fit && !fit.proposal && !busy && <p className="scan-inline-error" role="alert">
@@ -242,12 +246,18 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
       {state.phase === "paused"
         ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
             onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
-        : <button type="button" className="btn btn--primary" disabled={startDisabled}
+        : <button type="button" className="btn btn--primary" disabled={showProfileSave ? state.profileSaving : startDisabled}
             title={fit ? t("processing.advanced.geometryError", {limit}) : replayingProfile ? t("processing.customPatterns.profileReplay") :
               imageRequired ? t("processing.advanced.imageRequired") : registrationUnavailable
               ? t("processing.advanced.serviceError") : driftLimitInvalid
                 ? t("processing.advanced.driftLimitInvalid") : t("processing.exposure.startHelp")}
-            onClick={() => void start({registerMilling: advancedMilling})}><Icon name="play" tone="success" />{t("processing.exposure.start")}</button>}
+            onClick={() => showProfileSave && patterns.activeKey
+              ? window.dispatchEvent(new CustomEvent(PROFILE_SAVE_REQUEST_EVENT, {detail: patterns.activeKey}))
+              : void start({registerMilling: advancedMilling})}>
+            {showProfileSave
+              ? <><Icon name="database" />{t(profileSaveAction === "update" ? "recipes.update" : "processing.customPatterns.profileSave")}</>
+              : <><Icon name="play" tone="success" />{t("processing.exposure.start")}</>}
+          </button>}
     </div>
   </footer>;
 }

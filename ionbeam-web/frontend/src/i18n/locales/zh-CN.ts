@@ -375,6 +375,8 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileEndpointHelp": "仅使用夹具帧窗口和灰度证据；不使用金属和 Link 规则。仅用于模拟。",
   "processing.customPatterns.profileBoundaryOption": "{boundary} · 第 {pass} 遍",
   "processing.customPatterns.profileSave": "保存",
+  "processing.customPatterns.profileOverrideTitle": "更新已保存的层剖面？",
+  "processing.customPatterns.profileOverrideConfirm": "此设备、区域和技术节点已有已保存的层剖面。要用当前剖面数据更新吗？",
   "processing.customPatterns.profileGrayLevel": "灰度",
   "processing.customPatterns.profileLoading": "正在加载已保存的图表",
   "processing.customPatterns.profileUnload": "卸载已保存的图表",

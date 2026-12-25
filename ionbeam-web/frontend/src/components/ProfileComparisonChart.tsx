@@ -1,5 +1,5 @@
 import {loadFrameImage} from "./FrameStrip";
-import { PROFILE_DELETED_EVENT, type ProfileScope } from "../lib/profileAdminApi";
+import { PROFILE_DELETED_EVENT, PROFILE_SAVE_REQUEST_EVENT, type ProfileScope } from "../lib/profileAdminApi";
 import { calibrations, withCalibrationProgress, type CalibrationDestination, type CalibrationRow } from "../lib/techNodeCalibration";
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
@@ -26,7 +26,7 @@ import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLooku
 import { profilePointReached, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
-  setProfileSaving, setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
+  setProfileSaveAction, setProfileSaving, setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -304,6 +304,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const busy = useAppSelector(s => exposureBusy(s.exposure.phase));
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
   const [savedSeries, setSavedSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
+  const [savedLiveSeries, setSavedLiveSeries] = useState<ReturnType<typeof buildProfileSeries> | null>(null);
   const [savedAvailable, setSavedAvailable] = useState<boolean | null>(null);
   const [liveMaterials, setLiveMaterials] = useState<Record<string, string>>({});
   const [savedMaterials, setSavedMaterials] = useState<Record<string, string>>({});
@@ -364,6 +365,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const hasScope = equipmentId !== null && region !== "" && technologyNode !== null;
   const [loadingInitialPlot, setLoadingInitialPlot] = useState(hasScope);
   const [saving, setSaving] = useState(false);
+  const [confirmProfileOverride, setConfirmProfileOverride] = useState(false);
   const [profileSaveStatus, setProfileSaveStatus] = useState<"success" | "failed" | null>(null);
   const profileSaving = useAppSelector(s => s.exposure.profileSaving);
   const pending = loadingInitialPlot || saving || profileSaving;
@@ -530,6 +532,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
   const canSave = hasScope && !pending && !busy &&
     (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
+  useEffect(() => {
+    const action = profileCreation && hasLiveSamples && liveSeries !== savedLiveSeries && !loadingInitialPlot
+      ? (savedSeries ? "update" : "save") : null;
+    dispatch(setProfileSaveAction({key: patternKey, action}));
+    return () => { dispatch(setProfileSaveAction({key: patternKey, action: null})); };
+  }, [dispatch, patternKey, profileCreation, hasLiveSamples, liveSeries, savedLiveSeries, loadingInitialPlot, savedSeries]);
   const metalRatio = weakestMetalRatio(materials) ?? DEFAULT_METAL_RATIO;
   type Snapshot = NonNullable<ProfileSample["snapshot"]>;
   type RuntimeCapture = {id: string; pass: number; pattern_key: string; snapshot: Snapshot};
@@ -1419,8 +1427,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </svg>
     );
   }
-  async function saveProfile() {
+  async function saveProfile(confirmedOverride = false) {
     if (!canSave) return;
+    if (profileCreation && savedSeries && !confirmedOverride) {
+      setConfirmProfileOverride(true);
+      return;
+    }
     const saveStartedAt = performance.now();
     setSaving(true);
     dispatch(setProfileSaving(true));
@@ -1462,6 +1474,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         throw new Error("The database accepted the save but did not return the saved Layer profile zoom. Please retry.");
       }
       setSavedAvailable(true);
+      setSavedLiveSeries(liveSeries ?? null);
       setRecessEdited(false);
       window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
       setSavedSeries(persisted);
@@ -1480,6 +1493,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       dispatch(setProfileSaving(false));
     }
   }
+  const saveProfileRequest = useRef<() => void>(() => undefined);
+  saveProfileRequest.current = () => { void saveProfile(); };
+  useEffect(() => {
+    const requestSave = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === patternKey) saveProfileRequest.current();
+    };
+    window.addEventListener(PROFILE_SAVE_REQUEST_EVENT, requestSave);
+    return () => window.removeEventListener(PROFILE_SAVE_REQUEST_EVENT, requestSave);
+  }, [patternKey]);
   const yamlReference = <>
     <h3>{t("processing.customPatterns.profileRulesYaml")}</h3>
     <p>{t("processing.customPatterns.profileRulesYamlNote")}</p>
@@ -1493,11 +1515,34 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     </HelpPopover>
   </>;
   const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
-    disabled={!canSave} onClick={saveProfile}>
+    disabled={!canSave} onClick={() => void saveProfile()}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
       : <><Icon name="database" />{t(profileCreation && savedSeries ? "recipes.update" : "processing.customPatterns.profileSave")}</>}
   </button>;
   return <>
+    {confirmProfileOverride && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) setConfirmProfileOverride(false);
+    }}>
+      <div className="modal profile-data-delete-dialog" role="alertdialog" aria-modal="true"
+        aria-labelledby={`${chartId}-profile-override-title`}>
+        <div className="modal__header">
+          <div className="modal__title" id={`${chartId}-profile-override-title`}>
+            {t("processing.customPatterns.profileOverrideTitle")}
+          </div>
+        </div>
+        <div className="modal__body">{t("processing.customPatterns.profileOverrideConfirm")}</div>
+        <div className="modal__footer profile-data-delete-dialog__footer">
+          <button type="button" className="btn profile-data-delete-dialog__cancel"
+            onClick={() => setConfirmProfileOverride(false)}>
+            <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
+          </button>
+          <button type="button" className="btn btn--primary"
+            onClick={() => { setConfirmProfileOverride(false); void saveProfile(true); }}>
+            <Icon name="database" /> {t("recipes.update")}
+          </button>
+        </div>
+      </div>
+    </div>}
     {messagesHost && createPortal(transitionRows.map(row => {
       const onset = row.metal?.onset ? row.metal : null;
       if (!onset) return null;

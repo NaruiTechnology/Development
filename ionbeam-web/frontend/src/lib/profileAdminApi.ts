@@ -25,6 +25,7 @@ interface ProfileEquipment {
 }
 
 export const PROFILE_DELETED_EVENT = "ionbeam:profile-deleted";
+export const PROFILE_SAVE_REQUEST_EVENT = "ionbeam:profile-save-request";
 
 const base = "/api/admin/iobeam/profile-data";
 
