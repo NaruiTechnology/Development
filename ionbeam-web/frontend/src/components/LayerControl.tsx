@@ -17,7 +17,7 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 
 export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
   zoom, onZoomChange, scaleExtentUM,
-  busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, saveAction, imageExpanded, imageCardId, onToggleImage}: {
+  busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, resetDisabled = false, saveAction, imageExpanded, imageCardId, onToggleImage}: {
   image: string | null;
   captureStatus: string;
   onFrameActivity: (active: boolean) => void;
@@ -35,6 +35,7 @@ export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
   hardware: boolean;
   onEnabledChange: (value: boolean) => void;
   onReset: () => void;
+  resetDisabled?: boolean;
   saveAction?: ReactNode;
   filmstrip: FrameStripProps;
   imageExpanded?: boolean;
@@ -76,7 +77,7 @@ export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
         {adjustment && <span>{adjustment}</span>}
         {hardware && <strong>{t("processing.customPatterns.recessLocked")}</strong>}
       </div>}
-      <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy} onClick={onReset}>
+      <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy || resetDisabled} onClick={onReset}>
         <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
       </button>
       {saveAction}

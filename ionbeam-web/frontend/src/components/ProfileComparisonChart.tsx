@@ -316,7 +316,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
   const [recessEnabled, setRecessEnabled] = useState(false);
-  const [recessEdited, setRecessEdited] = useState(false);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   const selectedPass = useRef<{scope: string; pass: number} | null>(null);
@@ -332,7 +331,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setTargetIndex(target);
     setRecessPercent(saved?.percent ?? 35);
     setRecessEnabled(target === restored && saved?.enabled === true);
-    setRecessEdited(!!savedSeries && !saved);
   }, [savedSeries, boundaries, endpoint]);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
   const firstLiveSample = liveSamples[0];
@@ -528,7 +526,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
   const hasSelectedBoundary = selectedBoundary !== undefined;
   const canPreview = hasSelectedBoundary || !!rowPreview;
-  const savingRecess = savedSeries !== null && recessEdited && hasSelectedBoundary;
+  const selectedBoundarySample = selectedBoundary ? savedSamples[selectedBoundary.index] : undefined;
+  const selectedBoundaryKey = selectedBoundarySample ? profileTransitionSampleKey(selectedBoundarySample) : undefined;
+  const savedRecess = savedSeries?.recess;
+  const savingRecess = savedSeries !== null && hasSelectedBoundary && (
+    recessPercent !== (savedRecess?.percent ?? 35) || recessEnabled !== (savedRecess?.enabled === true) ||
+    (!!savedRecess && selectedBoundaryKey !== savedRecess.target));
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
   const canSave = hasScope && !pending && !busy &&
     (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
@@ -1475,7 +1478,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       }
       setSavedAvailable(true);
       setSavedLiveSeries(liveSeries ?? null);
-      setRecessEdited(false);
       window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, {detail: endpoint}));
       setSavedSeries(persisted);
       setSavedDepthStep(persisted.replayDepth?.step ?? null);
@@ -1518,6 +1520,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     disabled={!canSave} onClick={() => void saveProfile()}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
       : <><Icon name="database" />{t(profileCreation && savedSeries ? "recipes.update" : "processing.customPatterns.profileSave")}</>}
+  </button>;
+  const recessSaveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
+    disabled={!canSave || !savingRecess} onClick={() => void saveProfile()}>
+    {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
+      : <><Icon name="database" />{t("processing.customPatterns.profileSave")}</>}
   </button>;
   return <>
     {confirmProfileOverride && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={event => {
@@ -1563,7 +1570,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }), messagesHost)}
     {profileCreation ? <div className="profile-gray__actions profile-gray__controller profile-gray__creation">
       {profileTitle}
-      {saveAction}
     </div> : <fieldset className="profile-gray__layer-profile">
       <legend>
         {profileTitle}
@@ -1603,7 +1609,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
                   setBrowsingFrames(true);
                   const pass = boundary?.pass;
                   selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
-                  setRecessEdited(true);
                   if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
                 }}>
                 <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
@@ -1675,11 +1680,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           }}
           scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
           busy={busy || (!selectedBoundary && !activeRow)} percent={recessPercent} passes={recessPasses}
-          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value); setRecessEdited(true);}}
+          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value);}}
           enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}
-          onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value); setRecessEdited(true);}}
-          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setRecessEnabled(false); setRecessEdited(true);}}
-          saveAction={saveAction}
+          onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value);}}
+          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setRecessEnabled(false);}}
+          resetDisabled={recessPercent === 35 && !recessEnabled}
+          saveAction={recessSaveAction}
         />}
       </>}
       </div>
