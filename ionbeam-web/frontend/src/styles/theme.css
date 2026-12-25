@@ -8740,28 +8740,6 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .pattern-parameters-card__pass-readout output { display: inline-flex; min-width: 68px; min-height: 26px; align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--c-accent) 58%, var(--c-border)); border-radius: 999px; color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 12%, var(--c-bg)); font: inherit; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1; box-shadow: inset 0 1px 0 color-mix(in srgb, white 8%, transparent); }
 .pattern-parameters-card__step .field > label { white-space: nowrap; font-size: 9px; }
 .pattern-parameters-card__step--loops { flex-basis: 45px; min-width: 45px; max-width: 45px; }
-.pattern-parameters-card__step--repeat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  flex-basis: 52px;
-  min-width: 52px;
-  max-width: 52px;
-}
-.pattern-parameters-card__step--repeat > span {
-  min-height: 11px;
-  white-space: nowrap;
-  color: var(--c-text-muted);
-  font-size: 9px;
-  line-height: 11px;
-}
-.pattern-parameters-card__step--repeat .number-stepper {
-  width: 52px;
-  grid-template-columns: minmax(0, 1fr) 18px;
-}
-.pattern-parameters-card__step--repeat .number-stepper__buttons { width: 18px; }
-.pattern-parameters-card__step--repeat .number-stepper__input { padding-inline: 4px; font-size: 11px; }
 .pattern-parameters-card__step--start-metal {
   display: flex;
   flex-direction: column;
@@ -9184,6 +9162,43 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   background: var(--c-bg-deep);
 }
 .custom-pattern-delete-dialog { width: min(440px, calc(100vw - 32px)); }
+.profile-data-delete-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--c-border-soft);
+}
+.profile-data-delete-dialog__footer .btn {
+  min-width: 102px;
+  min-height: 36px;
+  justify-content: center;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.profile-data-delete-dialog__cancel {
+  background: var(--c-bg-elev-2);
+  border-color: var(--c-border);
+  color: var(--c-text);
+}
+.profile-data-delete-dialog__cancel:hover:not(:disabled) {
+  background: var(--c-btn-hover);
+  border-color: var(--c-accent);
+}
+.profile-data-delete-dialog__confirm {
+  background: var(--c-danger);
+  border-color: var(--c-danger);
+  color: var(--c-bg);
+}
+.profile-data-delete-dialog__confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-danger) 86%, var(--c-bg));
+  border-color: var(--c-danger);
+}
+.profile-data-delete-dialog__confirm:focus-visible {
+  outline: 2px solid var(--c-danger);
+  outline-offset: 2px;
+}
 
 .custom-patterns-card { margin: 0; }
 .custom-patterns-card .card__collapse-btn { margin-inline-start: auto; }

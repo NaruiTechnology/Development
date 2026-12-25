@@ -96,8 +96,26 @@ export function ProfileDataGrid() {
   };
   const remove = () => {
     if (!deleteTarget || busy) return;
+    const target = deleteTarget;
     void run(async () => {
-      await profileAdminApi.remove(deleteTarget);
+      try {
+        await profileAdminApi.remove(target);
+      } catch (error) {
+        // A stale grid can submit a revision for a profile that was already
+        // deleted in another database session. Refresh before reporting it.
+        const latest = await profileAdminApi.list().catch(() => null);
+        if (latest) {
+          setData(latest);
+          const current = latest.profiles.find(profile => profile.region === target.region &&
+            profile.equipmentId === target.equipmentId && profile.technologyNode === target.technologyNode);
+          if (!current) {
+            setDeleteTarget(null);
+            return;
+          }
+          setDeleteTarget(current);
+        }
+        throw error;
+      }
       setDeleteTarget(null);
       await reload();
     });
@@ -185,7 +203,7 @@ export function ProfileDataGrid() {
     </div>}
 
     {deleteTarget && <div className="equipment-edit-backdrop" role="presentation">
-      <div className="modal custom-pattern-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="profile-data-delete-title">
+      <div className="modal custom-pattern-delete-dialog profile-data-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="profile-data-delete-title">
         <div className="modal__header"><div className="modal__title" id="profile-data-delete-title">
           {t("settings.admin.profileData.delete")}
         </div></div>
@@ -195,11 +213,11 @@ export function ProfileDataGrid() {
             region: deleteTarget.region, equipment: deleteTarget.equipmentName, node: deleteTarget.technologyNode,
           })}
         </div>
-        <div className="modal__footer">
-          <button type="button" className="btn btn--cancel" disabled={busy} onClick={closeDelete}>
+        <div className="modal__footer profile-data-delete-dialog__footer">
+          <button type="button" className="btn profile-data-delete-dialog__cancel" disabled={busy} onClick={closeDelete}>
             <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
           </button>
-          <button type="button" className="btn btn--warn" disabled={busy} onClick={remove}>
+          <button type="button" className="btn profile-data-delete-dialog__confirm" disabled={busy} onClick={remove}>
             <Icon name="trash" /> {t("settings.admin.customPatterns.delete")}
           </button>
         </div>

@@ -27,7 +27,7 @@ import {
   type RingRoi,
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
-import { setExposureRepeat, setProfileExpanded, setStartMetal, type ExposureState } from "../store/exposureSlice";
+import { setProfileExpanded, setStartMetal, type ExposureState } from "../store/exposureSlice";
 import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
@@ -297,7 +297,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   // while a pattern is exposed; subscribing to the whole slice re-rendered every card and its profile plot.
   const exposurePhase = useAppSelector(s => s.exposure.phase);
   const viewBusy = useAppSelector(s => s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning");
-  const exposureRepeat = useAppSelector(s => s.exposure.repeat);
   const startMetal = useAppSelector(s => s.exposure.startMetal);
   const analysisExpanded = useAppSelector(s => s.exposure.profileExpandedKey === spec.key);
   const exposing = useAppSelector(s => s.exposure.activeStepIds.some(id => id.startsWith(`${spec.key}:`)));
@@ -450,23 +449,6 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
                   onChange={value => dispatch(setPatternParameter({ key: spec.key, name: p.name, value }))} />}
               </div>
             ))}
-            <label className="pattern-parameters-card__step pattern-parameters-card__step--repeat">
-              <span>{t("processing.exposure.repeat")}</span>
-              <NumberStepperInput
-                value={exposureRepeat}
-                min={1}
-                max={1000}
-                step={1}
-                inputMode="numeric"
-                ariaLabel={t("processing.exposure.repeat")}
-                disabled={disabled || ["preparing", "running", "paused", "stopping"].includes(exposurePhase)}
-                onValueChange={value => {
-                  const repeat = Number(value);
-                  if (Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 1000)
-                    dispatch(setExposureRepeat(repeat));
-                }}
-              />
-            </label>
             <label className="pattern-parameters-card__step pattern-parameters-card__step--start-metal">
               <span>{t("processing.profileCreation.startMetal")}</span>
               <select className="select" aria-label={`${caption}: ${t("processing.profileCreation.startMetal")}`}
