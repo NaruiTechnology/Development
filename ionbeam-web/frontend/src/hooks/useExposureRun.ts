@@ -791,6 +791,12 @@ export function useExposureRun() {
       const profileExposure = captureProfile && plannedEntries.length === 1 ? plannedEntries[0].node.exposure : undefined;
       // Unknown stack: no assumed Sr or technology-node depth. Record nominal exposure only.
       const profileDosePerPass = profileExposure?.plan.dosePerPass ?? null;
+      // A single-footprint profile can persist a nominal depth when the selected
+      // material has a calibrated removal rate. Multi-step runs have no one
+      // depth-per-pass value, so keep those samples explicitly unknown.
+      const profileDepthPerPassNM = profileDosePerPass !== null &&
+        profileExposure?.removalRate !== undefined && profileExposure.removalRate > 0
+        ? profileDosePerPass * profileExposure.removalRate * 1000 : null;
       if (virtualSpecimen && (!profileExposure || profileDosePerPass === null || !Number.isFinite(profileDosePerPass) || profileDosePerPass <= 0))
         throw new Error("Simulation endpoint requires one footprint with a known positive dose per pass.");
       const millingConfig = new Map<string, {geometry: ReturnType<typeof millingPreviewGeometry>; referenceKey:string; aggregate:boolean; lattices:LatticeRequest[]; resolution:number}>();
@@ -1121,7 +1127,8 @@ export function useExposureRun() {
           completedProfilePasses++;
           if (virtualSpecimen && profileKey) {
             const {measurement, frame, image, imageData, imageWidth, imageHeight} = virtualSpecimen.measure(completedProfilePasses, endpointConfig.passesPerFrame);
-            recordFixtureSample({pass: completedProfilePasses, estimatedDepthNM: null,
+            recordFixtureSample({pass: completedProfilePasses,
+              estimatedDepthNM: profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
               cumulativeDose: completedProfilePasses * profileDosePerPass!, fixtureImage: {name: image, data: imageData, width: imageWidth, height: imageHeight}, ...measurement});
             const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
             endpointState = simulationEndpointStep(endpointConfig, endpointState, samples, completedProfilePasses);
@@ -1129,7 +1136,9 @@ export function useExposureRun() {
             if (endpointState.result === "target") break exposureCycles;
             if (endpointState.result === "guard") throw new Error("Simulation endpoint dose guard reached without a confirmed gray boundary.");
           } else if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, processDone))
-            await captureProfile(pass, null, alignment?.correction?.dac,
+            await captureProfile(pass,
+              profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
+              alignment?.correction?.dac,
               profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
@@ -1159,6 +1168,52 @@ export function useExposureRun() {
       simulationOnly.current = false;
       profileAnalyzer?.terminate();
       await pendingStop.current;
+      // Capture frames are written as they are acquired. Save the corresponding
+      // measurements and dose in the profile document too, so the next page load
+      // can render the run and derive depth later if material calibration arrives.
+      if (snapshot.status.defaults?.is_production === true && !replayPattern && profileKey && profilePattern) {
+        try {
+          await profileAnalysisQueue;
+          const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
+          if (samples.some(sample => "pass" in sample)) {
+            const query = new URLSearchParams({equipmentId: String(profileEquipment), region: profileRegion,
+              technologyNode: profileNode ?? ""});
+            const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
+            const existingResponse = await fetch(endpoint, {headers: scanAuthHeaders(),
+              signal: AbortSignal.timeout(15_000)});
+            if (!existingResponse.ok) throw new Error(`Could not load saved profile before updating it: HTTP ${existingResponse.status}`);
+            const existingDocument = (await existingResponse.json().catch(() => null))?.document;
+            const document: Record<string, unknown> = {samples, patternKey: profilePattern};
+            const validKeys = new Set(samples.map(sample => "pass" in sample ? `pass:${sample.pass}` : `frame:${sample.replayIndex}`));
+            if (existingDocument && typeof existingDocument === "object" && !Array.isArray(existingDocument)) {
+              const saved = existingDocument as Record<string, unknown>;
+              const zoom = saved.layerProfileZoom;
+              if (zoom && typeof zoom === "object" && !Array.isArray(zoom)) {
+                const kept = Object.fromEntries(Object.entries(zoom).filter(([key, value]) =>
+                  validKeys.has(key) && typeof value === "number"));
+                if (Object.keys(kept).length) document.layerProfileZoom = kept;
+              }
+              const recess = saved.recess as {target?: unknown} | undefined;
+              if (recess && typeof recess.target === "string" && validKeys.has(recess.target)) document.recess = recess;
+              const controller = saved.controller as {target?: unknown} | undefined;
+              if (controller && typeof controller.target === "string" && validKeys.has(controller.target))
+                document.controller = controller;
+            }
+            const response = await fetch(endpoint, {
+              method: "PUT", headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
+              signal: AbortSignal.timeout(15_000), body: JSON.stringify(document),
+            });
+            if (!response.ok) {
+              const reply = await response.json().catch(() => null);
+              throw new Error(reply?.error ? `HTTP ${response.status}: ${reply.error}` : `HTTP ${response.status}`);
+            }
+          }
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.error("[profile] Could not save captured profile measurements", detail);
+          failure ??= `Profile measurements could not be saved to the database: ${detail}`;
+        }
+      }
       failure ??= stopError.current;
       dispatch(exposureFinished({phase: failure ? "error" : cancelled.current ? "stopped" : "completed", error: failure ?? undefined}));
       socket.current?.close(); socket.current = null;

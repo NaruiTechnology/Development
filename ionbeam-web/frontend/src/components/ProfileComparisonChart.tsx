@@ -498,7 +498,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const usingRecipe = enteredDepthStep === null && recipeStep !== null;
   const depthNM = (sample?: ProfileSample) => {
     if (!sample) return null;
-    if ("pass" in sample) return sample.estimatedDepthNM ?? null;
+    if ("pass" in sample) {
+      if (sample.estimatedDepthNM != null) return sample.estimatedDepthNM;
+      // Persisted cumulative dose lets a previously uncalibrated run acquire
+      // an estimated depth as soon as a material removal rate is available.
+      const removalRate = Number(rate ?? profile?.parameters.removalRate);
+      const estimated = sample.cumulativeDose != null && removalRate > 0
+        ? sample.cumulativeDose * removalRate * 1000 : null;
+      return estimated !== null && Number.isFinite(estimated) ? estimated : null;
+    }
     if (sample.recordedDepthNM != null) return sample.recordedDepthNM;
     if (sample.replayIndex === 0) return startDepth;
     if (!depthStep.trim()) return null;
@@ -989,10 +997,16 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     // Stretch the current run's visible window over the same width as the saved reference.
     const liveX = (index: number) => plotX(index, livePlotSamples.length);
     const y = (v: number) => {
-      const a = Math.min(Math.abs(v), range);
+      const a = normalized ? Math.abs(v) : Math.min(Math.abs(v), range);
       const fraction = normalized && fine ? (a <= 0.5 ? a : 0.5 + (a - 0.5) / 15) : a / range;
       return 166 - Math.sign(v) * 46 * fraction;
     };
+    const positiveBarRange = Math.max(1, ...[...saved, ...live].map(value =>
+      value != null && value > 0 ? Math.abs(y(value) - 166) : 0));
+    const negativeBarRange = Math.max(1, ...[...saved, ...live].map(value =>
+      value != null && value < 0 ? Math.abs(y(value) - 166) : 0));
+    const plotAxisTop = 12;
+    const plotAxisBottom = 212;
     const ratioFor = (sample: ProfileSample) => profileMetalContrast(sample, metalRatio)?.ratio;
     const showRatios = normalized && [...savedPlotSamples, ...livePlotSamples].some(row => ratioFor(row) != null);
     const ratioHeight = showRatios ? (savedSeries && hasLiveSamples ? 43 : 28) : 0;
@@ -1026,14 +1040,20 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             : isSaved ? "#ff6969" : "#49baff";
           const cx = pointX(index);
           const cy = y(value);
+          const signedOffset = Math.abs(cy - 166);
+          const scaledBarY = value > 0
+            ? 166 - signedOffset * (166 - plotAxisTop) / positiveBarRange
+            : value < 0 ? 166 + signedOffset * (plotAxisBottom - 166) / negativeBarRange : 166;
+          const halvePinkBar = normalized ? color === colors[3] : isSaved;
+          const barY = halvePinkBar ? 166 + (scaledBarY - 166) * 0.5 : scaledBarY;
           return <g key={index}>
-            <rect x={cx - width / 2} y={Math.min(cy, 166)} width={width}
-              height={Math.max(1, Math.abs(cy - 166))} fill={color} fillOpacity={both && isSaved ? 0.75 : 1}>
+            <rect x={cx - width / 2} y={Math.min(barY, 166)} width={width}
+              height={Math.max(1, Math.abs(barY - 166))} fill={color} fillOpacity={both && isSaved ? 0.75 : 1}>
               <title>{`${sampleName(rows[index])} · ${signed(value)}`}</title>
             </rect>
             {step >= (both ? 76 : 32) && magnitude >= (normalized ? 0 : range * 0.25) &&
               <text className="profile-gray__marker-values profile-gray__delta" style={{color}} textAnchor="middle" x={cx}
-                y={cy + (value > 0 ? (cy < 133 ? 11 : -4) : (cy > 199 ? -4 : 11))}>
+                y={barY + (value > 0 ? (barY < 133 ? 11 : -4) : (barY > 199 ? -4 : 11))}>
                 {normalized ? (value > 0 ? "+" : "") + value.toFixed(2) : signed(value)}</text>}
           </g>;
         })}
@@ -1107,7 +1127,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             jumpBefore: number(row.previousContrastJump), jumpAfter: number(row.contrastJump),
             depthBefore: formatDepth(row.previousDepthNM), depthAfter: formatDepth(row.depth)},
         )}`}</title>
-        <path d={`M${pointX} 12V212`} />
+        <path d={`M${pointX} ${plotAxisTop}V${plotAxisBottom}`} />
         <circle cx={pointX} cy={pointY} r={3} />
         {showLabel && <text className="profile-gray__marker-values" x={pointX} y={pointY < 27 ? pointY + 14 : pointY - 8}
           textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>}
@@ -1124,8 +1144,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const right = pointX(index);
         if (right <= left) return null;
         return <g key={label(row)} className="profile-gray__metal-window">
-          <rect x={left} y={12} width={right - left} height={200} />
-          <line x1={left} x2={right} y1={12} y2={12} />
+          <rect x={left} y={plotAxisTop} width={right - left} height={plotAxisBottom - plotAxisTop} />
+          <line x1={left} x2={right} y1={plotAxisTop} y2={plotAxisTop} />
         </g>;
       });
     const metalRail = (rows: MetalRow[], pointX: (index: number) => number, railY: number,
@@ -1143,7 +1163,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           {rows[index + 1]?.metal?.metalLike && !rows[index + 1]?.metal?.onset && <line className="profile-gray__metal-span"
             x1={cx} x2={pointX(index + 1)} y1={railY} y2={railY} />}
           {metal.onset ? <>
-            <line className="profile-gray__metal-guide" x1={cx} x2={cx} y1={railY} y2={212} />
+            <line className="profile-gray__metal-guide" x1={cx} x2={cx} y1={railY} y2={plotAxisBottom} />
             <path className="profile-gray__metal-diamond"
               d={`M${cx} ${railY - 5}l5 5l-5 5l-5 -5Z`} />
             {sample === annotation?.sample && <text className="profile-gray__metal-label"
@@ -1174,13 +1194,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const frames = run.first === run.last ? sampleId(first) : `${sampleId(first)}–${sampleId(last)}`;
         return <g key={`${run.layer}-${run.first}`} className={`profile-gray__layer-band profile-gray__layer-band--${run.layer.toLowerCase()}`}>
           <title>{`${name} · ${frames}`}</title>
-          <rect className="profile-gray__layer-fill" x={left} y={12} width={right - left} height={200}
+          <rect className="profile-gray__layer-fill" x={left} y={plotAxisTop} width={right - left} height={plotAxisBottom - plotAxisTop}
             fill={run.layer === LayerType.DummyM ? `url(#${bandId}-dummy)` : undefined} />
         </g>;
       });
     };
-    const chipWidth = Math.max(26, 12 + String(frame).length * 7);
+    const frameDepth = depthNM(previewSample);
+    const chipDepth = frameDepth === null ? "Dep:—" : `Dep:${formatDepth(frameDepth)}nm`;
+    const chipWidth = Math.max(26, 12 + String(frame).length * 7, 10 + chipDepth.length * 5.5);
     const plotTop = hasMetal ? -20 : 0;
+    const viewBoxTop = plotTop;
+    const viewBoxBottom = Math.max(246 + ratioHeight + extraHeight,
+      plotAxisBottom + ratioHeight + extraHeight + 34);
     const liveTransitionMarkers = livePlotSamples.flatMap((sample, index) => {
       const absoluteIndex = livePlotStart + index;
       const candidate = "pass" in sample ? liveCandidatesByPass.get(sample.pass) : undefined;
@@ -1192,12 +1217,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       return [<g key={`live-${label(sample)}`} className={markerClass(transition.kind)}
         data-confirmed={transition.confirmed}>
         <title>{`${label(sample)} · ${markerLabel(transition.kind)} · ${evidenceLabel(transition)}`}</title>
-        <path d={`M${pointX} 12V212`} />
+        <path d={`M${pointX} ${plotAxisTop}V${plotAxisBottom}`} />
         <circle cx={pointX} cy={pointY} r={3.5} />
       </g>];
     });
     return (
-      <svg viewBox={`0 ${plotTop} ${plotWidth} ${246 + ratioHeight + extraHeight - plotTop}`}
+      <svg viewBox={`0 ${viewBoxTop} ${plotWidth} ${viewBoxBottom - viewBoxTop}`}
         style={canPan ? {cursor: "grab", userSelect: "none"} : undefined}
         onPointerDown={event => {
           if (!canPan || event.pointerType !== "mouse" || event.button !== 0) return;
@@ -1260,7 +1285,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             const tick = sequence ? `${prefix} · ${sequence})` : `${prefix})`;
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
               aria-label={tick}>
-              <line x1={position} x2={position} y1={212} y2={transition ? 219 : 216} />
+              <line x1={position} x2={position} y1={plotAxisBottom} y2={plotAxisBottom + (transition ? 7 : 4)} />
               {labels.has(index) && <text x={position} y={frameLabelY}
                 transform={angled ? `rotate(-30 ${position} ${frameLabelY})` : undefined}
                 textAnchor="middle">{sequence
@@ -1369,18 +1394,22 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               browseFrame(next);
             }}
             style={{transform: `translateX(${x(plotCursorIndex - start)}px)`}}>
-            {canSlide && <rect x={-9} y={3} width={18} height={215} fill="transparent" />}
-            <line y1={12} y2={104} vectorEffect="non-scaling-stroke" />
-            <line y1={120} y2={212} vectorEffect="non-scaling-stroke" />
+            {canSlide && <rect x={-9} y={3} width={18} height={plotAxisBottom - 3} fill="transparent" />}
+            <line y1={plotAxisTop} y2={166} vectorEffect="non-scaling-stroke" />
+            <line y1={166} y2={plotAxisBottom} vectorEffect="non-scaling-stroke" />
             <g className="profile-gray__frame-chip" transform="translate(0 112)">
-              <rect x={-chipWidth / 2} y={-8} width={chipWidth} height={16} rx={5}
+              <title>{`${t("processing.customPatterns.profileFrame", {frame})} · ${chipDepth}`}</title>
+              <rect x={-chipWidth / 2} y={-14} width={chipWidth} height={28} rx={5}
                 fill="none" stroke="lawngreen" vectorEffect="non-scaling-stroke" />
-              <text x={0} y={0} textAnchor="middle" dominantBaseline="central"
+              <text x={0} y={-6} textAnchor="middle" dominantBaseline="central"
                 fill="lawngreen" stroke="#102017" strokeWidth={2} paintOrder="stroke"
                 fontSize={11} fontWeight={700}>{frame}</text>
+              <text className="profile-gray__chip-depth" x={0} y={7} textAnchor="middle" dominantBaseline="central"
+                fill="#dfff8f" stroke="#102017" strokeWidth={1.25} paintOrder="stroke"
+                fontSize={8} fontWeight={700}>{chipDepth}</text>
             </g>
             <path d="M-4 7H4L0 13Z" />
-            <circle cy={212} r={3} />
+            <circle cy={plotAxisBottom} r={3} />
           </g>
         )}
       </svg>
