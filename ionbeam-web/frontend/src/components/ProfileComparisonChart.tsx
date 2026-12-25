@@ -311,7 +311,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [rowPreview, setRowPreview] = useState<{key: string; phase: string} | null>(null);
   const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
-  const [previewFrame, setPreviewFrame] = useState<number | null>(null);
+  const [previewFrame, setPreviewFrame] = useState<number | null>(1);
   const [savedImageExpanded, setSavedImageExpanded] = useState(true);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
@@ -326,7 +326,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       ? boundaries.findIndex(boundary => boundary.pass === selectedPass.current?.pass) : -1;
     const restored = saved && savedSeries ? boundaries.findIndex(boundary =>
       profileTransitionSampleKey(savedSeries.samples[boundary.index]) === saved.target) : -1;
-    const target = kept >= 0 ? kept : restored >= 0 ? restored : boundaries.length ? 0 : null;
+    const target = kept >= 0 ? kept : restored >= 0 ? restored : null;
     setRowPreview(null);
     setTargetIndex(target);
     setRecessPercent(saved?.percent ?? 35);
@@ -380,7 +380,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const saved = await loadSavedProfile({endpoint, headers: scanAuthHeaders()}, controller.signal);
         if (controller.signal.aborted) return;
         setSavedAvailable(!!saved?.samples.length);
-        setPreviewFrame(null);
+        setPreviewFrame(1);
         setSavedSeries(saved);
         setSavedDepthStep(saved?.replayDepth?.step ?? null);
       } catch (error) {
@@ -525,7 +525,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
   const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
   const hasSelectedBoundary = selectedBoundary !== undefined;
-  const canPreview = hasSelectedBoundary || !!rowPreview;
+  const canPreview = savedSamples.length > 0;
   const selectedBoundarySample = selectedBoundary ? savedSamples[selectedBoundary.index] : undefined;
   const selectedBoundaryKey = selectedBoundarySample ? profileTransitionSampleKey(selectedBoundarySample) : undefined;
   const savedRecess = savedSeries?.recess;
@@ -648,7 +648,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const embeddedImage = linkedCapture?.embeddedImage;
   const storedFrame = linkedCapture?.frame;
   const [frameActive, setFrameActive] = useState(false);
-  const showFrameSpinner = frameActive || (!!captureKey && loadedCapture?.key !== captureKey);
+  const showFrameSpinner = canPreview && (frameActive || (!!captureKey && loadedCapture?.key !== captureKey));
   const captureImage = loadedCapture?.key === captureKey ? loadedCapture?.image ?? null : null;
   const captureBounds = loadedCapture?.key === captureKey ? loadedCapture?.bounds : undefined;
   const captureStatus = captureKey
@@ -1509,18 +1509,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     <p>{t("processing.customPatterns.profileRulesYamlNote")}</p>
     <pre className="profile-rules-yaml" tabIndex={0}>{LAYER_RULE_YAML}</pre>
   </>;
-  const profileTitle = <>
-    <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>
-    <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
-      ariaLabel={t("processing.customPatterns.profileRulesYaml")}>
-      {yamlReference}
-    </HelpPopover>
-  </>;
-  const saveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
-    disabled={!canSave} onClick={() => void saveProfile()}>
-    {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
-      : <><Icon name="database" />{t(profileCreation && savedSeries ? "recipes.update" : "processing.customPatterns.profileSave")}</>}
-  </button>;
+  const profileTitle = <span className="card__title">{t("processing.customPatterns.profileGrayAnalysis")}</span>;
   const recessSaveAction = <button type="button" className={`btn btn--primary profile-gray__controller-save-btn${saving ? " profile-gray__controller-save-btn--saving" : profileSaveStatus ? ` profile-gray__controller-save-btn--${profileSaveStatus}` : ""}`}
     disabled={!canSave || !savingRecess} onClick={() => void saveProfile()}>
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
@@ -1570,7 +1559,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }), messagesHost)}
     {profileCreation ? <div className="profile-gray__actions profile-gray__controller profile-gray__creation">
       {profileTitle}
-    </div> : <fieldset className="profile-gray__layer-profile">
+    </div> : (loadingInitialPlot || savedSeries !== null || savedAvailable === true) && <fieldset className="profile-gray__layer-profile">
       <legend>
         {profileTitle}
         {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
@@ -1585,7 +1574,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       </legend>
       <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
       <div className="profile-gray__actions profile-gray__controller">
-      {boundaries.length === 0 && !transitionOptions.length ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
+      {!canPreview && boundaries.length === 0 && !transitionOptions.length ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
         <div className="profile-gray__target-row">
           <div className="profile-gray__target">
             <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
@@ -1685,11 +1674,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value);}}
           onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setRecessEnabled(false);}}
           resetDisabled={recessPercent === 35 && !recessEnabled}
-          saveAction={recessSaveAction}
+          saveAction={savingRecess ? recessSaveAction : undefined}
         />}
       </>}
       </div>
-      {!canPreview && <footer className="profile-gray__actions profile-gray__footer">{saveAction}</footer>}
       </div>
     </fieldset>}
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">

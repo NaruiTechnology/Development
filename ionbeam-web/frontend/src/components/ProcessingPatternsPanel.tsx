@@ -161,6 +161,7 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
   const processing = useAppSelector((s) => s.processing);
   const { specs, instances, activeKey } = processing;
   const advanced = usePatternTableTab() === "custom";
+  const profileExpandedKey = useAppSelector(s => s.exposure.profileExpandedKey);
   const profileTest = useAppSelector(s => profileTestEnabled(s.settings.draft ?? s.settings.source,
     s.status.defaults?.is_production));
   const field = useAppSelector(s => s.scan.roi);
@@ -221,10 +222,13 @@ export function ProcessingPatternCards({ disabled, enableDisabled = disabled }: 
     group.push(spec);
     groups.set(typeKey, group);
   }
+  const displayedKey = activeKey ?? profileExpandedKey;
+  const displayedType = displayedKey ? instances[displayedKey]?.typeKey ?? displayedKey : null;
+  const displayedGroups = displayedType ? [...groups.entries()].filter(([typeKey]) => typeKey === displayedType) : [];
   return <PatternActions>
     {limitMessage && <p className="patterns-card__status patterns-card__status--error" role="alert">{limitMessage}</p>}
     {totalLimitMessage && <p className="patterns-card__status patterns-card__status--error" role="alert">{totalLimitMessage}</p>}
-    {[...groups.entries()].map(([typeKey, group]) => <PatternInstanceCards key={typeKey}
+    {displayedGroups.map(([typeKey, group]) => <PatternInstanceCards key={typeKey}
       typeKey={typeKey} specs={group} instances={instances} activeKey={activeKey}
       countInvalid={Boolean(totalLimitMessage)} disabled={disabled || viewLocked}
       enableDisabled={enableDisabled || viewLocked} onEnabledChange={setEnabled} />)}

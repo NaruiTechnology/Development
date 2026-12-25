@@ -33,11 +33,12 @@ export function loadFrameImage(capture: Capture, query: string, signal?: AbortSi
 
 async function readFrameImage({snapshot, embeddedImage, replayImage, frame: storedFrame}: Capture,
   query: string) {
+  const signal = AbortSignal.timeout(15_000);
   let image = snapshot?.image ?? embeddedImage;
   let bounds = snapshot?.bounds, note = "";
   if (storedFrame) {
     const response = await fetch(apiUrl(`/api/processing/profile-history/frames/${storedFrame.id}?${query}&runId=${storedFrame.runId}`),
-      {headers: scanAuthHeaders(), cache: "force-cache"});
+      {headers: scanAuthHeaders(), cache: "force-cache", signal});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const stored = await response.json();
     image = stored.image;
@@ -46,7 +47,7 @@ async function readFrameImage({snapshot, embeddedImage, replayImage, frame: stor
   }
   if (!image && replayImage) {
     const response = await fetch(apiUrl(`/api/processing/profile-images/${encodeURIComponent(replayImage)}`),
-      {headers: scanAuthHeaders(), cache: "force-cache"});
+      {headers: scanAuthHeaders(), cache: "force-cache", signal});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const blob = await response.blob();
     image = await new Promise<string>((resolve, reject) => {
