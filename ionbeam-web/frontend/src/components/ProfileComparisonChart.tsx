@@ -997,7 +997,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     // Stretch the current run's visible window over the same width as the saved reference.
     const liveX = (index: number) => plotX(index, livePlotSamples.length);
     const y = (v: number) => {
-      const a = normalized ? Math.abs(v) : Math.min(Math.abs(v), range);
+      const a = Math.min(Math.abs(v), range);
       const fraction = normalized && fine ? (a <= 0.5 ? a : 0.5 + (a - 0.5) / 15) : a / range;
       return 166 - Math.sign(v) * 46 * fraction;
     };
@@ -1044,8 +1044,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           const scaledBarY = value > 0
             ? 166 - signedOffset * (166 - plotAxisTop) / positiveBarRange
             : value < 0 ? 166 + signedOffset * (plotAxisBottom - 166) / negativeBarRange : 166;
-          const halvePinkBar = normalized ? color === colors[3] : isSaved;
-          const barY = halvePinkBar ? 166 + (scaledBarY - 166) * 0.5 : scaledBarY;
+          const halvePinkBar = !normalized && isSaved;
+          const barY = normalized ? cy : halvePinkBar
+            ? 166 + (scaledBarY - 166) * 0.5 : scaledBarY;
+          const markerY = normalized
+            ? cy + (value > 0 ? (cy < 133 ? 11 : -4) : (cy > 199 ? -4 : 11))
+            : barY + (value > 0 ? (barY < 133 ? 11 : -4) : (barY > 199 ? -4 : 11));
           return <g key={index}>
             <rect x={cx - width / 2} y={Math.min(barY, 166)} width={width}
               height={Math.max(1, Math.abs(barY - 166))} fill={color} fillOpacity={both && isSaved ? 0.75 : 1}>
@@ -1053,7 +1057,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             </rect>
             {step >= (both ? 76 : 32) && magnitude >= (normalized ? 0 : range * 0.25) &&
               <text className="profile-gray__marker-values profile-gray__delta" style={{color}} textAnchor="middle" x={cx}
-                y={barY + (value > 0 ? (barY < 133 ? 11 : -4) : (barY > 199 ? -4 : 11))}>
+                y={markerY}>
                 {normalized ? (value > 0 ? "+" : "") + value.toFixed(2) : signed(value)}</text>}
           </g>;
         })}
