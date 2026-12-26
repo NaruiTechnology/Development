@@ -83,9 +83,9 @@ const pitch = 144;
 const PRELOAD_RADIUS = 5;
 export interface FrameStripProps {
   samples: readonly ProfileSample[]; first: number; selected: number; captures: ReadonlyMap<string, Capture>;
-  query: string; onSelect: (frame: number) => void;
+  query: string; onSelect: (frame: number) => void; labelForFrame?: (frame: number) => string;
 }
-export function FrameStrip({samples, first, selected, captures, query, children, onSelect, onScrollActivity}:
+export function FrameStrip({samples, first, selected, captures, query, children, onSelect, labelForFrame, onScrollActivity}:
   FrameStripProps & {children: ReactNode; onScrollActivity: () => void}) {
   const {t} = useTranslation();
   const strip = useRef<HTMLDivElement>(null);
@@ -135,7 +135,7 @@ export function FrameStrip({samples, first, selected, captures, query, children,
           }}>
           {active ? children
             : <Thumbnail capture={capture} query={query} />}
-          {t("processing.customPatterns.profileFrame", {frame})}
+          {labelForFrame?.(frame) ?? t("processing.customPatterns.profileFrame", {frame})}
         </button>;
       })}
     </div>

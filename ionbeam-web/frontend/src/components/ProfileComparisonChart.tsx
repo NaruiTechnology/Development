@@ -1661,7 +1661,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
           {!profileCreation && millingMode && activeRow.pass !== undefined ? ` · ${t("processing.customPatterns.profileStopAt", {pass: activeRow.pass, boundary: activeRow.pass, recess: 0})}` : ""}</small>}
         {canPreview && <LayerControl key={selectedBoundary?.pass ?? "preview"}
           filmstrip={{samples: savedSamples, first: firstFrameIndex, selected: frame,
-            onSelect: browseFrame, captures, query: query.toString()}}
+            onSelect: browseFrame, captures, query: query.toString(),
+            labelForFrame: frameIndex => "Frame " + frameIndex + " · " + formatDepth(depthNM(savedSamples[firstFrameIndex + frameIndex - 1])) + " nm"}}
           imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
           onToggleImage={() => setSavedImageExpanded(value => !value)}
           image={captureImage} captureStatus={captureStatus} onFrameActivity={setFrameActive}
