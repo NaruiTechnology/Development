@@ -9395,6 +9395,9 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   line-height: 1.3;
 }
 .profile-gray__layer-profile {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin: 0 0 8px;
   padding: 0;
@@ -9423,7 +9426,12 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 }
 .profile-gray__layer-profile > legend > .card__collapse-btn { margin-left: auto; }
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
-.profile-gray__layer-profile-body { clear: both; padding: 8px; }
+.profile-gray__layer-profile-body {
+  clear: both;
+  padding: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+}
 .profile-gray__footer { align-items: center; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--c-border); }
 .profile-gray__controller {
   align-items: center;
@@ -9517,7 +9525,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .layer-control__saved-title .icon { width: 16px; height: 16px; flex: 0 0 16px; transition: transform .15s ease; }
 .layer-control__saved-title[aria-expanded="true"] { border-bottom: 1px solid var(--c-border); }
 .layer-control__saved-title[aria-expanded="false"] .icon { transform: rotate(-90deg); }
-.layer-control__saved-card > div:not(.layer-control__saved-title) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 12px 0; }
+.layer-control__saved-card > div:not(.layer-control__saved-title) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 0 0 12px; }
 
 .profile-gray__controller-fields {
   display: grid;
@@ -9556,6 +9564,20 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .profile-gray__controller-fields .btn { min-width: 0; padding: 3px 4px; font-size: 9px; white-space: nowrap; }
 .profile-gray__controller-reset-btn { width: 58px; }
 .profile-gray__controller-save-btn { width: 54px; justify-self: end; margin-inline-start: auto; }
+.layer-control__recess-controls .profile-gray__controller-reset-btn,
+.layer-control__recess-controls .profile-gray__controller-save-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 84px;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.layer-control__recess-controls .profile-gray__controller-save-btn { justify-self: end; margin-inline-start: auto; }
 .profile-gray__creation .profile-gray__controller-save-btn {
   margin-inline-start: auto;
   width: auto;
@@ -9974,7 +9996,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   display: grid;
   min-width: 0;
   margin: 4px 0 0;
-  padding: 6px;
+  padding: 6px 0 6px 6px;
   gap: 6px;
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
@@ -10118,28 +10140,28 @@ dialog.calibration-save:not([open]) { display: none; }
 /* Saved image captions and readouts */
 .layer-control__saved-card .layer-control__zoom,
 .layer-control__saved-card .layer-control__scale-field,
-.layer-control__saved-card .recess-toggle,
-.layer-control__saved-card .profile-gray__controller-fields > label > span,
-.layer-control__saved-card .recess-summary > span:first-child {
+.layer-control__recess-controls .recess-toggle,
+.layer-control__recess-controls > label > span,
+.layer-control__recess-controls .recess-summary > span:first-child {
   color: color-mix(in srgb, var(--c-accent) 55%, var(--c-text));
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
 }
-.layer-control__saved-card .profile-gray__controller-fields > label[title] > span {
+.layer-control__recess-controls > label[title] > span {
   cursor: help;
   text-decoration: underline dotted color-mix(in srgb, currentColor 50%, transparent);
   text-underline-offset: 3px;
 }
 .layer-control__saved-card .layer-control__image > small[role="status"],
-.layer-control__saved-card .recess-summary {
+.layer-control__recess-controls .recess-summary {
   color: color-mix(in srgb, var(--c-text) 65%, var(--c-text-dim));
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.layer-control__saved-card output,
-.layer-control__saved-card .recess-summary strong {
+.layer-control__recess-controls output,
+.layer-control__recess-controls .recess-summary strong {
   color: var(--c-text);
   font-size: 12px;
   font-weight: 600;

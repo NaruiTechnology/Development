@@ -17,7 +17,7 @@ function profileScaleBar(extentUM: number | null, pixelWidth: number) {
 
 export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
   zoom, onZoomChange, scaleExtentUM,
-  busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, resetDisabled = false, saveAction, imageExpanded, imageCardId, onToggleImage}: {
+  busy, percent, passes, onPercentChange, enabled, dose, adjustment, effective, hardware, onEnabledChange, onReset, hasValueChanges, showRecessControls, saveAction, imageExpanded, imageCardId, onToggleImage}: {
   image: string | null;
   captureStatus: string;
   onFrameActivity: (active: boolean) => void;
@@ -35,7 +35,8 @@ export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
   hardware: boolean;
   onEnabledChange: (value: boolean) => void;
   onReset: () => void;
-  resetDisabled?: boolean;
+  hasValueChanges: boolean;
+  showRecessControls: boolean;
   saveAction?: ReactNode;
   filmstrip: FrameStripProps;
   imageExpanded?: boolean;
@@ -51,16 +52,18 @@ export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
       <div id={imageCardId} hidden={!imageExpanded}>
         {imageExpanded && <ProfileImage onFrameActivity={onFrameActivity} filmstrip={filmstrip} image={image} status={captureStatus}
           zoom={zoom} onZoomChange={onZoomChange} scaleExtentUM={scaleExtentUM} />}
-        <div className="profile-gray__controller-fields">
-          <div className="recess-switch">
-            <label className="checkbox vacuum-switch app-switch recess-toggle">
-              <input type="checkbox" role="switch" disabled={busy} checked={enabled}
-                onChange={event => onEnabledChange(event.target.checked)} />
-              <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
-              {t("processing.customPatterns.recessEnable")}
-            </label>
-            <RecessHelp />
-          </div>
+      </div>
+    </section>
+    {showRecessControls && <section className="profile-gray__controller-fields layer-control__recess-controls" aria-label={t("processing.customPatterns.recessEnable")}>
+      <div className="recess-switch">
+        <label className="checkbox vacuum-switch app-switch recess-toggle">
+          <input type="checkbox" role="switch" disabled={busy} checked={enabled}
+            onChange={event => onEnabledChange(event.target.checked)} />
+          <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+          {t("processing.customPatterns.recessEnable")}
+        </label>
+        <RecessHelp />
+      </div>
       <label title={hint}><span>{t("processing.customPatterns.profileRecessPercent")}</span> <NumberStepperInput className="profile-gray__controller-spinner" ariaLabel={t("processing.customPatterns.profileRecessPercent")}
         value={percent} disabled={disabled} resetOnBlur min={0} max={100}
         onValueChange={value => {
@@ -71,19 +74,17 @@ export function LayerControl({filmstrip, onFrameActivity, image, captureStatus,
       <label title={hint}><span>{t("processing.customPatterns.profileRecessPasses")}</span>
         <output aria-disabled={disabled} aria-label="#Ex_Passes">{enabled ? passes ?? "—" : "—"}</output></label>
       <label title={hint}><span>Dose (nC/µm²)</span>
-        <output aria-disabled={disabled} aria-label="Dose (nC/µm²)">{enabled && dose != null ? dose.toFixed(3) : "—"}</output></label>
+        <output aria-disabled={disabled} aria-label="Dose (nC/µm²)">{enabled && dose != null ? dose.toFixed(2) : "—"}</output></label>
       {enabled && <div className="recess-summary" role="status">
-        <span>{t("processing.customPatterns.recessEffective")} <strong>{effective == null ? "—" : Number(effective.toFixed(4)) + "%"}</strong></span>
+        <span>{t("processing.customPatterns.recessEffective")} <strong>{effective == null ? "—" : effective.toFixed(1) + "%"}</strong></span>
         {adjustment && <span>{adjustment}</span>}
         {hardware && <strong>{t("processing.customPatterns.recessLocked")}</strong>}
       </div>}
-      <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy || resetDisabled} onClick={onReset}>
+      {hasValueChanges && <button type="button" className="btn profile-gray__controller-reset-btn" disabled={busy} onClick={onReset}>
         <Icon name="refresh" />{t("processing.customPatterns.profileReset")}
-      </button>
+      </button>}
       {saveAction}
-        </div>
-      </div>
-    </section>
+    </section>}
   </div>;
 }
 

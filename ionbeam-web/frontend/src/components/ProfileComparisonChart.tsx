@@ -315,7 +315,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [savedImageExpanded, setSavedImageExpanded] = useState(true);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
   const [recessPercent, setRecessPercent] = useState(35);
-  const [recessEnabled, setRecessEnabled] = useState(false);
+  const [recessRequested, setRecessEnabled] = useState(false);
   const query = new URLSearchParams({equipmentId: String(equipmentId), region, technologyNode: technologyNode ?? ""});
   const endpoint = apiUrl(`/api/processing/profile-history?${query}`);
   const selectedPass = useRef<{scope: string; pass: number} | null>(null);
@@ -327,19 +327,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const restored = saved && savedSeries ? boundaries.findIndex(boundary =>
       profileTransitionSampleKey(savedSeries.samples[boundary.index]) === saved.target) : -1;
     const target = kept >= 0 ? kept : restored >= 0 ? restored : null;
-    setRowPreview(null);
+    const restoreRow = target === null && saved?.target;
+    setRowPreview(restoreRow ? {key: restoreRow, phase: "saved"} : null);
     setTargetIndex(target);
     setRecessPercent(saved?.percent ?? 35);
-    setRecessEnabled(target === restored && saved?.enabled === true);
+    setRecessEnabled((target === restored || !!restoreRow) && saved?.enabled === true);
   }, [savedSeries, boundaries, endpoint]);
   const liveSamples = liveSeries?.samples ?? NO_SAMPLES;
   const firstLiveSample = liveSamples[0];
   const savedSamples = savedSeries?.samples ?? NO_SAMPLES;
   const hasLiveSamples = liveSamples.length > 0;
   const hasProfileData = hasLiveSamples || savedSamples.length > 0 || savedAvailable === true;
-  useEffect(() => {
-    setLayerProfileCollapsed(!hasProfileData);
-  }, [hasProfileData]);
   const series = savedSeries ?? liveSeries;
   const allSamples = series?.samples ?? NO_SAMPLES;
   const sampleIndex = useMemo(() => new Map(allSamples.map((sample, index) =>
@@ -368,6 +366,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const profileSaving = useAppSelector(s => s.exposure.profileSaving);
   const pending = loadingInitialPlot || saving || profileSaving;
   const [message, setMessage] = useState<{text: string; error?: true} | null>(null);
+  const hasMessageError = Boolean(message?.error);
+  useEffect(() => {
+    setLayerProfileCollapsed(!(hasProfileData || endpointAvailable || hasMessageError));
+  }, [hasProfileData, endpointAvailable, hasMessageError]);
   useEffect(() => {
     if (!hasScope) return;
     let activeRequest: AbortController | undefined;
@@ -524,17 +526,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     `${chartId}-metal-${"replayIndex" in sample ? sample.replayIndex : sample.pass}`;
   const savingMaterials = savedSeries !== null && Object.keys(savedMaterials).length > 0;
   const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
-  const hasSelectedBoundary = selectedBoundary !== undefined;
   const canPreview = savedSamples.length > 0;
-  const selectedBoundarySample = selectedBoundary ? savedSamples[selectedBoundary.index] : undefined;
-  const selectedBoundaryKey = selectedBoundarySample ? profileTransitionSampleKey(selectedBoundarySample) : undefined;
-  const savedRecess = savedSeries?.recess;
-  const savingRecess = savedSeries !== null && hasSelectedBoundary && (
-    recessPercent !== (savedRecess?.percent ?? 35) || recessEnabled !== (savedRecess?.enabled === true) ||
-    (!!savedRecess && selectedBoundaryKey !== savedRecess.target));
-  const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
-  const canSave = hasScope && !pending && !busy &&
-    (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
   useEffect(() => {
     const action = profileCreation && hasLiveSamples && liveSeries !== savedLiveSeries && !loadingInitialPlot
       ? (savedSeries ? "update" : "save") : null;
@@ -585,15 +577,6 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       trusted: capture.snapshot.source === "liveview" || capture.snapshot.source === "fixture", snapshot: capture.snapshot});
     return choices;
   }, [savedSeries, liveSeries, runtimeCaptures]);
-  const boundarySample = selectedBoundary && savedSamples[selectedBoundary.index];
-  const layerEnd = targetIndex === null ? undefined :
-    savedSamples[boundaries[targetIndex + 1]?.index ?? savedSamples.length - 1];
-  const passOf = (sample: ProfileSample) => "pass" in sample ? sample.pass : sample.replayIndex;
-  // In simulated PNG profiles one frame represents one pass. A different current
-  // recipe must not rescale the recorded spacing between two target passes.
-  const recessStep = simulatedProfile && replay ? null : recipeStep;
-  const recordedPasses = boundarySample && layerEnd ? recessEquivalentPasses(100,
-    depthNM(boundarySample), depthNM(layerEnd), recessStep, passOf(layerEnd) - passOf(boundarySample)) : null;
   // A live pass 0 is the pre-run baseline. Replay frames are ordered within the saved profile.
   const firstFrameIndex = savedSamples[0] && "pass" in savedSamples[0] && savedSamples[0].pass === 0 ? 1 : 0;
   const frameCount = savedSamples.length - firstFrameIndex;
@@ -828,12 +811,43 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       const frame = frameForIndex(i);
       const available = i >= firstFrameIndex && !!sample;
       const pass = sample ? ("pass" in sample ? sample.pass : sample.replayIndex + 1) : undefined;
-      return {key, phase, value: `${key}:${phase}`, frame, pass, available,
+      return {key, phase, sampleIndex: i, value: `${key}:${phase}`, frame, pass, available,
         label: `${sampleId(row)} · ${measurement} · ${layer || "—"} · ${available ? t("processing.customPatterns.profileFrame", {frame}) : "—"}`};
     });
   }) : [];
   const activeRow = rowPreview && transitionOptions.find(option =>
-    option.key === rowPreview.key && option.phase === rowPreview.phase);
+    rowPreview.phase === "saved"
+      ? option.available && profileTransitionSampleKey(savedSamples[option.sampleIndex]) === rowPreview.key
+      : option.key === rowPreview.key && option.phase === rowPreview.phase);
+  // The picker can point to a measurement before a transition, independently of the filmstrip.
+  const targetSampleIndex = activeRow?.available ? activeRow.sampleIndex : selectedBoundary?.index;
+  const boundarySample = targetSampleIndex === undefined ? undefined : savedSamples[targetSampleIndex];
+  const nextBoundary = targetSampleIndex === undefined ? undefined :
+    boundaries.find(boundary => boundary.index > targetSampleIndex);
+  const layerEnd = savedSamples[nextBoundary?.index ?? savedSamples.length - 1];
+  const hasSelectedBoundary = boundarySample !== undefined;
+  const recessEnabled = hasSelectedBoundary && recessRequested;
+  const selectedBoundaryKey = boundarySample ? profileTransitionSampleKey(boundarySample) : undefined;
+  const savedRecess = savedSeries?.recess;
+  const recessValueChanged = savedSeries !== null && (
+    recessPercent !== (savedRecess?.percent ?? 35) || recessEnabled !== (savedRecess?.enabled === true));
+  const savingRecess = savedSeries !== null && hasSelectedBoundary && (
+    recessValueChanged ||
+    (!!savedRecess && selectedBoundaryKey !== savedRecess.target));
+  const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
+  const canSave = hasScope && !pending && !busy &&
+    (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
+  const passOf = (sample: ProfileSample) => "pass" in sample ? sample.pass : sample.replayIndex;
+  // In simulated PNG profiles one frame represents one pass. A different current
+  // recipe must not rescale the recorded spacing between two target passes.
+  const recessStep = simulatedProfile && replay ? null : recipeStep;
+  const boundaryDepth = depthNM(boundarySample);
+  const layerEndDepth = depthNM(layerEnd);
+  const passSpan = boundarySample && layerEnd ? passOf(layerEnd) - passOf(boundarySample) : 0;
+  const hasUsableDepthSpan = boundaryDepth !== null && layerEndDepth !== null && layerEndDepth > boundaryDepth;
+  const recordedPasses = boundarySample && layerEnd ? recessEquivalentPasses(100,
+    hasUsableDepthSpan ? boundaryDepth : null, hasUsableDepthSpan ? layerEndDepth : null,
+    hasUsableDepthSpan ? recessStep : null, passSpan) : null;
   const trackedBoundaryPass = !profileCreation && millingMode && activeRow?.available && Number.isSafeInteger(activeRow.pass) && activeRow.pass! > 0
     ? activeRow.pass : boundaries[targetIndex ?? -1]?.pass;
   useEffect(() => {
@@ -858,8 +872,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const dwell = entry?.request.lattice?.dwell;
   const hardware = useAppSelector(s => scansUseHardware(s.status.defaults?.is_production, s.status.sessionSimulation));
   // Hardware previews need calibrated live depths. Never infer a physical layer from PNG frame counts.
-  const startNM = depthNM(boundarySample);
-  const endNM = depthNM(layerEnd);
+  const startNM = boundaryDepth;
+  const endNM = layerEndDepth;
   const materialRate = exposure?.removalRate;
   const fullPasses = !hardware ? recordedPasses :
     !replay && startNM !== null && endNM !== null && endNM > startNM && exposure && materialRate && materialRate > 0
@@ -869,6 +883,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const equivalent = schedule?.equivalent ?? (fullPasses === null ? null : fullPasses * recessPercent / 100);
   const recessPasses = !recessEnabled || recessPercent === 0 ? 0 : schedule?.passes ??
     (equivalent === null ? null : Math.ceil(equivalent));
+  const recordedDose = boundarySample && layerEnd && "pass" in boundarySample && "pass" in layerEnd &&
+      boundarySample.cumulativeDose != null && layerEnd.cumulativeDose != null
+    ? Math.max(0, layerEnd.cumulativeDose - boundarySample.cumulativeDose) * recessPercent / 100 : null;
+  const recessDose = schedule?.dose ?? (recessPasses === 0 ? 0 : exposure && equivalent !== null
+    ? equivalent * exposure.plan.dosePerPass : recordedDose);
   const recessEquivalent = recessEnabled && recessPercent > 0 ? equivalent ?? undefined : undefined;
   const adjustment = exposure && schedule && dwell !== undefined && schedule.finalDwell !== null
     ? `${exposure.beamCurrentPA} pA · ${exposure.dwellUS / 1000} → ${Number((exposure.dwellUS * (schedule.finalDwell + 1) / (dwell + 1) / 1000).toPrecision(6))} ms` : "";
@@ -888,7 +907,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, millingTargetPass: transitionStopPass,
       savedTotalPasses,
       recessEnabled,
-      recessEquivalent: transitionStopPass === undefined ? recessEquivalent : undefined,
+      recessEquivalent,
       boundaryPass: stopBoundaryPass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
   }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, selectedBoundary?.pass, stopBoundaryPass, transitionStopPass, savedTotalPasses]);
@@ -1001,11 +1020,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const canSlide = !busy && !profileCreation && canPreview && frameCount > 1;
     const canPan = !busy && allSamples.length > PLOT_WINDOW;
     const plotStart = Math.min(42, plotWidth / 4);
-    const plotEnd = plotWidth - plotStart;
+    // Leave room for the 18px cursor hit area and the final bar.
+    const plotEnd = plotWidth - 9;
+    const fitLabel = (cx: number, halfWidth: number) => Math.min(cx, plotWidth - halfWidth - 2);
     const range = normalized ? 8 : Math.max(1, ...[...saved, ...live].map(v => Math.abs(v ?? 0)),
       ...samples.map(s => corrected ? s.referenceThreshold ?? 0 : 0));
     const levelY = (v: number) => high === low ? 58 : 104 - 92 * (v - low) / (high - low);
-    const plotX = (index: number, count: number) => count <= 1 ? plotWidth / 2 :
+    const plotX = (index: number, count: number) => count <= 1 ? (plotStart + plotEnd) / 2 :
       plotStart + (plotEnd - plotStart) * index / (count - 1);
     const x = (index: number) => plotX(index, samples.length);
     // Stretch the current run's visible window over the same width as the saved reference.
@@ -1030,7 +1051,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {rows.map((row, i) => {
           const ratio = ratioFor(row);
           if (ratio == null || i % stride) return null;
-          return <text key={i} x={plotX(i, rows.length)} y={top}>{ratio.toFixed(2)}</text>;
+          return <text key={i} x={fitLabel(plotX(i, rows.length), 14)} y={top}>{ratio.toFixed(2)}</text>;
         })}
       </g>;
     }
@@ -1070,7 +1091,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               <title>{`${sampleName(rows[index])} · ${signed(value)}`}</title>
             </rect>
             {step >= (both ? 76 : 32) && magnitude >= (normalized ? 0 : range * 0.25) &&
-              <text className="profile-gray__marker-values profile-gray__delta" style={{color}} textAnchor="middle" x={cx}
+              <text className="profile-gray__marker-values profile-gray__delta" style={{color}} textAnchor="middle" x={fitLabel(cx, 26)}
                 y={markerY}>
                 {normalized ? (value > 0 ? "+" : "") + value.toFixed(2) : signed(value)}</text>}
           </g>;
@@ -1083,7 +1104,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     }
     const spacing = (plotEnd - plotStart) / Math.max(1, samples.length - 1);
     const angled = spacing < 84;
-    // Center diagonal labels below the ticks so both ends fit inside the plot margins.
+    const frameLabelX = (index: number) => fitLabel(x(index), 40);
     const frameLabelY = angled ? 251 : 230;
     const extraHeight = angled ? 60 : 0;
     const layerTicks = new Set<number>();
@@ -1095,7 +1116,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const labels = new Set<number>();
     const frameTicks = samples.map((_, index) => index);
     for (const index of [...layerTicks, ...frameTicks]) {
-      if (![...labels].some(other => Math.abs(x(index) - x(other)) < 24)) labels.add(index);
+      if (![...labels].some(other => Math.abs(frameLabelX(index) - frameLabelX(other)) < 24)) labels.add(index);
     }
     const trace = (read: (sample: ProfileSample) => number | null, position = y) => {
       let continuous = false;
@@ -1147,7 +1168,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         )}`}</title>
         <path d={`M${pointX} ${plotAxisTop}V${plotAxisBottom}`} />
         <circle cx={pointX} cy={pointY} r={3} />
-        {showLabel && <text className="profile-gray__marker-values" x={pointX} y={pointY < 27 ? pointY + 14 : pointY - 8}
+        {showLabel && <text className="profile-gray__marker-values" x={fitLabel(pointX, 32)} y={pointY < 27 ? pointY + 14 : pointY - 8}
           textAnchor="middle">{number(row.previousGrayLevel)} → {number(row.grayLevel)}</text>}
       </g>;
     });
@@ -1220,6 +1241,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     const frameDepth = depthNM(previewSample);
     const chipDepth = frameDepth === null ? "Dep:—" : `Dep:${formatDepth(frameDepth)}nm`;
     const chipWidth = Math.max(26, 12 + String(frame).length * 7, 10 + chipDepth.length * 5.5);
+    const cursorX = plotCursorIndex === null ? 0 : x(plotCursorIndex - start);
+    const chipOffset = fitLabel(cursorX, chipWidth / 2) - cursorX;
     const plotTop = hasMetal ? -20 : 0;
     const viewBoxTop = plotTop;
     const viewBoxBottom = Math.max(246 + ratioHeight + extraHeight,
@@ -1281,7 +1304,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               {scale === "percent" ? `${100 * f}%` : number(low + f * (high - low))}
             </text>)}
           </g>
-          <text x={plotWidth / 2} y={241 + ratioHeight + extraHeight} textAnchor="middle">{t(replay
+          <text x={(plotStart + plotEnd) / 2} y={241 + ratioHeight + extraHeight} textAnchor="middle">{t(replay
             ? "processing.customPatterns.profileFrameOrder" : "processing.customPatterns.profilePassOrder")}</text>
         </g>
         {showRatios && <>
@@ -1304,8 +1327,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             return <g key={profileTransitionSampleKey(sample)} className={transition ? "profile-gray__layer-tick" : undefined}
               aria-label={tick}>
               <line x1={position} x2={position} y1={plotAxisBottom} y2={plotAxisBottom + (transition ? 7 : 4)} />
-              {labels.has(index) && <text x={position} y={frameLabelY}
-                transform={angled ? `rotate(-30 ${position} ${frameLabelY})` : undefined}
+              {labels.has(index) && <text x={frameLabelX(index)} y={frameLabelY}
+                transform={angled ? `rotate(-30 ${frameLabelX(index)} ${frameLabelY})` : undefined}
                 textAnchor="middle">{sequence
                   ? <>{prefix} · <tspan className="profile-gray__metal-sequence">{sequence}</tspan>)</>
                   : tick}</text>}
@@ -1411,11 +1434,11 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
               event.stopPropagation();
               browseFrame(next);
             }}
-            style={{transform: `translateX(${x(plotCursorIndex - start)}px)`}}>
+            style={{transform: `translateX(${cursorX}px)`}}>
             {canSlide && <rect x={-9} y={3} width={18} height={plotAxisBottom - 3} fill="transparent" />}
             <line y1={plotAxisTop} y2={166} vectorEffect="non-scaling-stroke" />
             <line y1={166} y2={plotAxisBottom} vectorEffect="non-scaling-stroke" />
-            <g className="profile-gray__frame-chip" transform="translate(0 112)">
+            <g className="profile-gray__frame-chip" transform={`translate(${chipOffset} 112)`}>
               <title>{`${t("processing.customPatterns.profileFrame", {frame})} · ${chipDepth}`}</title>
               <rect x={-chipWidth / 2} y={-14} width={chipWidth} height={28} rx={5}
                 fill="none" stroke="lawngreen" vectorEffect="non-scaling-stroke" />
@@ -1518,172 +1541,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
       : <><Icon name="database" />{t("processing.customPatterns.profileSave")}</>}
   </button>;
-  return <>
-    {confirmProfileOverride && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={event => {
-      if (event.target === event.currentTarget) setConfirmProfileOverride(false);
-    }}>
-      <div className="modal profile-data-delete-dialog" role="alertdialog" aria-modal="true"
-        aria-labelledby={`${chartId}-profile-override-title`}>
-        <div className="modal__header">
-          <div className="modal__title" id={`${chartId}-profile-override-title`}>
-            {t("processing.customPatterns.profileOverrideTitle")}
-          </div>
-        </div>
-        <div className="modal__body">{t("processing.customPatterns.profileOverrideConfirm")}</div>
-        <div className="modal__footer profile-data-delete-dialog__footer">
-          <button type="button" className="btn profile-data-delete-dialog__cancel"
-            onClick={() => setConfirmProfileOverride(false)}>
-            <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
-          </button>
-          <button type="button" className="btn btn--primary"
-            onClick={() => { setConfirmProfileOverride(false); void saveProfile(true); }}>
-            <Icon name="database" /> {t("recipes.update")}
-          </button>
-        </div>
-      </div>
-    </div>}
-    {messagesHost && createPortal(transitionRows.map(row => {
-      const onset = row.metal?.onset ? row.metal : null;
-      if (!onset) return null;
-      const before = row.metalBefore;
-      const nearest = nearestMetalByRatio(onset.ratio, materials);
-      return <section key={profileTransitionSampleKey(row)} className="exposure-lattice-message" role="status">
-        <strong><a className="profile-gray__metal-link" href={`#${transitionId(row)}`}>
-          {t("processing.customPatterns.profileMetalLayer")} · {before
-            ? `${before.name} → ${sampleName(row)}` : sampleName(row)}
-        </a></strong>
-        {before?.contrast && <span>{t("processing.customPatterns.profileMetalRatioChange", {
-          before: metalRatioNumber(before.contrast), after: metalRatioNumber(onset),
-        })}</span>}
-        {before?.depth != null && row.depth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
-          depthInterval(before.depth, row.depth))}</span>}
-        {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
-      </section>;
-    }), messagesHost)}
-    {profileCreation ? <div className="profile-gray__actions profile-gray__controller profile-gray__creation">
-      {profileTitle}
-    </div> : (loadingInitialPlot || savedSeries !== null || savedAvailable === true) && <fieldset className="profile-gray__layer-profile">
-      <legend>
-        {profileTitle}
-        {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
-          ariaLabel={t("processing.customPatterns.profileLoading")} />}
-        <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
-          aria-expanded={!layerProfileCollapsed}
-          aria-label={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
-          title={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
-          onClick={() => setLayerProfileCollapsed(value => !value)}>
-          <Icon name="chevronDown" />
-        </button>
-      </legend>
-      <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
-      <div className="profile-gray__actions profile-gray__controller">
-      {!canPreview && boundaries.length === 0 && !transitionOptions.length ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
-        <div className="profile-gray__target-row">
-          <div className="profile-gray__target">
-            <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
-            <div className="profile-gray__boundary-controls">
-              <select id={`${chartId}-boundary`} className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
-                value={activeRow ? activeRow.value : targetIndex ?? ""}
-                onChange={event => {
-                  const choice = event.target.value;
-                  const option = transitionOptions.find(item => item.value === choice);
-                  if (option) {
-                    if (!option.available) return;
-                    setRowPreview({key: option.key, phase: option.phase});
-                    browseFrame(option.frame);
-                    return;
-                  }
-                  setRowPreview(null);
-                  setProfileSaveStatus(null);
-                  setTargetIndex(choice === "" ? null : Number(choice));
-                  const boundary = choice === "" ? undefined : boundaries[Number(choice)];
-                  setPreviewFrame(null);
-                  setBrowsingFrames(true);
-                  const pass = boundary?.pass;
-                  selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
-                  if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
-                }}>
-                <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
-                {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
-                  {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
-                </option>)}
-                {transitionOptions.length > 0 && <optgroup label={t(!profileCreation && millingMode
-                  ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}>
-                  {transitionOptions.map(option => <option key={option.value} value={option.value}
-                    disabled={!option.available || (!profileCreation && millingMode && (!Number.isSafeInteger(option.pass) || option.pass! <= 0))}>{option.label}</option>)}
-                </optgroup>}
-              </select>
-              <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
-                ariaLabel={t("processing.customPatterns.profileRulesTitle")}>
-                <h3>{t("processing.customPatterns.profileTargetBoundary")}</h3>
-                <p>{t("processing.customPatterns.profileRulesBoundary")}</p>
-                <h3>{t("processing.customPatterns.profileRulesCriteriaTitle")}</h3>
-                <ul>{t("processing.customPatterns.profileRulesCriteria").split("\n").map(line => <li key={line}>{line}</li>)}</ul>
-                <h3>{t("processing.customPatterns.profileLayerType")}</h3>
-                <p>{t("processing.customPatterns.profileRulesLayers")}</p>
-                <h3>{t("processing.customPatterns.profileIntegrity")}</h3>
-                <p>{t("processing.customPatterns.profileRulesChecks")}</p>
-                <h3>{t("processing.customPatterns.profileRulesJsonTitle")}</h3>
-                <p>{t("processing.customPatterns.profileRulesJsonNote")}</p>
-                <pre className="profile-rules-json" tabIndex={0}><code>{JSON.stringify(integrity.example, null, 2)}</code></pre>
-                <p><a className="profile-rules-reference" href="https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html" target="_blank" rel="noopener noreferrer">
-                  {t("processing.customPatterns.profileRulesReference")}
-                </a></p>
-                <p>{t("processing.customPatterns.profileRulesReferenceNote")}</p>
-                {yamlReference}
-              </HelpPopover>
-            </div>
-          </div>
-        <span className="profile-gray__frame-loading" aria-hidden={!showFrameSpinner}
-          style={{visibility: showFrameSpinner ? "visible" : "hidden"}}>
-          <LoadingSpinner inline size={20} ariaLabel="Loading frame" />
-        </span>
-        <label className="profile-gray__preview-frame">
-          <span>{t("processing.customPatterns.profilePreviewFrame")} / {frameCount}</span>
-          <NumberStepperInput className="profile-gray__endpoint-spinner" inputMode="numeric"
-            ariaLabel={t("processing.customPatterns.profilePreviewFrame")} value={frame}
-            min={1} max={frameCount} step={1} resetOnBlur disabled={!canPreview || !frameCount}
-            onValueChange={value => {
-              const next = Number(value);
-              if (!Number.isSafeInteger(next) || next < 1 || next > frameCount) return;
-              browseFrame(next);
-            }} />
-        </label>
-        </div>
-        {!profileCreation && millingMode && stopPass !== undefined && (selectedBoundary || activeRow || stopPass === savedTotalPasses) && <small role="status" className="profile-gray__stop">
-          {t(completed && cursorPass === stopPass
-            ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
-            {pass: stopPass, boundary: targetPass ?? stopPass,
-              recess: recessAddition ?? 0})}
-        </small>}
-        {activeRow && <small role="status">{t(!profileCreation && millingMode
-          ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}
-          {!profileCreation && millingMode && activeRow.pass !== undefined ? ` · ${t("processing.customPatterns.profileStopAt", {pass: activeRow.pass, boundary: activeRow.pass, recess: 0})}` : ""}</small>}
-        {canPreview && <LayerControl key={selectedBoundary?.pass ?? "preview"}
-          filmstrip={{samples: savedSamples, first: firstFrameIndex, selected: frame,
-            onSelect: browseFrame, captures, query: query.toString(),
-            labelForFrame: frameIndex => "Frame " + frameIndex + " · " + formatDepth(depthNM(savedSamples[firstFrameIndex + frameIndex - 1])) + " nm"}}
-          imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
-          onToggleImage={() => setSavedImageExpanded(value => !value)}
-          image={captureImage} captureStatus={captureStatus} onFrameActivity={setFrameActive}
-          zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
-          onZoomChange={zoom => {
-            setProfileSaveStatus(null);
-            if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
-          }}
-          scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
-          busy={busy || (!selectedBoundary && !activeRow)} percent={recessPercent} passes={recessPasses}
-          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value);}}
-          enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null} dose={schedule?.dose ?? (recessPasses === 0 ? 0 : null)} adjustment={adjustment}
-          onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value);}}
-          onReset={() => {setProfileSaveStatus(null); setRecessPercent(35); setRecessEnabled(false);}}
-          resetDisabled={recessPercent === 35 && !recessEnabled}
-          saveAction={savingRecess ? recessSaveAction : undefined}
-        />}
-      </>}
-      </div>
-      </div>
-    </fieldset>}
+  const showController = !profileCreation && (loadingInitialPlot || savedSeries !== null || savedAvailable === true);
+  const hasPlot = samples.length > 0 || savedPlotSamples.length > 0;
+  const showLayerProfileCard = profileCreation || showController || hasPlot || endpointAvailable;
+  const layerProfileDetails = <>
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
       <legend>{t("processing.customPatterns.profileEndpoint")}</legend>
       <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> {t("processing.customPatterns.profileVirtualSpecimen")}</label>
@@ -1934,5 +1795,177 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     </details>}
     {!replay && <small className="profile-gray__depth-note">{t("processing.customPatterns.profileLiveDepthNote")}</small>}
     </figure>}
+  </>;
+  return <>
+    {confirmProfileOverride && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) setConfirmProfileOverride(false);
+    }}>
+      <div className="modal profile-data-delete-dialog" role="alertdialog" aria-modal="true"
+        aria-labelledby={`${chartId}-profile-override-title`}>
+        <div className="modal__header">
+          <div className="modal__title" id={`${chartId}-profile-override-title`}>
+            {t("processing.customPatterns.profileOverrideTitle")}
+          </div>
+        </div>
+        <div className="modal__body">{t("processing.customPatterns.profileOverrideConfirm")}</div>
+        <div className="modal__footer profile-data-delete-dialog__footer">
+          <button type="button" className="btn profile-data-delete-dialog__cancel"
+            onClick={() => setConfirmProfileOverride(false)}>
+            <Icon name="x" /> {t("settings.admin.customPatterns.cancel")}
+          </button>
+          <button type="button" className="btn btn--primary"
+            onClick={() => { setConfirmProfileOverride(false); void saveProfile(true); }}>
+            <Icon name="database" /> {t("recipes.update")}
+          </button>
+        </div>
+      </div>
+    </div>}
+    {messagesHost && createPortal(transitionRows.map(row => {
+      const onset = row.metal?.onset ? row.metal : null;
+      if (!onset) return null;
+      const before = row.metalBefore;
+      const nearest = nearestMetalByRatio(onset.ratio, materials);
+      return <section key={profileTransitionSampleKey(row)} className="exposure-lattice-message" role="status">
+        <strong><a className="profile-gray__metal-link" href={`#${transitionId(row)}`}
+          onClick={() => setLayerProfileCollapsed(false)}>
+          {t("processing.customPatterns.profileMetalLayer")} · {before
+            ? `${before.name} → ${sampleName(row)}` : sampleName(row)}
+        </a></strong>
+        {before?.contrast && <span>{t("processing.customPatterns.profileMetalRatioChange", {
+          before: metalRatioNumber(before.contrast), after: metalRatioNumber(onset),
+        })}</span>}
+        {before?.depth != null && row.depth !== null && <span>{t("processing.customPatterns.profileDepthInterval",
+          depthInterval(before.depth, row.depth))}</span>}
+        {nearest && <span>{t("processing.customPatterns.profileMetalMatch", {material: nearest.caption || nearest.name})}</span>}
+      </section>;
+    }), messagesHost)}
+    {showLayerProfileCard ? <fieldset className="profile-gray__layer-profile">
+      <legend>
+        {profileTitle}
+        {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
+          ariaLabel={t("processing.customPatterns.profileLoading")} />}
+        <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
+          aria-expanded={!layerProfileCollapsed}
+          aria-label={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
+          title={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}
+          onClick={() => setLayerProfileCollapsed(value => !value)}>
+          <Icon name="chevronDown" />
+        </button>
+      </legend>
+      <div className="profile-gray__layer-profile-body" hidden={layerProfileCollapsed}>
+        {showController && <div className="profile-gray__actions profile-gray__controller">
+      {!canPreview && boundaries.length === 0 && !transitionOptions.length ? <small role="status">{t(savedSeries ? "processing.customPatterns.profileNoCandidates" : "processing.customPatterns.profileNoSaved")}</small> : <>
+        <div className="profile-gray__target-row">
+          <div className="profile-gray__target">
+            <label htmlFor={`${chartId}-boundary`}>{t("processing.customPatterns.profileTargetBoundary")}</label>
+            <div className="profile-gray__boundary-controls">
+              <select id={`${chartId}-boundary`} className="select" aria-label={t("processing.customPatterns.profileTargetBoundary")} disabled={busy}
+                value={activeRow ? activeRow.value : targetIndex ?? ""}
+                onChange={event => {
+                  const choice = event.target.value;
+                  const option = transitionOptions.find(item => item.value === choice);
+                  if (option) {
+                    if (!option.available) return;
+                    setProfileSaveStatus(null);
+                    setTargetIndex(null);
+                    selectedPass.current = null;
+                    setRowPreview({key: option.key, phase: option.phase});
+                    browseFrame(option.frame);
+                    return;
+                  }
+                  setRowPreview(null);
+                  setProfileSaveStatus(null);
+                  if (!choice) setRecessEnabled(false);
+                  setTargetIndex(choice === "" ? null : Number(choice));
+                  const boundary = choice === "" ? undefined : boundaries[Number(choice)];
+                  setPreviewFrame(null);
+                  setBrowsingFrames(true);
+                  const pass = boundary?.pass;
+                  selectedPass.current = pass === undefined ? null : {scope: endpoint, pass};
+                  if (choice !== "" && activeReviewOwner) dispatch(closeProfileImageReview(activeReviewOwner));
+                }}>
+                <option value="">{t("processing.customPatterns.profileSelectBoundary")}</option>
+                {boundaries.map((boundary, index) => <option key={boundary.pass} value={index}>
+                  {`${boundaryLabels.get(boundary.pass) ?? `M ${startMetal - index}`} · ${t("processing.customPatterns.profileFrame", {frame: frameForIndex(boundary.index)})}`}
+                </option>)}
+                {transitionOptions.length > 0 && <optgroup label={t(!profileCreation && millingMode
+                  ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}>
+                  {transitionOptions.map(option => <option key={option.value} value={option.value}
+                    disabled={!option.available || (!profileCreation && millingMode && (!Number.isSafeInteger(option.pass) || option.pass! <= 0))}>{option.label}</option>)}
+                </optgroup>}
+              </select>
+              <HelpPopover title={t("processing.customPatterns.profileRulesTitle")}
+                ariaLabel={t("processing.customPatterns.profileRulesTitle")}>
+                <h3>{t("processing.customPatterns.profileTargetBoundary")}</h3>
+                <p>{t("processing.customPatterns.profileRulesBoundary")}</p>
+                <h3>{t("processing.customPatterns.profileRulesCriteriaTitle")}</h3>
+                <ul>{t("processing.customPatterns.profileRulesCriteria").split("\n").map(line => <li key={line}>{line}</li>)}</ul>
+                <h3>{t("processing.customPatterns.profileLayerType")}</h3>
+                <p>{t("processing.customPatterns.profileRulesLayers")}</p>
+                <h3>{t("processing.customPatterns.profileIntegrity")}</h3>
+                <p>{t("processing.customPatterns.profileRulesChecks")}</p>
+                <h3>{t("processing.customPatterns.profileRulesJsonTitle")}</h3>
+                <p>{t("processing.customPatterns.profileRulesJsonNote")}</p>
+                <pre className="profile-rules-json" tabIndex={0}><code>{JSON.stringify(integrity.example, null, 2)}</code></pre>
+                <p><a className="profile-rules-reference" href="https://align-analoglayout.github.io/ALIGN-public/notes/adding_pdk.html" target="_blank" rel="noopener noreferrer">
+                  {t("processing.customPatterns.profileRulesReference")}
+                </a></p>
+                <p>{t("processing.customPatterns.profileRulesReferenceNote")}</p>
+                {yamlReference}
+              </HelpPopover>
+            </div>
+          </div>
+        <span className="profile-gray__frame-loading" aria-hidden={!showFrameSpinner}
+          style={{visibility: showFrameSpinner ? "visible" : "hidden"}}>
+          <LoadingSpinner inline size={20} ariaLabel="Loading frame" />
+        </span>
+        <label className="profile-gray__preview-frame">
+          <span>{t("processing.customPatterns.profilePreviewFrame")} / {frameCount}</span>
+          <NumberStepperInput className="profile-gray__endpoint-spinner" inputMode="numeric"
+            ariaLabel={t("processing.customPatterns.profilePreviewFrame")} value={frame}
+            min={1} max={frameCount} step={1} resetOnBlur disabled={!canPreview || !frameCount}
+            onValueChange={value => {
+              const next = Number(value);
+              if (!Number.isSafeInteger(next) || next < 1 || next > frameCount) return;
+              browseFrame(next);
+            }} />
+        </label>
+        </div>
+        {!profileCreation && millingMode && stopPass !== undefined && (selectedBoundary || activeRow || stopPass === savedTotalPasses) && <small role="status" className="profile-gray__stop">
+          {t(completed && cursorPass === stopPass
+            ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
+            {pass: stopPass, boundary: targetPass ?? stopPass,
+              recess: recessAddition ?? 0})}
+        </small>}
+        {activeRow && <small role="status">{t(!profileCreation && millingMode
+          ? "processing.customPatterns.profileRowMillingTarget" : "processing.customPatterns.profileRowPreview")}</small>}
+        {canPreview && <LayerControl key={selectedBoundary?.pass ?? "preview"}
+          filmstrip={{samples: savedSamples, first: firstFrameIndex, selected: frame,
+            onSelect: browseFrame, captures, query: query.toString(),
+            labelForFrame: frameIndex => "Frame " + frameIndex + " · " + formatDepth(depthNM(savedSamples[firstFrameIndex + frameIndex - 1])) + " nm"}}
+          imageExpanded={savedImageExpanded} imageCardId={`${chartId}-saved-image`}
+          onToggleImage={() => setSavedImageExpanded(value => !value)}
+          image={captureImage} captureStatus={captureStatus} onFrameActivity={setFrameActive}
+          zoom={zoomKey ? layerProfileZoom[zoomKey] ?? 1 : 1}
+          onZoomChange={zoom => {
+            setProfileSaveStatus(null);
+            if (zoomKey) setLayerProfileZoom(current => ({...current, [zoomKey]: zoom}));
+          }}
+          scaleExtentUM={captureBounds ? Math.abs(captureBounds.x_end - captureBounds.x_start) : profileImageScaleUM}
+          busy={busy} percent={recessPercent} passes={recessPasses}
+          onPercentChange={value => {setProfileSaveStatus(null); setRecessPercent(value);}}
+          enabled={recessEnabled} hardware={hardware} effective={schedule?.effective ?? null}
+          dose={recessDose} adjustment={adjustment}
+          onEnabledChange={value => {setProfileSaveStatus(null); setRecessEnabled(value);}}
+          onReset={() => {setProfileSaveStatus(null); setRecessPercent(savedRecess?.percent ?? 35); setRecessEnabled(savedRecess?.enabled === true);}}
+          hasValueChanges={recessValueChanged}
+          showRecessControls={hasSelectedBoundary}
+          saveAction={savingRecess || recessValueChanged ? recessSaveAction : undefined}
+        />}
+      </>}
+        </div>}
+        {layerProfileDetails}
+      </div>
+    </fieldset> : layerProfileDetails}
   </>;
 }
