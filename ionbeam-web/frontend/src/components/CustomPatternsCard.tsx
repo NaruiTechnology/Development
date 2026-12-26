@@ -256,7 +256,7 @@ export function CustomPatternsCard({ children, patternsLoading, exposureActive, 
         <div className="custom-pattern-match-row">
           <div className={`custom-pattern-match-threshold${atMinimum ? " custom-pattern-match-threshold--at-limit" : ""}${matchColorClass}`}>
             <span>{tr("processing.customPatterns.matchThreshold", "Match accuracy")} <output>{matchRangeMin}%–<span className="custom-pattern-match-threshold__upper">{shownUpper}%</span></output></span>
-            <div className="custom-pattern-range-slider" aria-disabled={match.status === "matching"} onClick={rangeAccuracyClick}>
+            <div className={`custom-pattern-range-slider${match.status === "matching" ? " custom-pattern-range-slider--matching" : ""}`} aria-disabled={match.status === "matching"} onClick={rangeAccuracyClick} style={{pointerEvents: match.status === "matching" ? "none" : undefined}}>
               <div className="custom-pattern-range-track" />
               <div className="custom-pattern-range-selected" style={{ left: `${(matchRangeMin - 10) / 90 * 100}%`, right: `${100 - (shownUpper - 10) / 90 * 100}%` }} />
               <div className="custom-pattern-range-ticks" aria-hidden="true">

@@ -28,7 +28,7 @@ import {
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
 import { setProfileExpanded, setStartMetal, type ExposureState } from "../store/exposureSlice";
-import { fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
+import { clearPatternRoi, fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
 import { StairRecipeCard } from "./StepRecipe";
@@ -242,7 +242,7 @@ function PatternInstanceCards({typeKey, specs, instances, activeKey, countInvali
   onEnabledChange: (key: string, enabled: boolean) => void;
 }) {
   const dispatch = useAppDispatch();
-  const {tr} = useTr();
+  const {t, tr} = useTr();
   const [selectedKey, setSelectedKey] = useState(specs[0].key);
   const sorted = [...specs].sort((a, b) => instances[a.key].index - instances[b.key].index);
   const activeSpec = specs.find(spec => spec.key === activeKey);
@@ -259,7 +259,7 @@ function PatternInstanceCards({typeKey, specs, instances, activeKey, countInvali
   return <section className="pattern-instance-group" aria-label={caption}>
     <div className="pattern-instance-group__heading">{caption}</div>
     <div className="pattern-instance-tabs" role="tablist" aria-label={caption}>
-      {sorted.map((spec, i) => <button key={spec.key} type="button" role="tab"
+      {sorted.map((spec, i) => <div key={spec.key} className="pattern-instance-tab"><button type="button" role="tab"
         id={`pattern-instance-tab-${encodeURIComponent(spec.key)}`}
         aria-controls={`pattern-instance-panel-${encodeURIComponent(spec.key)}`}
         aria-selected={selected.key === spec.key} tabIndex={selected.key === spec.key ? 0 : -1}
@@ -271,8 +271,13 @@ function PatternInstanceCards({typeKey, specs, instances, activeKey, countInvali
           if (next < 0) return;
           event.preventDefault();
           select(sorted[next].key);
-          (event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
-        }}>{instances[spec.key].index}</button>)}
+          (event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
+        }}>{instances[spec.key].index}</button>
+        <button type="button" className="pattern-instance-tab__close"
+          aria-label={`${t("help.close")} ${caption} ${instances[spec.key].index}`}
+          disabled={disabled || enableDisabled || !instances[spec.key].roi}
+          onClick={() => dispatch(clearPatternRoi(spec.key))}><Icon name="x" /></button>
+      </div>)}
     </div>
     <div role="tabpanel" id={`pattern-instance-panel-${encodeURIComponent(selected.key)}`}
       aria-labelledby={`pattern-instance-tab-${encodeURIComponent(selected.key)}`}>
