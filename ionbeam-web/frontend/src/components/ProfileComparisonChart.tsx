@@ -722,7 +722,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const layerLabel = (layer: string, metalNumber?: number, expanded = false) => {
     switch (layer) {
       case LayerType.Oxide: return t("processing.customPatterns.profileLayerOxide");
-      case LayerType.DummyM: return t("processing.customPatterns.profileLayerDummyM");
+      case LayerType.DummyM: return expanded ? t("processing.customPatterns.profileLayerDummyMTitle")
+        : t("processing.customPatterns.profileLayerDummyM");
       case LayerType.Via: return expanded ? t("processing.customPatterns.profileLayerViaTitle")
         : t("processing.customPatterns.profileLayerVia");
       case LayerType.Metal: {
@@ -1222,7 +1223,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         const first = samples[run.first], last = samples[run.last];
         const metalNumber = run.layer === LayerType.Metal ? metalNumberForSample(first) : undefined;
         const parent = integrity.parents[start + run.first];
-        const name = parent !== undefined ? `${layerLabel(run.layer)} → M${parent}?` :
+        const name = parent !== undefined ? `${layerLabel(run.layer, undefined, true)} → M${parent}?` :
           layerLabel(run.layer, metalNumber, true);
         const frames = run.first === run.last ? sampleId(first) : `${sampleId(first)}–${sampleId(last)}`;
         return <g key={`${run.layer}-${run.first}`} className={`profile-gray__layer-band profile-gray__layer-band--${run.layer.toLowerCase()}`}>
@@ -1628,7 +1629,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <span aria-hidden="true">○</span> {t("processing.customPatterns.profileRegionalBoundary")}</span>
       {samples.length > 0 && <>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--oxide"><span aria-hidden="true">▮</span> {layerLabel(LayerType.Oxide)}</span>
-        <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym">▦ {layerLabel(LayerType.DummyM)}</span>
+        <span className="profile-gray__layer-legend profile-gray__layer-legend--dummym" title={layerLabel(LayerType.DummyM, undefined, true)}>▦ {layerLabel(LayerType.DummyM)}</span>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--via" title={layerLabel(LayerType.Via, undefined, true)}>▮ {layerLabel(LayerType.Via)}</span>
         <span className="profile-gray__layer-legend profile-gray__layer-legend--metal"><span aria-hidden="true">▮</span> {layerLabel(LayerType.Metal)}</span>
       </>}

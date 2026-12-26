@@ -176,6 +176,19 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/lensLookup.ts',
     'Development/ionbeam-web/frontend/src/lib/patternExposure.ts',
     'Development/ionbeam-web/frontend/src/lib/profileGray.ts',
+    # Ship the executable classifier specification with the implementation.
+    'Development/ionbeam-web/verification/layer-parser/Conformance.lean',
+    'Development/ionbeam-web/verification/layer-parser/Counterexamples.lean',
+    'Development/ionbeam-web/verification/layer-parser/LayerParser.lean',
+    'Development/ionbeam-web/verification/layer-parser/Proofs.lean',
+    'Development/ionbeam-web/verification/layer-parser/README.md',
+    'Development/ionbeam-web/verification/layer-parser/check-profiles.mjs',
+    'Development/ionbeam-web/verification/layer-parser/conformance.test.mjs',
+    'Development/ionbeam-web/verification/layer-parser/counterexamples.test.mjs',
+    'Development/ionbeam-web/verification/layer-parser/export-profiles.sql',
+    'Development/ionbeam-web/verification/layer-parser/lean-toolchain',
+    'Development/ionbeam-web/verification/layer-parser/loadParser.mjs',
+    'Development/ionbeam-web/verification/layer-parser/verify.sh',
     'Development/ionbeam-web/frontend/src/lib/displayLevels.ts',
     'Development/ionbeam-web/frontend/src/lib/sharpenGray.ts',
     'Development/ionbeam-web/frontend/src/lib/liveViewCapture.ts',
@@ -732,6 +745,9 @@ def _tree_copy_ignore_for(rel_tree, src_tree=None):
                 if any(fnmatch.fnmatch(name, pattern) for pattern in base_ignore):
                     ignored.add(name)
                     continue
+                if rel_dir == os.path.join('verification', 'layer-parser') and name.endswith(('.json', '.olean')):
+                    # Local profile exports and Lean build products stay on the developer machine.
+                    ignored.add(name)
                 if name == 'deploy':
                     if rel_dir != 'backend':
                         ignored.add(name)

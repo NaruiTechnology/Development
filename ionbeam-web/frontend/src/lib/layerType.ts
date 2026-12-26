@@ -31,25 +31,32 @@ export function savedLayerType(choice: string | undefined, materials: readonly B
 export function profileLayerTypes(evidence: readonly (ProfileMetalEvidence | null)[]): LayerType[] {
   const layers: LayerType[] = [];
   let layer = LayerType.Oxide;
+  let lastPlane: number | null = null;
   evidence.forEach((item, index) => {
     if (item?.confirmed && (item.onset || item.previousMeasuredIndex === null)) {
-      // A short stripe transition does not establish the dielectric between two planes.
-      let previous = item.stripeAxis && !item.contrastConfirmed ? null : item.previousMeasuredIndex;
-      let crossed = false;
-      while (previous !== null && evidence[previous] && !evidence[previous]!.metalLike) {
-        crossed = true;
-        previous = evidence[previous]!.previousMeasuredIndex;
+      // A stripe-only onset can confirm a plane but cannot establish a Via.
+      if ((!item.stripeAxis || item.contrastConfirmed) && item.previousMeasuredIndex !== null &&
+          evidence[item.previousMeasuredIndex]?.metalLike === false) {
+        // Prefer the last confirmed plane across provisional blips. Before
+        // any confirmed plane the upper bound is the nearest metal-like run.
+        let upper = lastPlane;
+        if (upper === null) {
+          upper = item.previousMeasuredIndex;
+          while (upper !== null && !evidence[upper]?.metalLike)
+            upper = evidence[upper]?.previousMeasuredIndex ?? null;
+        }
+        if (upper !== null) {
+          for (let gap = upper + 1; gap < index; gap++)
+            if (!evidence[gap]?.metalLike) layers[gap] = LayerType.Via;
+        }
       }
-      // Reaching a metal-like sample after crossing measured dielectric means the gap lies between two planes.
-      // Frames without a measurement inside the gap belong to the same via level, so the run stays whole.
-      if (crossed && previous !== null && evidence[previous]?.metalLike)
-        for (let gap = index - 1; gap > previous; gap--) layers[gap] = LayerType.Via;
       layer = LayerType.Metal;
     } else if (item && !item.metalLike) {
       layer = LayerType.Oxide;
-    } else if (item?.onset) {
+    } else if (item && (item.onset || item.previousMeasuredIndex === null)) {
       layer = LayerType.DummyM;
     }
+    if (item && layer === LayerType.Metal) lastPlane = index;
     layers.push(layer);
   });
   return layers;

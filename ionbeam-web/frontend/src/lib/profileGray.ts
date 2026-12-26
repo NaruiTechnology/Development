@@ -428,10 +428,17 @@ export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
   const contrasts = samples.map(sample => profileMetalContrast(sample, minimumRatio));
   const axes = samples.map((_, index) => stripePair(samples, index));
   const confirmed = new Array<boolean>(samples.length);
-  let streak = 0;
+  const contrastConfirmed = new Array<boolean>(samples.length);
+  let streak = 0, brightStreak = 0;
   for (let index = samples.length - 1; index >= 0; index--) {
     const contrast = contrasts[index];
-    if (contrast) streak = contrast.metalLike ? streak + 1 : 0;
+    // A shared stripe supports both measurements. Keep the independent
+    // brightness streak for the stricter Via boundary rule.
+    if (contrast) {
+      brightStreak = contrast.metalLike ? brightStreak + 1 : 0;
+      streak = contrast.metalLike || axes[index - 1] || axes[index] ? streak + 1 : 0;
+    }
+    contrastConfirmed[index] = brightStreak >= 3;
     confirmed[index] = streak >= 3;
   }
   let previous: ProfileMetalEvidence | null = null;
@@ -448,7 +455,7 @@ export function profileMetalEvidenceSeries(samples: readonly ProfileSample[],
     const stripeConfirmed = !!axes[index] && (initial || (onset && previousMeasuredIndex === index - 1));
     const evidence: ProfileMetalEvidence = {...contrast, previousMeasuredIndex, metalLike,
       ...(stripeAxis ? {stripeAxis} : {}),
-      onset, contrastConfirmed: confirmed[index],
+      onset, contrastConfirmed: contrastConfirmed[index],
       confirmed: confirmed[index] || stripeConfirmed};
     previous = evidence;
     previousMeasuredIndex = index;
