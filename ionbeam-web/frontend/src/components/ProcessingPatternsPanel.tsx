@@ -343,8 +343,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
     const gate = state.exposure.profileGates[profileSeriesKey(spec.key, node)];
     if (gate?.status !== "available") return undefined;
     if (gate.stopPass !== undefined) return gate.stopPass;
-    if (gate.recessEnabled) return null;
-    return gate.savedTotalPasses ?? null;
+    return gate.recessEnabled ? null : undefined;
   });
   const displayedPasses = savedProfilePasses === undefined ? plannedPasses : savedProfilePasses;
   if (!instance) return null;
