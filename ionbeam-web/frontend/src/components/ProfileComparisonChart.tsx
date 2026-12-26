@@ -809,7 +809,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       previousDepthNM: previous && "pass" in previous ? previous.estimatedDepthNM : null, ...evidence}];
   });
   const transitionRows = replay ? allSamples.map(plotRow).filter((row, i) => row.transition || row.metal?.onset || layerChanged(i)) :
-    [...(candidates?.map(row => ({...row, depth: row.estimatedDepthNM, ...metalAt(sampleIndex.get(profileTransitionSampleKey(row)) ?? -1)})) ?? []),
+    [...(candidates?.map(row => {
+        const index = sampleIndex.get(profileTransitionSampleKey(row)) ?? -1;
+        return {...row, ...metalAt(index), previousDepthNM: depthNM(allSamples[index - 1]), depth: depthNM(allSamples[index])};
+      }) ?? []),
       ...layerOnsetRows].sort((a, b) => a.pass - b.pass);
   const transitionOptions = savedSeries ? transitionRows.flatMap(row => {
     const key = profileTransitionSampleKey(row);

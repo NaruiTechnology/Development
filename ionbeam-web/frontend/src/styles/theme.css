@@ -9670,9 +9670,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .profile-gray__table thead { position: sticky; top: 0; z-index: 1; background: var(--c-bg-elev); }
 .profile-gray__table thead th > span {
   display: block;
-  max-width: 7ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: none;
   white-space: nowrap;
 }
 .profile-gray__table :is(th, td) { padding: 3px; border-bottom: 1px solid var(--c-border); text-align: center; }
