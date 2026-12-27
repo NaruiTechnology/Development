@@ -144,7 +144,8 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
     node.scrollLeft = (node.scrollWidth - node.clientWidth) / 2;
     node.scrollTop = (node.scrollHeight - node.clientHeight) / 2;
   }, [size, zoomValue]);
-  const width = 120 * zoomValue * (size.width ? size.width / Math.max(size.width, size.height) : 1);
+  const aspect = size.width ? size.width / size.height : 1;
+  const width = `min(${100 * zoomValue}cqw, ${124 * aspect * zoomValue}px)`;
   const scaleBar = size.width > 0 ? profileScaleBar(scaleExtentUM ?? Number(imageWidthUM), size.width) : null;
   const active = scrolling || (!!image && !size.width && !error);
   useEffect(() => {
@@ -159,7 +160,7 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
     <FrameStrip {...filmstrip} onScrollActivity={onScrollActivity}>
       {image ? <div ref={viewport} className="layer-control__viewport"><div className="layer-control__canvas-wrap"
         style={{width}}>
-        <canvas ref={canvas} aria-label="Profile image" style={{width}} />
+        <canvas ref={canvas} aria-label="Profile image" style={{width: "100%"}} />
         {scaleBar && <svg className="layer-control__overlay" viewBox={`0 0 ${size.width} ${size.height}`}>
           <g aria-label={`Scale bar: ${scaleBar.label}`}>
             <path d={`M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 14} h ${scaleBar.pixelWidth} M ${size.width - 14 - scaleBar.pixelWidth} ${size.height - 20} v 6 M ${size.width - 14} ${size.height - 20} v 6`}

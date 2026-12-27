@@ -78,8 +78,10 @@ function Thumbnail({capture, query}: {capture?: Capture; query: string}) {
   return image ? <img src={image} alt="" draggable={false} /> : <span className="frame-strip__pending" aria-hidden="true" />;
 }
 
-// The first and last frames need half a viewport of space to center.
-const pitch = 144;
+const visibleFrames = 3;
+function frameOffset(frame: number, count: number, pitch: number) {
+  return Math.max(0, Math.min(frame - 2, count - visibleFrames)) * pitch;
+}
 const PRELOAD_RADIUS = 5;
 export interface FrameStripProps {
   samples: readonly ProfileSample[]; first: number; selected: number; captures: ReadonlyMap<string, Capture>;
@@ -89,12 +91,24 @@ export function FrameStrip({samples, first, selected, captures, query, children,
   FrameStripProps & {children: ReactNode; onScrollActivity: () => void}) {
   const {t} = useTranslation();
   const strip = useRef<HTMLDivElement>(null);
+  const [pitch, setPitch] = useState(120);
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (!node) return;
+    const resize = () => {
+      if (node.clientWidth) setPitch(node.clientWidth / visibleFrames);
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const [center, setCenter] = useState(selected);
   const count = samples.length - first;
   useLayoutEffect(() => {
-    if (strip.current) strip.current.scrollLeft = (selected - 1) * pitch;
+    if (strip.current) strip.current.scrollLeft = frameOffset(selected, count, pitch);
     setCenter(selected);
-  }, [selected]);
+  }, [selected, count, pitch]);
   useEffect(() => {
     const node = strip.current;
     if (!node) return;
@@ -120,18 +134,18 @@ export function FrameStrip({samples, first, selected, captures, query, children,
     }}
     onScrollCapture={onScrollActivity}
     onScroll={event => {
-      setCenter(Math.round(event.currentTarget.scrollLeft / pitch) + 1);
+      setCenter(Math.round(event.currentTarget.scrollLeft / pitch) + 2);
     }}>
-    <div style={{width: `calc(100% + ${(count - 1) * pitch}px)`, height: 160}}>
+    <div style={{width: count * pitch, height: 160}}>
       {[...new Set([...Array.from({length: end - begin + 1}, (_, offset) => begin + offset), selected])].map(frame => {
         const sample = samples[first + frame - 1];
         const capture = captures.get(`Saved profile:${profileTransitionSampleKey(sample)}`);
         const active = frame === selected;
         return <button key={frame} type="button" aria-pressed={active}
-          style={{left: `calc(50% + ${(frame - 1) * pitch}px)`}}
+          style={{left: (frame - 0.5) * pitch, width: pitch - 4}}
           onClick={() => {
             onSelect(frame);
-            if (strip.current) strip.current.scrollLeft = (frame - 1) * pitch;
+            if (strip.current) strip.current.scrollLeft = frameOffset(frame, count, pitch);
           }}>
           {active ? children
             : <Thumbnail capture={capture} query={query} />}
