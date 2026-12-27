@@ -11,7 +11,7 @@ test("profile creation is opt-in for all patterns and captures the final pass", 
   let renderer;
   try {
     const {shouldCreateProfile, shouldCaptureProfilePass} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
-    const {default: reducer, setProfileCreation, setStartMetal, setProfileCaptureInterval, setExposureRepeat, exposurePreparing,
+    const {default: reducer, setProfileCreation, setProfileGrayFilter, setStartMetal, setProfileCaptureInterval, setExposureRepeat, exposurePreparing,
       exposurePrepared, profileProgressStarted, exposurePassCompleted} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     let state = reducer(undefined, {type: "init"});
@@ -39,6 +39,12 @@ test("profile creation is opt-in for all patterns and captures the final pass", 
     assert.equal(shouldCreateProfile(true, state.profileCreation, "StairCutModel"), true);
     assert.equal(shouldCreateProfile(false, state.profileCreation, "SolidBoxModel"), false);
     state = reducer(state, setProfileCaptureInterval(3));
+    assert.equal(state.profileGrayFilter, false);
+    const filtered = reducer(state, setProfileGrayFilter(true));
+    assert.equal(filtered.profileCaptureInterval, 1);
+    assert.equal(reducer(filtered, setProfileCaptureInterval(2)).profileCaptureInterval, 1);
+    assert.equal(reducer(filtered, setProfileGrayFilter(false)).profileCaptureInterval, 3);
+    assert.equal(reducer(reducer(filtered, exposurePreparing()), setProfileGrayFilter(false)).profileGrayFilter, true);
     assert.deepEqual(Array.from({length: 7}, (_, i) => i + 1).filter(pass =>
       shouldCaptureProfilePass(pass, state.profileCaptureInterval, pass === 7)), [3, 6, 7]);
     state = reducer(state, exposurePreparing());

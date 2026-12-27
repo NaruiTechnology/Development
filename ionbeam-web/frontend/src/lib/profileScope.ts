@@ -55,6 +55,7 @@ export interface ProfileGateState {
   stopPass?: number;
   /** Explicit, operator-selected transition target for a milling stop. */
   millingTargetPass?: number;
+  grayFiltered?: boolean;
   boundaryPass?: number;
   recessEnabled?: boolean;
   recessEquivalent?: number;

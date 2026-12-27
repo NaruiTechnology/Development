@@ -1,10 +1,11 @@
 import {useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
-import { exposureBusy, setProfileCaptureInterval, setProfileCreation } from "../store/exposureSlice";
+import { exposureBusy, setProfileCaptureInterval, setProfileCreation, setProfileGrayFilter } from "../store/exposureSlice";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
+import { ProfileGrayPreview } from "./ProfileGrayPreview";
 import { PatternTechnologyNode } from "./PatternTechnologyNode";
 
 export function PatternProfilePanel({ children, liveViewPanel, imageRecognition, imageRecognitionOpen, onImageRecognitionOpenChange }: {
@@ -14,7 +15,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const [recognitionOpen, setRecognitionOpen] = useState(false);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { profileCreation, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
+  const { profileCreation, profileGrayFilter, profileFilterPreview, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
   const selectedPattern = useAppSelector(s => {
     const key = s.processing.activeKey ?? s.exposure.profileExpandedKey ?? PROFILE_PATTERN_KEY;
     return s.processing.specs.find(spec => spec.key === key) ??
@@ -75,9 +76,22 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
     </section>}
     {liveViewPanel}
     {createProfile && <div className="pattern-profile-panel__interval">
+      <label className="checkbox">
+        <input type="checkbox" checked={profileGrayFilter} disabled={locked}
+          onChange={event => dispatch(setProfileGrayFilter(event.target.checked))} />
+        {t("processing.profileCreation.grayFilter")}
+      </label>
+      <HelpPopover title={t("processing.profileCreation.grayFilter")} ariaLabel={t("processing.profileCreation.grayHelpLabel")}>
+        <p>{t("processing.profileCreation.grayHelp")}</p>
+        <p>{t("processing.profileCreation.grayStats")}</p>
+      </HelpPopover>
+    </div>}
+    {createProfile && profileGrayFilter && profileFilterPreview &&
+      <ProfileGrayPreview preview={profileFilterPreview} />}
+    {createProfile && <div className="pattern-profile-panel__interval">
       <span>{intervalLabel}</span>
       <NumberStepperInput value={profileCaptureInterval} min={1} max={10000} inputMode="numeric"
-        ariaLabel={intervalLabel} disabled={locked} resetOnBlur
+        ariaLabel={intervalLabel} disabled={locked || profileGrayFilter} resetOnBlur
         onValueChange={value => dispatch(setProfileCaptureInterval(Number(value)))} />
       <HelpPopover title={intervalLabel} ariaLabel={t("processing.profileCreation.helpAria")}>
         <p>{t("processing.profileCreation.help")}</p>

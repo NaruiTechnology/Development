@@ -897,14 +897,15 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const recessAddition = !recessEnabled || recessPercent === 0 ? 0 : recessPasses;
   const stopPass = targetPass !== undefined && recessAddition !== null
     ? targetPass + recessAddition : undefined;
+  const grayFiltered = useMemo(() => savedSamples.some(sample => sample.grayFilter !== undefined), [savedSamples]);
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
-    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, stopPass, millingTargetPass: transitionStopPass,
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, grayFiltered, stopPass, millingTargetPass: transitionStopPass,
       recessEnabled,
       recessEquivalent,
       boundaryPass: targetPass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, transitionSignature, stopPass, recessEnabled, recessEquivalent, targetPass, transitionStopPass]);
+  }, [dispatch, scopeKey, gateStatus, grayFiltered, transitionSignature, stopPass, recessEnabled, recessEquivalent, targetPass, transitionStopPass]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
   const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
@@ -1569,6 +1570,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <span aria-hidden="true">◆</span> {t("processing.customPatterns.profileMetalLayer")} · {latestMetalSpan ?? sampleName(latestMetal)}
       </a>}
       <span className="profile-gray__last-sample">{label(samples[samples.length - 1])}</span>
+      {lastPlottedSample?.grayFilter && <span role="status">
+        {lastPlottedSample.grayFilter.mode === "open" ? t("processing.profileCreation.grayOpen") :
+          <>{t(lastPlottedSample.grayFilter.mode === "skip" ? "roi.grayScale.confirm.mode.skip" : "roi.grayScale.confirm.mode.spot")} {lastPlottedSample.grayFilter.threshold}–255</>}
+      </span>}
       {lastPlottedSample && "pass" in lastPlottedSample && lastPlottedSample.cumulativeDose != null &&
         <span>{t("processing.profileCreation.nominalDose")}: {lastPlottedSample.cumulativeDose.toLocaleString(undefined, {maximumSignificantDigits: 4})} nC/µm²</span>}
     </figcaption>
@@ -1925,7 +1930,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             }} />
         </label>
         </div>
-        {!profileCreation && millingMode && stopPass !== undefined && <small role="status" className="profile-gray__stop">
+        {!profileCreation && millingMode && hardware && grayFiltered && <small role="status">
+          {t("processing.profileCreation.grayTarget")}
+        </small>}
+        {!profileCreation && millingMode && !(hardware && grayFiltered) && stopPass !== undefined && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
             ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
             {pass: stopPass, boundary: targetPass ?? stopPass,

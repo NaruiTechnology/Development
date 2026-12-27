@@ -18,7 +18,7 @@ const STRUCTURE_FLOOR_PERCENTILE = 0.1;
 const STRUCTURE_PEAK_PERCENTILE = 0.9;
 /** Weakest metal-to-dielectric brightness ratio accepted when the Materials table has no metal to derive it from (Al versus Si). */
 export const DEFAULT_METAL_RATIO = 1.47;
-const MIN_METAL_RELIEF = 12;
+export const MIN_METAL_RELIEF = 12;
 const MIN_BRIGHT_FRACTION = 0.1;
 const MAX_BRIGHT_FRACTION = 0.9;
 
@@ -46,6 +46,8 @@ export interface ProfileMeasurement extends ProfileContrast {
   regions: ProfileContrast[];
   structure?: ProfileStructure;
   alignmentUnavailable?: true;
+  /** Gray selection actually applied to this pass, absent on unfiltered profiles. */
+  grayFilter?: import("./profileGrayFilter").ProfileFilterAction;
   /** Saved material choices. When omitted, match against the current catalogue. */
   materialMatches?: string[];
   /** Simulation-only fixture used to produce this measurement. */

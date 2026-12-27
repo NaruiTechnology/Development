@@ -48,6 +48,11 @@ export class MillingSpotChanges {
     return this.observeCoordinate(x + y * 16384, value);
   }
 
+  /** Keep ordinal alignment without treating blanked ADC readings as material. */
+  skipCoordinate() {
+    this.observeCoordinate(0xffffffff, 0); // outside the packed 14-bit X/Y range
+  }
+
   observeCoordinate(coordinate: number, value: number): number {
     const current=this.current;
     if (!current) return -1;

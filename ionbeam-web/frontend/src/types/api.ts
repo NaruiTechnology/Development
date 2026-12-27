@@ -122,7 +122,7 @@ export type VectorScanPath =
   | "vertical_serpentine"
   | "horizontal_sawtooth"
   | "horizontal_triangle";
-export type VectorFeedbackMode = "standard" | "adaptive_gray_feedback";
+export type VectorFeedbackMode = "standard" | "adaptive_gray_feedback" | "profile_gray_mask";
 
 export interface VectorPoint {
   x: number;
@@ -165,6 +165,7 @@ export interface VectorRequest {
   output_mode: "SixteenBit" | "EightBit";
   adc_valid: boolean;
   feedback_mode?: VectorFeedbackMode;
+  profile_gray_mask?: {roi: ROIRequest; resolution: number; pixels: string};
   /** Confirmed gray interval in 8-bit UI units (0..255). */
   gray_level_range?: [number, number] | null;
   /** True blanks values inside the range; false blanks values outside it. */
@@ -350,6 +351,7 @@ export interface ServerDefaults {
   milling_drift_registration?: boolean;
   milling_registration_resolutions?: number[];
   exposure_cell_ranges?: boolean;
+  profile_gray_mask?: boolean;
   /** Node proxy keeps one authenticated channel for the whole exposure run. */
   exposure_session_stream?: boolean;
   raster: Record<string, unknown>;

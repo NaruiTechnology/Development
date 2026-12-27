@@ -21,6 +21,36 @@ def shape_from_request(shape):
     return Polygon(tuple((float(x), float(y)) for x, y in shape.points))
 
 
+def _profile_blanking(req):
+    """Map a nominal spot to the nearest actual raster sample before drift translation."""
+    import base64
+    from bisect import bisect_left
+    from .roi_scaling import dac_step
+
+    mask = req.profile_gray_mask
+    roi, size = mask.roi, mask.resolution
+    gray = base64.b64decode(mask.pixels, validate=True)
+    low, high = req.gray_level_range
+    skip = req.gray_level_skipped
+
+    def indices(start, end):
+        # Capture steps are UQ8.8. Midpoint ties go to the earlier pixel.
+        step = dac_step(start, end, size)
+        positions = [int(start) + ((i * step) >> 8) for i in range(size)]
+        midpoints = [(a + b) // 2 for a, b in zip(positions, positions[1:])]
+        return [bisect_left(midpoints, code) for code in range(int(start), int(end) + 1)]
+
+    xs = indices(roi.x_start, roi.x_end)
+    ys = indices(roi.y_start, roi.y_end)
+    left, top = int(roi.x_start), int(roi.y_start)
+
+    def blank(x, y):
+        value = gray[ys[y - top] * size + xs[x - left]]
+        return (low <= value <= high) == skip
+
+    return blank
+
+
 def lattice_stream(req):
     """(points_factory, pass_pixels) for a pattern=lattice request. The factory returns a fresh lazy iterator."""
     from .exposure_lattice import lattice_points, total_points
@@ -29,13 +59,18 @@ def lattice_stream(req):
     lattice = build_lattice(shape, spec.pitch_x, spec.pitch_y, spec.axis)
     end = spec.cell_end if spec.cell_end is not None else lattice.nx * lattice.ny
     count = (end - spec.cell_start) * spec.passes if spec.cell_start or spec.cell_end is not None else total_points(shape, lattice, spec.passes)
+    masked = _profile_blanking(req) if req.profile_gray_mask is not None else None
+
     def points():
         stream = lattice_points(shape, lattice, spec.dwell, spec.passes, spec.cell_start, spec.cell_end)
         dx, dy = spec.dac_offset
-        if not (dx or dy):
+        if not (dx or dy or masked):
             yield from stream
             return
         for x, y, dwell, blank, pass_index in stream:
+            # Preserve sample count/order and any blanks from the pattern.
+            if masked and masked(x, y):
+                blank = True
             yield x + dx, y + dy, dwell, blank, pass_index
 
     return points, max(1, count)
