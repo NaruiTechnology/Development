@@ -7,8 +7,8 @@ The frontend mirrors this in lib/pixelSize.ts (dacCodePitch, selectionZoom).
 """
 from typing import Optional, Tuple
 
-DAC_CODES = 16384  # full DAC range 0..16383, inclusive
-STEP_FRACTION = 256  # the FPGA steps in UQ8.8
+DAC_CODES = 16384
+STEP_FRACTION = 256
 
 
 def roi_span(start: int, end: int) -> int:

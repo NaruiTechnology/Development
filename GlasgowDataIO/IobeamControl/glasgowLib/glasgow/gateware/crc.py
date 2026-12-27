@@ -118,7 +118,7 @@ class ChecksumVerifier(wiring.Component):
                     m.d.sync += buffer.eq(Cat(self.i.p.data, buffer))
                     with m.If(self.i.p.first):
                         m.d.sync += offset.eq(0)
-                    with m.Elif(offset <= length): # saturate at `length + 1`
+                    with m.Elif(offset <= length):
                         m.d.sync += offset.eq(offset + 1)
                     with m.If((offset >= length - 1) & self.i.p.last):
                         m.next = "Last"

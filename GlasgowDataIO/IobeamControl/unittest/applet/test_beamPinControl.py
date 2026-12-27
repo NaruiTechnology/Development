@@ -50,11 +50,9 @@ class BeamPinControlTest(unittest.TestCase):
         sim.run()
 
     def test_beam_selection_blanking_inversion_and_disable_delay(self):
-        # Default: blanked whenever external control is released.
         self._beam_selection(blank_when_released=True)
 
     def test_upstream_release_level_is_still_available(self):
-        # safety.blank_when_released = false restores upstream OBI's "beam on".
         self._beam_selection(blank_when_released=False)
 
     def test_smh_takeover_lock_overrides_host_enable_and_unblank(self):
@@ -113,7 +111,7 @@ class BeamPinControlTest(unittest.TestCase):
             check_blank(released, released)
             await send(ExternalCtrlCommand(True))
             self.assertEqual(value("ibeam_scan_enable"), 3)
-            check_blank(True, True)  # NoBeam
+            check_blank(True, True)
             for beam in (BeamType.Electron, BeamType.Ion):
                 await send(BeamSelectCommand(beam))
                 await send(BlankCommand(False))

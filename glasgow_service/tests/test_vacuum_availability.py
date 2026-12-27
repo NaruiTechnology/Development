@@ -23,7 +23,6 @@ from .test_vacuum import make_config
 async def started_controller(**kwargs) -> VacuumController:
     controller = VacuumController(make_config(simulate=True), **kwargs)
     await controller.start()
-    # Drive polls by hand so the test controls time.
     controller._task.cancel()
     try:
         await controller._task
@@ -76,7 +75,6 @@ def test_transient_device_error_auto_resumes_after_healthy_polls():
             assert not any(p for name, p in powers(controller).items()
                            if name != MECHANICAL_PUMP)
 
-            # Not yet: one poll short of the threshold.
             await healthy_polls(controller, controller.AUTO_RESUME_HEALTHY_POLLS - 1)
             assert controller.status().cascade_latch == LATCH_DEVICE_ERROR
 
@@ -84,7 +82,6 @@ def test_transient_device_error_auto_resumes_after_healthy_polls():
             assert controller.status().cascade_latch is None
             assert controller.status().cascade_stopped is False
 
-            # The cascade advances again, stage by stage, from measured state.
             for name in [pump.name for pump in controller.status().pumps]:
                 for _ in range(3):
                     await controller.set_simulated_read(name, True)
@@ -147,7 +144,6 @@ def test_operator_stop_is_never_auto_resumed():
             await pump_down(controller)
             await controller.stop_non_mechanical()
             assert controller.status().cascade_latch == LATCH_OPERATOR
-            # A device error on top of an operator stop must not downgrade it.
             inject_one_read_error(controller)
             await controller.poll_once()
             assert controller.status().cascade_latch == LATCH_OPERATOR
@@ -171,7 +167,6 @@ def test_no_auto_resume_when_backing_pump_lost_power():
             await pump_down(controller)
             inject_one_read_error(controller)
             await controller.poll_once()
-            # Hardware dropped the backing pump (e.g. expander reset).
             mechanical = controller._states[MECHANICAL_PUMP]
             await controller.gpio.write(mechanical.write, False)
             await healthy_polls(controller, 50)
@@ -192,14 +187,11 @@ def test_latch_priority_never_downgrades():
     controller._latch(LATCH_DEVICE_ERROR)
     controller._latch(LATCH_OPERATOR)
     assert controller.cascade_latch == LATCH_OPERATOR
-    # A plain stop is an operator latch.
     controller._cascade_stopped = False
     controller._cascade_stopped = True
     assert controller.cascade_latch == LATCH_OPERATOR
 
 
-# ------------------------------------------------------------ board mode
-# The production RPi5VacuumIO driver on the emulated rig.
 
 from .test_vacuum_io_board import (  # noqa: E402  (fixtures are used by name)
     isolated_scan_configuration,  # noqa: F401
@@ -214,7 +206,7 @@ def test_board_i2c_glitch_auto_resumes_the_full_cascade(started):
     rig, controller = started
     rig.pi.i2c1.inject_nack(0x21)
     run(controller.poll_once())
-    rig.advance(0.05)                           # relay release time
+    rig.advance(0.05)
     assert controller.status().cascade_latch == LATCH_DEVICE_ERROR
     assert relays(rig)[:4] == [True, False, False, False]
     run(poll(controller, rig, count=controller.AUTO_RESUME_HEALTHY_POLLS + 4))
@@ -225,7 +217,7 @@ def test_board_i2c_glitch_auto_resumes_the_full_cascade(started):
 
 def test_board_keepalive_trip_still_needs_an_operator(started):
     rig, controller = started
-    rig.advance(3.5)                            # control loop stalled
+    rig.advance(3.5)
     assert controller.gpio.check_keepalive()
     rig.advance(0.2)
     run(poll(controller, rig, count=controller.AUTO_RESUME_HEALTHY_POLLS * 3))
@@ -239,7 +231,7 @@ def test_board_keepalive_trip_still_needs_an_operator(started):
 
 def test_board_expander_reset_still_needs_an_operator(started):
     rig, controller = started
-    rig.board.u1._por()                         # brown-out: every output dropped
+    rig.board.u1._por()
     run(poll(controller, rig, count=controller.AUTO_RESUME_HEALTHY_POLLS * 3))
     status = controller.status()
     assert status.cascade_latch is not None
@@ -257,9 +249,6 @@ def test_board_estop_latch_is_safety_and_never_auto_resumes(started):
     assert controller.status().cascade_latch == LATCH_SAFETY
 
 
-# --------------------------------------------------------- executor failover
-# With SBC_REQUIRE_FENCING the SBC only acts for the executor holding a live
-# lease.  Between leaders its own interlocks must still make things safe.
 
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -298,7 +287,7 @@ def test_interlocks_still_de_energize_while_no_executor_holds_a_lease():
     async def scenario():
         controller, authority, clock = await fenced_controller()
         try:
-            clock.t += 10                    # leader died; lease expired
+            clock.t += 10
             turbo = controller._states["TurboVacuumPump"]
             controller._simulation_reads[turbo.name] = False
             await controller.gpio.set_gauge_ready(turbo.read, False)
@@ -320,15 +309,14 @@ def test_a_healthy_lease_gap_changes_nothing_and_is_not_a_device_error():
         controller, authority, clock = await fenced_controller()
         try:
             before = powers(controller)
-            clock.t += 10                    # failover in progress
+            clock.t += 10
             await healthy_polls(controller, 20)
             assert powers(controller) == before
             status = controller.status()
             assert status.cascade_latch is None and status.last_error is None
             assert status.isVacuumSystemReady is True
-            # The new leader takes over without any restart of the cascade.
             authority.accept("exec-b", 2, 5.0)
-            await controller.start()         # what /vacuum/acquire does
+            await controller.start()
             await controller.poll_once()
             assert powers(controller) == before
         finally:
@@ -343,8 +331,6 @@ def test_nothing_is_energized_without_a_lease():
         controller, authority, clock = await fenced_controller()
         try:
             await controller.stop_non_mechanical()
-            # Cascade re-enabled, then the lease is lost before it could
-            # restart anything.
             controller._cascade_stopped = False
             clock.t += 10
             await healthy_polls(controller, 5)

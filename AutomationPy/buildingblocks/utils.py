@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 import sys, os
 import random
 import string
@@ -80,25 +79,25 @@ def GetLocalHostIP():
 def Int2HexString(intVal, with0xprefix=True):
     if with0xprefix:
         return '0x{:02X}'.format(intVal)
-    return '{:02X}'.format(intVal)  # Fixed typo
+    return '{:02X}'.format(intVal)
 
 
 def EscapedHexdecimalConverter(key):
     dic = {u'\\x0d':'\x0d',
-           u'\\x1b': '\x1b',  #escape
+           u'\\x1b': '\x1b',
            u'\\x0a':'\x0a',
-           u'^[A': '\x1b[A',  #up arrow
-           u'^[B': '\x1b[B',  #down arrow
+           u'^[A': '\x1b[A',
+           u'^[B': '\x1b[B',
            u'\\x20':'\x20',
            u'\\x7e':'\x7e',
            u'\\x40': '\x40',
-           u'\\x1b2': '\x1b2',  #F2
-           u'\\x1b0A': '\x1b0A',  #F10
+           u'\\x1b2': '\x1b2',
+           u'\\x1b0A': '\x1b0A',
            u'\\x1b\\x32':'\x1b\x32',
            u'\\x1b\\x01\\x00':'\x1b\x01\x00',
            u'\\x4E':'\x4E',
            u'\\x59':'\x59'}
-    return dic.get(key, None)  # Optimized using get method
+    return dic.get(key, None)
 
 def IdGenerator(size = 32, chars=string.ascii_uppercase + string.digits):
     return ''.join(random.choice(chars) for _ in range(size))

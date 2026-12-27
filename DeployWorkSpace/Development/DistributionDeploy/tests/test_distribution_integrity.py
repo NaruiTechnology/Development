@@ -18,8 +18,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-ROOT = Path(__file__).resolve().parents[1]                # .../DistributionDeploy
-DEVELOPMENT = ROOT.parents[2]                             # repository root
+ROOT = Path(__file__).resolve().parents[1]
+DEVELOPMENT = ROOT.parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -45,7 +45,7 @@ def make_workspace(base):
     """A minimal workspace that satisfies every builder validation."""
     ws = Path(base) / "workspace"
     dev = ws / "Development"
-    real = {   # small real files the builder's own validators read
+    real = {
         "glasgow_service/requirements.txt": DEVELOPMENT / "glasgow_service/requirements.txt",
         "glasgow_service/pyproject.toml": DEVELOPMENT / "glasgow_service/pyproject.toml",
         "glasgow_service/deploy/setup-redis-sentinel.sh": DEVELOPMENT / "glasgow_service/deploy/setup-redis-sentinel.sh",
@@ -57,6 +57,10 @@ def make_workspace(base):
         "secretstore/__init__.py": DEVELOPMENT / "secretstore/__init__.py",
         "secretstore/__main__.py": DEVELOPMENT / "secretstore/__main__.py",
     }
+    verification = Path("ionbeam-web/verification/layer-parser")
+    for source in (DEVELOPMENT / verification).iterdir():
+        if source.is_file() and source.suffix in {".lean", ".mjs", ".md", ".sql", ".sh", ""}:
+            real[str(verification / source.name)] = source
     frontend = Path("ionbeam-web/frontend/src")
     for rel in (
         "App.tsx",
@@ -269,8 +273,6 @@ class BuilderEndToEndTests(unittest.TestCase):
         return extracted
 
     def test_build_is_independent_of_the_working_directory(self):
-        # The historical failure: launched from inside Development/, the build
-        # exited 0 but dropped streamData.json and wrote to a stray folder.
         listings = []
         for cwd in (self.ws, self.ws / "Development", self.other_cwd):
             self.assertEqual(self.build(cwd), 0, cwd)
@@ -333,8 +335,6 @@ class BuilderEndToEndTests(unittest.TestCase):
     def test_unrelated_sibling_directories_are_not_packaged(self):
         self.assertEqual(self.build(self.ws), 0)
         with zipfile.ZipFile(self.archive()) as z:
-            # "secret.py" is the fixture file in the unrelated sibling tree;
-            # Development/secretstore is a legitimate packaged module.
             self.assertFalse([n for n in z.namelist()
                               if "Unrelated" in n or n.endswith("/secret.py") or n == "secret.py"])
 
@@ -537,7 +537,7 @@ class StopGateVerificationTests(unittest.IsolatedAsyncioTestCase):
             state.commandAsyncio = AsyncMock(return_value=True)
             with patch("builtins.print"):
                 await state.DoWork()
-            return state, thread, marker.exists()   # evaluated before cleanup
+            return state, thread, marker.exists()
 
     def valid(self, archive):
         write_manifested_archive(archive, self.MEMBERS)
@@ -661,9 +661,6 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_verification_directly_follows_extraction_and_manifest_is_required(self):
         data = self.payload()
         names = [n for a in data["Actions"] for n in a]
-        # provisionSecrets sits between the stop and the deletion of
-        # DeployRoot: it must harvest credentials from the old installation
-        # and fail the run before that installation is removed.
         self.assertEqual(names[:5], ["stopLocalSystem", "provisionSecrets", "createDeployFolder",
                                      "unzipDistribution", "verifyDistribution"])
         self.assertTrue(data["Deployment"]["RequireDistributionManifest"])

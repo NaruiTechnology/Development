@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 from abc import abstractmethod
 from threading import Thread
 from time import sleep
@@ -43,9 +42,9 @@ class WorkThread(Thread):
 
     def __init__(self):
         super(WorkThread, self).__init__()
-        self._queue = None #Queue()
+        self._queue = None
         self._isTerminated = False
-        self._timeout = 0  # Seconds, 0 = infinite
+        self._timeout = 0
         self._recurringInterval = util.DefaultRecurringInterval
         '''
             NOTE: if the timeout value < 0, the life time for a work thread is infinite
@@ -123,7 +122,6 @@ class WorkThread(Thread):
             return self._shutdownEvent.is_set()
 
     def run(self, verbose=False):
-        # Create ONE persistent loop for this thread's entire lifetime
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         
@@ -141,38 +139,18 @@ class WorkThread(Thread):
                 
                 state = self.StateFactory(state)
                 if state is not None:
-                    # Run the state within the existing persistent loop
                     loop.run_until_complete(state.Execute())
                 else:
                     if verbose:
                         print("No more states to execute. Thread is idle.")
                     self._isTerminated = True                   
                 
-                # Use the loop to sleep asynchronously or use standard sleep
                 time.sleep(self._recurringInterval)
         except Exception as e:
             print(f"Execution Error: {e}")
             self._isTerminated = True
         finally:
-            # Full asyncio shutdown sequence required for Python 3.10+.
-            #
-            # asyncio.create_subprocess_shell() internally uses a
-            # ThreadPoolExecutor whose worker threads are registered with the
-            # threading module as "dummy threads".  If we call loop.close()
-            # without first draining that executor, those dummy threads
-            # outlive the loop and their __del__ fires during interpreter
-            # shutdown when threading module globals are already None --
-            # producing the Python 3.13 TypeError on _DeleteDummyThreadOnDel.
-            #
-            # Correct teardown order:
-            #   1. Cancel any tasks that are still pending.
-            #   2. shutdown_asyncgens()          -- flushes async generators.
-            #   3. shutdown_default_executor()   -- joins the thread pool,
-            #                                       eliminating dummy threads.
-            #   4. Unregister the loop from this thread.
-            #   5. loop.close()                 -- safe now.
             try:
-                # 1. Cancel pending tasks
                 pending = asyncio.all_tasks(loop)
                 if pending:
                     for task in pending:
@@ -180,16 +158,11 @@ class WorkThread(Thread):
                     loop.run_until_complete(
                         asyncio.gather(*pending, return_exceptions=True))
 
-                # 2. Flush async generators
                 loop.run_until_complete(loop.shutdown_asyncgens())
 
-                # 3. Join the internal ThreadPoolExecutor -- this is the
-                #    critical step that prevents the dummy-thread __del__ crash
                 loop.run_until_complete(loop.shutdown_default_executor())
             finally:
-                # 4. Detach from this thread before closing
                 asyncio.set_event_loop(None)
-                # 5. Close
                 loop.close()
 
 

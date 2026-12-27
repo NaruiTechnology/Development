@@ -93,8 +93,6 @@ class installIonbeamNative_state(distributionDeploy_state):
                   .format(type(self).__name__, ", ".join(packages)))
         ok = await self._run(command, timeout)
         if not ok:
-            # apt prints the actual unmet-dependency list on stdout; stderr only
-            # carries the one-line "E: Unmet dependencies" summary.
             stdout = self._stdout.decode(errors="replace") if self._stdout else ""
             self.error("[{}] Qt runtime library installation failed\nstderr:\n{}\nstdout (tail):\n{}"
                        "\nDiagnose on the host with: sudo apt-get --fix-broken install; "

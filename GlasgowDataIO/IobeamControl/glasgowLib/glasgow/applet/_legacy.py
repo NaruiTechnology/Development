@@ -30,13 +30,6 @@ class GlasgowApplet(metaclass=ABCMeta):
     description = "applet description missing"
     required_revision = "A0"
 
-    # TODO: def __init__(self, assembly: AbstractAssembly): # version check
-    #     if isinstance(assembly, HardwareAssembly):
-    #         if assembly.revision < self.required_revision:
-    #             self.logger.warning(f"applet requires a rev{self.required_revision}+ device, "
-    #                                 f"use on a rev{assembly.revision} device is unsupported")
-    #         if self.preview:
-    #             self.logger.warning(f"applet is PREVIEW QUALITY and may CORRUPT DATA")
     def __init__(self):
         if self.preview:
             self.logger.warning(f"applet is PREVIEW QUALITY and may CORRUPT DATA")
@@ -131,7 +124,7 @@ class GlasgowAppletTestCase(unittest.TestCase):
         assert mode in ("record", "replay")
 
         if mode == "record":
-            self.device = None # in case the next line raises
+            self.device = None
             self.device = GlasgowDevice()
             self.device.demultiplexer = DeprecatedDemultiplexer(self.device, pipe_count=1)
             revision = self.device.revision

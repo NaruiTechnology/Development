@@ -29,7 +29,7 @@ def register_model(cls):
 class ParameterSpec:
     name: str
     label: str
-    type: str = "float"                      # int | float | bool | choice
+    type: str = "float"
     default: Any = 0
     minimum: Optional[float] = None
     maximum: Optional[float] = None
@@ -74,7 +74,6 @@ class PatternModel:
         self.roi: Optional[dict] = None
         self._listeners: list = []
 
-    # ---- observers (the card binds here)
     def subscribe(self, fn: Listener) -> None:
         self._listeners.append(fn)
 
@@ -86,7 +85,6 @@ class PatternModel:
         for fn in list(self._listeners):
             fn(self)
 
-    # ---- parameters
     def set_parameter(self, name: str, value) -> Any:
         spec = self.param_specs.get(name)
         if spec is None:
@@ -99,7 +97,6 @@ class PatternModel:
             self._notify()
         return coerced
 
-    # ---- ROI
     def set_roi(self, roi: Optional[dict]) -> None:
         if roi is not None:
             roi = self.validate_roi(roi)

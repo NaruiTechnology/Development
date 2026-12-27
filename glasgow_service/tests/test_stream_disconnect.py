@@ -23,7 +23,7 @@ class _FakeService:
 
         async def gen():
             try:
-                await asyncio.sleep(30)     # connection set-up: no frames sent
+                await asyncio.sleep(30)
                 yield b"\x00\x00"
             finally:
                 svc.closed.set()
@@ -34,7 +34,7 @@ def test_client_disconnect_during_setup_stops_the_scan(monkeypatch):
     fake = _FakeService()
     monkeypatch.setattr(api, "svc", fake)
     monkeypatch.setattr(api, "VectorRequest", lambda **p: p)
-    client = TestClient(api.app)   # no lifespan: the service is faked
+    client = TestClient(api.app)
     with client.websocket_connect("/scan/vector/stream") as ws:
         ws.send_json({})
         time.sleep(0.2)

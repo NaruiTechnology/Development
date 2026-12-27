@@ -32,9 +32,6 @@ def reference():
     if not ROOT.is_dir():
         raise unittest.SkipTest("OBI_REFERENCE_ROOT checkout is unavailable")
     sys.path.insert(0, str(ROOT))
-    # Skip the top-level applet import, which requires Glasgow distribution
-    # metadata. All reference gateware modules and command definitions are
-    # imported unchanged from disk.
     name = "obi.applet.open_beam_interface"
     if name not in sys.modules:
         package = types.ModuleType(name)
@@ -66,9 +63,6 @@ class UpstreamEquivalenceTest(unittest.TestCase):
         upstream, _, _ = reference()
         local = ast.parse(textwrap.dedent(inspect.getsource(UpstreamBusController.elaborate)))
         ref = ast.parse(textwrap.dedent(inspect.getsource(upstream.BusController.elaborate)))
-        # The local overflow fix reserves two extra FIFO slots for samples
-        # already in flight when backpressure arrives. All FSM logic stays
-        # identical to upstream; verify that this is the sole adaptation.
         depths = [keyword for node in ast.walk(local)
                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                   and node.func.id == "SkidBuffer"
@@ -89,8 +83,6 @@ class UpstreamEquivalenceTest(unittest.TestCase):
                                              transforms=upstream.Transforms(*flags))
                 m = Module()
                 m.submodules.local, m.submodules.ref = local, ref
-                # Match the intentional FIFO capacity correction while
-                # retaining upstream's independent FSM and stream logic.
                 upstream_globals = upstream.BusController.elaborate.__globals__
                 skid_buffer = upstream_globals["SkidBuffer"]
                 with patch.dict(upstream_globals, {"SkidBuffer":

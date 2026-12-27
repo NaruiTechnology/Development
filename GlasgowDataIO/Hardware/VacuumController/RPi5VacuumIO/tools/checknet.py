@@ -17,7 +17,6 @@ for c in design.C:
             if g and not g.startswith("unconnected-"): print("NC pin on net", c["ref"], p, g); bad += 1
         elif g != net:
             print("MISMATCH", c["ref"], p, "want", net, "got", g); bad += 1
-# single-node nets
 for n in find(nets, "net"):
     nodes = find(n, "node"); name = find1(n, "name")[1]
     if len(nodes) < 2 and not name.startswith("unconnected-"):

@@ -51,7 +51,6 @@ class GlasgowRevABPlatform(GlasgowICE40Platform):
         Resource("port_b", 6, Subsignal("io", Pins("23"))),
         Resource("port_b", 7, Subsignal("io", Pins("21"))),
 
-        # On revA/B, this pin is open-drain only.
         Resource("port_s", 0, Subsignal("io", Pins("41"))),
     ]
     connectors  = [

@@ -11,9 +11,6 @@ BEAM_PORTS = tuple(f"{beam}_{role}" for beam in ("ebeam", "ibeam")
                    for role in ("scan_enable", "blank_enable", "blank"))
 
 
-#: Blank after this long without a new pixel while we hold external control.
-#: Long against normal gaps (one pixel's dwell is at most ~8.2 ms), short
-#: against milling a pit (minutes).
 DEFAULT_STALL_BLANK_MS = 100
 
 
@@ -41,7 +38,6 @@ def smh_scan_dac_limits(config, action, beam_pins=()):
     settings = action["smhDeflection"]
     validate_smh_config(settings, beam_pins)
     limits = generator_dac_limits(settings)
-    # ADC loopback can still build and drive the physical OBI output pins.
     has_physical_io = is_production_config(config) or bool(action.get("pins"))
     required = has_physical_io and external_takeover_config(config)
     if required and limits is None:
@@ -71,13 +67,6 @@ def configure_scan_args(config, action, args):
             modern[f"{local}_{role}"] = list(GlasgowPin.parse(spec))
 
     claimed_ports = {str(pin.port) for pins in modern.values() for pin in pins}
-    # The OBI analog interface uses both Glasgow VIO rails even when the
-    # microscope-control pins happen to live entirely on port A. The shared
-    # ADC/DAC bus is added as raw FPGA resources later, so the legacy
-    # multiplexer cannot infer its VIO dependency from the beam PinArguments.
-    # Upstream OBI consequently claims and powers A+B explicitly. Do the same
-    # for a physical scan; otherwise port B is only alive when some previous
-    # process happened to leave it powered.
     is_production = is_production_config(config)
     if is_production and action.get("pins"):
         claimed_ports.update(("A", "B"))
@@ -120,11 +109,9 @@ def configure_scan_args(config, action, args):
     args.beam_pull_low = []
     args.beam_pull_high = []
     for name in BEAM_PORTS:
-        # SMH selector requests start deasserted. Blanking remains asserted.
         pulls = args.beam_pull_low if smh is not None and name.endswith("_enable") \
             else args.beam_pull_high
         pulls.extend(getattr(args, name) or [])
-    # Fail-safe blanking (glasgow_service/docs/blank-failsafe.md). Both on by default.
     safety = instrument.get("safety", {})
     if safety is None:
         safety = {}
@@ -139,7 +126,6 @@ def configure_scan_args(config, action, args):
             or not math.isfinite(stall_ms) or not 0 <= stall_ms <= 10_000:
         raise ValueError("safety.stall_blank_ms must be between 0 (off) and 10000")
     args.stall_blank_cycles = round(stall_ms * 48000)
-    # This driver consumes voltage, not the newer assembly API's voltage_map.
     voltage = float(action.get("voltage", getattr(args, "voltage", 3.3)))
     if not math.isfinite(voltage) or not 1.8 <= voltage <= 5.0:
         raise ValueError("Glasgow I/O voltage must be between 1.8 and 5.0 V")

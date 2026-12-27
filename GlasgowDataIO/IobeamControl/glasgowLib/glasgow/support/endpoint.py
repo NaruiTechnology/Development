@@ -250,5 +250,3 @@ class ClientEndpoint(aobject, asyncio.Protocol):
         parser.add_argument(
             name, metavar=metavar, type=endpoint, nargs=nargs, default=default,
             help=help)
-
-    # FIXME: finish this

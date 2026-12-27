@@ -16,17 +16,16 @@ class SigmaDeltaDACChannel(wiring.Component):
         self.signed = signed
 
         super().__init__({
-            "input":  In(bits), # PCM code (signed or unsigned)
-            "update": In(1),    # update input, for multi-channel synchronization
+            "input":  In(bits),
+            "update": In(1),
 
-            "output": Out(1),   # PDM pulse train
-            "strobe": In(1),    # strobe input; adds code to accumulator and updates `output`
+            "output": Out(1),
+            "strobe": In(1),
         })
 
     def elaborate(self, platform):
         m = Module()
 
-        # Glasgow has unipolar supply, so signed 0 needs to become Vcc/2.
         level = Signal(self.bits)
         with m.If(self.update):
             if self.signed:
@@ -34,7 +33,6 @@ class SigmaDeltaDACChannel(wiring.Component):
             else:
                 m.d.sync += level.eq(self.input)
 
-        # Carry out from the accumulator generates the PDM pulse train.
         accum = Signal(self.bits)
         with m.If(self.strobe):
             m.d.sync += Cat(accum, self.output).eq(accum + level)
@@ -181,8 +179,6 @@ class AudioDACApplet(GlasgowApplet):
                 input_hz=target.sys_clk_freq, output_hz=args.frequency * 1e6)
         sample_cyc = self.derive_clock(clock_name="sampling",
             input_hz=target.sys_clk_freq, output_hz=args.sample_rate,
-            # Drift of sampling clock is extremely bad, so ensure it only happens insofar as
-            # the oscillator on the board is imprecise, and with no additional error.
             max_deviation_ppm=0)
         subtarget = iface.add_subtarget(AudioDACSubtarget(
             ports=iface.get_port_group(o = args.o),

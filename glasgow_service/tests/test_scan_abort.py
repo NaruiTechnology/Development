@@ -152,7 +152,7 @@ def test_new_scan_waits_for_a_stopped_scan_to_release_the_device():
         assert service.abort_active_scan() is True
         second_task = asyncio.create_task(second())
         await asyncio.sleep(0.05)
-        assert order == ["first-start"]          # waiting, not rejected
+        assert order == ["first-start"]
         release_first.set()
         await asyncio.wait_for(asyncio.gather(first_task, second_task), 5)
         assert order == ["first-start", "first-end", "second-start"]
@@ -198,8 +198,8 @@ def test_stopped_scan_is_logged_as_cancelled():
                if c.args and str(c.args[0]).startswith("scan end")]
         assert end, "scan end must be logged"
         args = end[-1].args
-        assert args[2] is True        # ok
-        assert args[3] is True        # cancelled
+        assert args[2] is True
+        assert args[3] is True
         assert service._scan_aborted is False
         assert service._active_scan is None
 

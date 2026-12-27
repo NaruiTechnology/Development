@@ -25,7 +25,6 @@ async def download_and_verify(device, plan, reset_address, ready_mask):
         await asyncio.sleep(0.1)
     else:
         raise RuntimeError("FPGA not ready after RAM download: status={:#04x}".format(status))
-    # Leave the scan run gate closed. The runtime launcher opens it on demand.
     await device.write_register(reset_address, 0)
     if await device.read_register(reset_address) != 0:
         raise RuntimeError("FPGA scan run gate did not remain closed")
@@ -34,8 +33,6 @@ async def download_and_verify(device, plan, reset_address, ready_mask):
 
 async def program(config_path, dry_run=False, revision=None):
     development = Path(__file__).resolve().parents[1]
-    # The installer invokes Python with -I. Import only the newly extracted
-    # application, never another editable checkout inherited through PYTHONPATH.
     sys.path.insert(0, str(development))
     from AutomationPy.buildingblocks.automation_config import AutomationConfig
     from AutomationPy.buildingblocks.definitions import Consts
@@ -62,7 +59,6 @@ async def program(config_path, dry_run=False, revision=None):
             plan = target.build_plan()
             print("FPGA build (dry-run): source={} config={} expected_id={} production={}".format(
                 development, config_path, plan.bitstream_id.hex(), config.IsProduction), flush=True)
-            # Write a dry-run receipt (no hardware interaction)
             receipt = {"bitstream_id": plan.bitstream_id.hex(), "status": None,
                        "config": str(config_path), "source": str(development),
                        "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),

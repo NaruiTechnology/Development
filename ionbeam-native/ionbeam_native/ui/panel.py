@@ -7,7 +7,6 @@ from PyQt6.QtWidgets import QWidget
 
 
 class Panel(QWidget):
-    #: topics that trigger refresh(); "locale" always triggers retranslate() + refresh()
     TOPICS: frozenset = frozenset({"scan", "panel"})
 
     def __init__(self, ctl, parent=None):
@@ -28,7 +27,6 @@ class Panel(QWidget):
                 finally:
                     self._updating = False
         except RuntimeError:
-            # the Qt object was deleted while a queued notification was in flight
             try:
                 self.ctl.changed.disconnect(self._on_changed)
             except (TypeError, RuntimeError):

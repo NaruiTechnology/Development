@@ -45,13 +45,12 @@ def test_serpentine_order_reverses_each_row():
 
 
 def test_points_are_lazy_and_do_not_materialise_the_pattern():
-    # ~100 million cells: building the stream and taking a few points must be instant.
     shape = Rect(0, 16000, 0, 16000)
     lat = build_lattice(shape, 1.6)
     stream = lattice_points(shape, lat, 3, passes=3)
     first = list(itertools.islice(stream, 5))
     assert len(first) == 5 and all(p[2] == 3 and p[3] is False and p[4] == 1 for p in first)
-    assert count_spots(shape, lat)[1] is False  # too large to enumerate; area estimate
+    assert count_spots(shape, lat)[1] is False
 
 
 def test_count_estimate_for_huge_lattice_uses_area():
@@ -73,9 +72,9 @@ def test_passes_repeat_the_same_stream():
 
 def test_sub_dac_pitch_merges_codes_and_preserves_dwell():
     shape = Rect(10, 12, 10, 11)
-    lat = build_lattice(shape, 0.25)             # 8 x 4 spots over a 2 x 1 code area
+    lat = build_lattice(shape, 0.25)
     pts = list(lattice_points(shape, lat, 7))
-    ticks = sum(p[2] + 1 for p in pts)           # conversions delivered
+    ticks = sum(p[2] + 1 for p in pts)
     assert ticks == len(list(spot_centres(shape, lat))) * 8
     assert len(pts) < len(list(spot_centres(shape, lat)))
     assert all(0 <= p[0] <= 16383 and 0 <= p[1] <= 16383 for p in pts)
@@ -137,7 +136,7 @@ def test_sub_dac_segments_preserve_delivered_charge_at_boundaries():
 
 @pytest.mark.parametrize("points", [
     ((0, 0), (8, 0), (8, 6), (4, 3), (0, 6)),
-    ((0, 0), (8, 6), (0, 6), (8, 0)),  # crossing outline: even/odd fill
+    ((0, 0), (8, 6), (0, 6), (8, 0)),
     ((0, 0), (8, 0), (8, 6), (8, 6), (0, 6)),
 ])
 @pytest.mark.parametrize("axis", ["x", "y"])

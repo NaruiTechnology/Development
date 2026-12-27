@@ -51,8 +51,6 @@ def armed(svc, logger=None):
                 logger.info("[bench_led] found %s on USB port %s", serial, port)
         if not serial.startswith("C3-") or not re.fullmatch(r"\d+-\d+(?:\.\d+)*", port):
             return None
-        # Linux may assign a new device number after reboot. Resolve only
-        # this port, then FixtureDevice independently verifies the USB serial.
         device = USB / port
         try:
             if (device / "serial").read_text().strip() != serial:
@@ -78,7 +76,6 @@ class FixtureDevice(GlasgowDevice):
         super().__init__(serial=serial)
 
     def _enumerate_devices(self, context):
-        # Never upload firmware or open other boards during automatic startup.
         devices = {}
         for dev in context.getDeviceIterator(skip_on_error=True):
             if (dev.getVendorID(), dev.getProductID()) != (VID_QIHW, PID_GLASGOW):
@@ -138,7 +135,6 @@ async def run(svc, logger):
                     raise RuntimeError("USB attachment changed; re-arm the isolated fixture")
                 if armed(svc) != target:
                     return
-                # Linux cannot select a configuration while interface 0 is claimed.
                 device.usb_handle.releaseInterface(0)
                 await assembly.start(device=device, reload_bitstream=True)
                 try:

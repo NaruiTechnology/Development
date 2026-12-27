@@ -33,15 +33,12 @@ class Tool(metaclass=ABCMeta):
         """
         hasher = hashlib.blake2s()
         
-        # Include basic identification
         hasher.update(self.name.encode('utf-8'))
         
-        # Include version if available
         version = self.version
         if version is not None:
             hasher.update(str(version).encode('utf-8'))
         
-        # Include command path if available
         cmd = self.command
         if cmd is not None:
             hasher.update(str(cmd).encode('utf-8'))
@@ -51,7 +48,6 @@ class Tool(metaclass=ABCMeta):
     @property
     def env_var_name(self):
         """Name of environment variable used by Amaranth to configure tool location."""
-        # Identical to amaranth._toolchain.tool_env_var.
         return self.name.upper().replace("-", "_").replace("+", "X")
 
     @property
@@ -126,10 +122,6 @@ class WasmTool(Tool):
             return None
 
         basename = self.PREFIX + self.name
-        # Prefer the active environment, then the Python user install. A venv
-        # with system-site-packages can see user-site metadata even when pip put
-        # the executable wrapper in ~/.local/bin instead of the venv's scripts
-        # directory.
         candidates = [
             os.path.join(sysconfig.get_path('scripts'), basename),
             os.path.join(sysconfig.get_config_var('userbase') or
@@ -147,9 +139,6 @@ class WasmTool(Tool):
     @property
     def version(self):
         if self.available:
-            # Running Wasm tools for the first time can incur a significant delay, so use
-            # the version from the Python package metadata (which is guaranteed to be the same).
-            # This makes querying the version at least as fast as for the native tools.
             return (*importlib.metadata.version(self.python_package).split("."),)
 
     @property
@@ -158,7 +147,7 @@ class WasmTool(Tool):
             hasher = hashlib.blake2s()
             for file_entry in importlib.metadata.files(self.python_package):
                 if file_entry.hash is None:
-                    continue # RECORD, *.pyc, etc
+                    continue
                 hasher.update(file_entry.hash.value.encode("utf-8"))
             return hasher.digest()[:16]
 
@@ -183,24 +172,20 @@ class SystemTool(Tool):
     def version(self):
         if self.available:
             if self.name == "yosys":
-                # Yosys 0.26+50 (git sha1 ef8ed21a2, ccache clang 11.0.1-2 -O0 -fPIC)
                 raw_version = self.get_output([self.command, "--version"])
                 if matches := re.match(r"^Yosys ([^\s]+) \(git sha1 ([0-9a-f]+)", raw_version):
                     version = matches[1].replace("+", ".").split(".")
                     return (*version, "g" + matches[2])
 
             elif self.name.startswith("nextpnr-"):
-                # nextpnr-ice40 -- Nex... ...ce and Route (Version nextpnr-0.2-48-g20e595e2)
                 raw_version = self.get_output([self.command, "--version"])
                 if matches := re.match(r".+?\(Version .+?-(.+)\)$", raw_version):
                     return (*matches[1].replace("-", ".").split("."),)
 
             elif self.name == "icepack":
-                # does not have versions; does not have an option to return version
                 return ("0",)
 
             elif self.name == "ecppack":
-                # Project Trellis ecppack Version 1.3-3-g6845f33
                 raw_version = self.get_output([self.command, "--version"])
                 if matches := re.match(r".+?Version (.+)$", raw_version):
                     return (*matches[1].replace("-", ".").split("."),)
@@ -228,27 +213,22 @@ class SystemTool(Tool):
                 #
                 # This is likely fine.
                 return iter([]) """
-        #-- Claude fix
         if self.available:
             if self.name == "yosys":
                 yosys_datdir = self.get_output([f"{self.command}-config", "--datdir"])
                 if not yosys_datdir:
-                    # yosys-config exists but exited non-zero (e.g. missing share dir).
-                    # Fall back to well-known locations before giving up.
                     for candidate in ["/usr/share/yosys", "/usr/local/share/yosys"]:
                         if os.path.isdir(candidate):
                             yosys_datdir = candidate
                             break
                 if yosys_datdir:
                     return iter_files(yosys_datdir)
-                # Share dir genuinely not found — hash binary only, no data files.
                 return iter([])
             else:
                 return iter([])
 
     _identifier_cache = None
 
-    # To the Nix person who replaces this with something more sensible: please message @whitequark
     @property
     def identifier(self):
         if self.available:

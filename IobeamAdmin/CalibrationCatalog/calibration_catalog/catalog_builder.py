@@ -49,7 +49,6 @@ def fmt_num(x: float) -> float:
     return int(x) if float(x).is_integer() and abs(x) < 1e15 else x
 
 
-# ============================================================== MD rules ==============================
 def _in(slot, *ranges):
     return any(a <= slot <= b for a, b in ranges)
 
@@ -131,7 +130,7 @@ def access_for(flags: list[str], cls: str) -> str:
 def applicability_for(flags: list[str]) -> list[str]:
     out = []
     if "CS" in flags:  out.append("cascade_ui")
-    if "DB" in flags:  out.append("db_flag")      # header says 'Coreco UI', inline text says 'DualBeam' -> ambiguous
+    if "DB" in flags:  out.append("db_flag")
     if "611" in flags: out.append("fib611_only")
     return out
 
@@ -150,7 +149,6 @@ def build_md_definitions(rows: list[MdRow], et: str, excluded: list) -> list[dic
     defs: list[dict] = []
     by_kind_slot = {(r.kind, r.slot): r for r in rows}
     for r in rows:
-        # ---- exclusions: credentials ------------------------------------------------------------
         if r.symbol and "PSWD" in r.symbol:
             excluded.append(dict(source=r.file, id=f"{r.kind} {r.slot}", name=r.symbol,
                                  reason="credential (packed ASCII password) - never stored"))
@@ -159,7 +157,6 @@ def build_md_definitions(rows: list[MdRow], et: str, excluded: list) -> list[dic
         table = row_key = col_key = None
         code = r.symbol
         note_semantics = named
-        # ---- routing ---------------------------------------------------------------------------
         if et == "FIB":
             if r.kind == "int":
                 group, cls = fib_int_rule(r)
@@ -172,7 +169,7 @@ def build_md_definitions(rows: list[MdRow], et: str, excluded: list) -> list[dic
                 assert T.AP_COLS[k]["key"] == col_key, (r.slot, col_key)
                 table, row_key = "FIB_APERTURES", str(n + 1)
                 code = f"IONF_AP{n + 1:02d}_{col_key}"
-        else:  # SEM
+        else:
             if r.kind == "int":
                 group, cls = sem_int_rule(r)
             elif not named:
@@ -202,7 +199,6 @@ def build_md_definitions(rows: list[MdRow], et: str, excluded: list) -> list[dic
             cls = "unused"
         if not named and re.search(r"not used|out of use|obsolete", r.description, re.I):
             cls = "unused"
-        # ---- typing ------------------------------------------------------------------------------
         val = r.value
         dtype = "int" if r.kind == "int" else "float"
         widget = None
@@ -230,20 +226,18 @@ def build_md_definitions(rows: list[MdRow], et: str, excluded: list) -> list[dic
             value_num=fmt_num(val), value_text=None, factory_num=None, factory_text=None,
             limit_min_code=None, limit_max_code=None, limit_source=None,
         ))
-    # ---- backlash/hysteresis symbol codes (MD_BACKLASH_X ...) keep vendor spelling ------------------
     for d in defs:
         if d["table"] == "SEM_STAGE_BACKLASH":
             d["code"] = d["vendor_name"]
     return defs
 
 
-# ====================================================================== limit derivation =============
-_EXTRA_LIMITS = {   # value symbol -> (min symbol, max symbol)
+_EXTRA_LIMITS = {
     "IONF_SUP_USED": ("IONF_SUP_MIN", "IONF_SUP_MAX"), "IONF_EXT_CAL": ("IONF_EXT_MIN", "IONF_EXT_MAX"),
     "IONF_IFIL_CAL": ("IONF_IFIL_MIN", "IONF_IFIL_MAX"), "IONF_HT_MAX": ("IONF_HT_MIN", "IONF_HT_MAX_REF"),
     "MD_WORKDIST_EUC": ("MD_WORKDIST_MIN", "MD_WORKDIST_MAX"),
 }
-_NOT_A_RANGE = {"IONF_APER"}     # IONF_APER_DEF is a preset *number*, not a current within [MIN,MAX]
+_NOT_A_RANGE = {"IONF_APER"}
 
 
 def derive_limits(defs: list[dict]) -> int:
@@ -268,7 +262,6 @@ def derive_limits(defs: list[dict]) -> int:
     return n
 
 
-# ================================================================ registry ==========================
 def R(et, group, cls="tuning", shared=False, conf="medium", basis="registry_path"):
     return dict(et=et, group=group, cls=cls, shared=shared, conf=conf, basis=basis)
 
@@ -300,7 +293,7 @@ def map_registry(path: str, name: str):
     if p.startswith("server32\\Neutralizer"):
         cls = "counter" if "FilamentVoltageUsage" in p or name in ("CycleCount", "FilamentLifeTime") else \
               "config" if name in ("Enabled", "CommPort", "CommInits", "RequiredMionVersion") else "calibration"
-        return R("SEM", "SEM.NEUT", cls, conf="low")      # hardware sits under server32 (electron server); purpose assumed
+        return R("SEM", "SEM.NEUT", cls, conf="low")
     if p == "Stage":                    return R("FIB", "FIB.GIS.CFG", "config", True, "low")
     if p.startswith(("Stage\\AutoEuc", "Stage\\TargetAxisRawTol", "Stage\\Z_FWD")): return R("SEM", "SEM.STG.EUC", "tuning", True)
     if p.startswith("Stage\\sampleholder"): return R("SEM", "SEM.STG.HOLDER", "config", True)
@@ -326,7 +319,7 @@ def map_registry(path: str, name: str):
     if p == "UI1280\\APP\\Preferences\\Milling": return R("FIB", "FIB.PAT", "config")
     if p == "UI1280\\APP\\Preferences\\Stage": return R("SEM", "SEM.STG.MOVE", "config", True)
     m = re.match(r"UI1280\\APP\\Preferences\\(?:(EBeam|IBeam)\\)?MUI\\\w+$", p)
-    if m:   # manual user interface (knob box) mappings: per beam, or host-wide when no beam segment
+    if m:
         if m.group(1) == "IBeam": return R("FIB", "FIB.CTRL", "calibration", conf="high")
         return R("SEM", "SEM.CTRL", "calibration", m.group(1) is None, "high" if m.group(1) else "medium")
     m = re.match(r"UI1280\\APP\\Preferences\\(EBeam|IBeam)\\(Mouse|Scan)$", p)
@@ -361,7 +354,6 @@ def registry_unit(name: str, path: str):
 
 
 def build_registry_definitions(leaves: list[RegLeaf], excluded: list, include_prefs: bool = False) -> list[dict]:
-    # ---- pass 1: skip rules & binary -----------------------------------------------------------------
     keep: list[RegLeaf] = []
     for lf in leaves:
         if lf.is_binary:
@@ -376,28 +368,23 @@ def build_registry_definitions(leaves: list[RegLeaf], excluded: list, include_pr
             excluded.append(dict(source="UI1280reg.txt", id=lf.full, name=lf.name, reason=why))
         else:
             keep.append(lf)
-    # ---- pass 2: pair 'Factory*' with its live twin ------------------------------------------------------
     by_key = {(lf.path, lf.name): lf for lf in keep}
     factory_of: dict[tuple, RegLeaf] = {}
     drop: set[tuple] = set()
     for lf in keep:
-        # key-level twin:  ...\Factory Defaults\X  <->  ...\Settings\X
         if "\\Factory Defaults" in lf.path:
             tw = (lf.path.replace("\\Factory Defaults", "\\Settings"), lf.name)
             if tw in by_key:
                 factory_of[tw] = lf; drop.add((lf.path, lf.name)); continue
-        # name-level twin: FactoryX <-> X   (and FactoryPreset_NN <-> Preset_NN)
         if lf.name.startswith("Factory"):
             tw = (lf.path, lf.name[len("Factory"):])
             if tw in by_key:
                 factory_of[tw] = lf; drop.add((lf.path, lf.name))
-    # SemAvaFactoryPresets\PresetNameN -> SemAva\PresetNameN
     for lf in keep:
         if lf.path.endswith("SemAvaFactoryPresets"):
             tw = (lf.path.replace("SemAvaFactoryPresets", "SemAva"), lf.name)
             if tw in by_key:
                 factory_of[tw] = lf; drop.add((lf.path, lf.name))
-    # ---- pass 3: list-level type unification for preset tables ----------------------------------------------
     list_types: dict[tuple, str] = collections.defaultdict(lambda: "int")
     for lf in keep:
         m = _PRESET_PATH.match(lf.path)
@@ -418,7 +405,6 @@ def build_registry_definitions(leaves: list[RegLeaf], excluded: list, include_pr
         code = "REG." + ".".join(slug(s) for s in lf.path.split("\\")) + "." + (slug(lf.name) or "default")
         display = humanize_camel(lf.name) if lf.name else "Unnamed value"
         access = "adjustable"
-        # ---- table-cell routing -------------------------------------------------------------------------------
         mp = _PRESET_PATH.match(lf.path)
         mm = _MUI_PATH.match(lf.path)
         if mp and _SLOT.match(lf.name):
@@ -448,9 +434,8 @@ def build_registry_definitions(leaves: list[RegLeaf], excluded: list, include_pr
                 code = f"SEM_AVA_PRESET.{n}.{col_key}"
                 display = f"AVA preset {n} - {'name' if k == 'Name' else 'status'}"
             else:
-                spec = R("SEM", "SEM.AVA", "unused", conf="low")   # stray 'PresetName4266' in the export
+                spec = R("SEM", "SEM.AVA", "unused", conf="low")
                 display = f"Stray key {lf.name} (out of range)"
-        # ---- value assembly -----------------------------------------------------------------------------------------
         vn = vt = fn = ft = None
         if dtype in ("int", "float", "bool"):
             vn = fmt_num(v) if dtype != "float" else v
@@ -480,23 +465,19 @@ def build_registry_definitions(leaves: list[RegLeaf], excluded: list, include_pr
     return defs
 
 
-# ======================================================================= assemble ====================
 def build_catalog(fib_rows: list[MdRow], sem_rows: list[MdRow], reg_leaves: list[RegLeaf]) -> dict:
     excluded: list[dict] = []
     defs = build_md_definitions(fib_rows, "FIB", excluded)
     defs += build_md_definitions(sem_rows, "SEM", excluded)
     defs += build_registry_definitions(reg_leaves, excluded)
     nlimits = derive_limits(defs)
-    # ---- de-duplicate codes per equipment type ----------------------------------------------------------
     seen = collections.Counter((d["et"], d["code"]) for d in defs)
     dup = {k for k, v in seen.items() if v > 1}
     for d in defs:
         if (d["et"], d["code"]) in dup:
             d["code"] = f"{d['code']}#{d['source_kind'][0]}{d['source_slot'] if d['source_slot'] is not None else d['source_line']}"
-    # ---- sort order = vendor file order -----------------------------------------------------------------
     for i, d in enumerate(sorted(defs, key=lambda d: (d["et"], d["source_file"], d["source_line"])), 1):
         d["sort_order"] = i
-    # limit codes may have been renamed by dedup; refresh
     stats = dict(
         definitions=len(defs), limits_derived=nlimits,
         by_type=dict(collections.Counter(d["et"] for d in defs)),

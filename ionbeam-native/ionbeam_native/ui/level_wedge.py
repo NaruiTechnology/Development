@@ -38,7 +38,6 @@ class _WedgePlot(QWidget):
         self._drag = None
         self.focused_handle = "high"
 
-    # geometry -------------------------------------------------------------
     def _plot_rect(self) -> QRectF:
         return QRectF(0, 8, self.width(), max(10, self.height() - 16))
 
@@ -54,7 +53,6 @@ class _WedgePlot(QWidget):
     def _bar_x(self) -> float:
         return self.AXIS_W + self.HIST_W
 
-    # painting -------------------------------------------------------------
     def paintEvent(self, event):  # noqa: N802
         o = self.owner
         tk = theme.current()
@@ -62,7 +60,6 @@ class _WedgePlot(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self._plot_rect()
         dom = o.domain
-        # axis ticks
         p.setPen(QColor(tk.text_dim))
         f = p.font()
         f.setPointSizeF(7.5)
@@ -72,7 +69,6 @@ class _WedgePlot(QWidget):
             p.drawText(QRectF(0, y - 7, self.AXIS_W - 4, 14),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(tick))
             p.drawLine(QPointF(self.AXIS_W - 3, y), QPointF(self.AXIS_W, y))
-        # histogram
         hist = o.histogram
         hx0 = self.AXIS_W
         if hist is not None and hist.total > 0:
@@ -92,7 +88,6 @@ class _WedgePlot(QWidget):
                     path.addRect(QRectF(hx0 + x * self.HIST_W, r.top() + top * r.height(),
                                         (1 - x) * self.HIST_W, height * r.height()))
                 p.fillPath(path, QColor(tk.accent))
-        # gradient bar
         bx = self._bar_x()
         low_f = value_to_fraction(o.levels.low, dom)
         high_f = value_to_fraction(o.levels.high, dom)
@@ -104,14 +99,12 @@ class _WedgePlot(QWidget):
         p.fillRect(QRectF(bx, r.top(), self.BAR_W, r.height()), QBrush(grad))
         p.setPen(QPen(QColor(tk.border), 1))
         p.drawRect(QRectF(bx, r.top(), self.BAR_W, r.height()))
-        # region band + lines
         yl, yh = self._y_for(low_f), self._y_for(high_f)
         p.fillRect(QRectF(hx0, yh, self.HIST_W + self.BAR_W, max(0.0, yl - yh)), QColor(95, 184, 255, 28))
         accent = QColor(tk.accent)
         p.setPen(QPen(accent, 1))
         p.drawLine(QPointF(hx0, yh), QPointF(bx + self.BAR_W, yh))
         p.drawLine(QPointF(hx0, yl), QPointF(bx + self.BAR_W, yl))
-        # handles (filled = white level, hollow = black level)
         hx = bx + self.BAR_W + 1
         for y, filled, name in ((yh, True, "high"), (yl, False, "low")):
             tri = QPolygonF([QPointF(hx, y), QPointF(hx + self.HANDLE_W, y - 6), QPointF(hx + self.HANDLE_W, y + 6)])
@@ -122,7 +115,6 @@ class _WedgePlot(QWidget):
             p.fillRect(self.rect(), QColor(0, 0, 0, 90))
         p.end()
 
-    # interaction ------------------------------------------------------------
     def _hit(self, pos) -> Optional[str]:
         o = self.owner
         low_y = self._y_for(value_to_fraction(o.levels.low, o.domain))
@@ -199,7 +191,7 @@ class _WedgePlot(QWidget):
 
 
 class LevelWedge(QWidget):
-    changed = pyqtSignal(object)        # ResolvedLevels
+    changed = pyqtSignal(object)
     auto_requested = pyqtSignal()
 
     def __init__(self, *, full_scale: float = OBI_FULL_SCALE, code_divisor: float = 4, parent=None):

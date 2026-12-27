@@ -1,9 +1,3 @@
-#-------------------------------------------------------------------------------
-# launchGlasgowService_state.py
-#
-# Launch the glasgow uvicorn service in its own shell/session.
-# A small post-launch sleep is performed by verifyGlasgowService_state.
-#-------------------------------------------------------------------------------
 from .detachedShellLaunch_state import detachedShellLaunch_state
 
 

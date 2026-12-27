@@ -113,9 +113,6 @@ class DirectMultiplexerInterface(AccessMultiplexerInterface):
     def elaborate(self, platform):
         m = Module()
 
-        # Reset the subtarget simultaneously with the USB-side and FPGA-side FIFOs. This ensures
-        # that when the demultiplexer interface is reset, the gateware and the host software are
-        # synchronized with each other.
 
         if self._subtarget:
             m.submodules.subtarget = ResetInserter(self.reset)(self._subtarget)

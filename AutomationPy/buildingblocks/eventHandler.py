@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     26/08/2017
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 from threading import Lock
 
 
@@ -68,5 +60,3 @@ class EventHandler(object):
     @classmethod
     def callback(cls, *args, **kvargs):
         cls._event(*args, **kvargs)
-
-

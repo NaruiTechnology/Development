@@ -2,7 +2,6 @@ from amaranth import *
 
 class StepperChannel(Elaboratable):
     def __init__(self, pulse_high_us=2):
-        # Inputs
         self.en = Signal(reset=0)
         self.run = Signal(reset=0)
         self.start = Signal(reset=0)
@@ -10,7 +9,6 @@ class StepperChannel(Elaboratable):
         self.steps_in = Signal(32)
         self.period = Signal(32)
 
-        # Outputs
         self.pulse = Signal(reset=0)
         self.dir_out = Signal(reset=0)
         self.en_out = Signal(reset=0)

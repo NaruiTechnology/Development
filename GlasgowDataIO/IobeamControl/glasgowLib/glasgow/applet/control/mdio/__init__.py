@@ -1,12 +1,4 @@
-# Ref: IEEE Std 802.3-2018 §22.2.2.14, §22.2.4, §22.3.4, §45
-# Accession: G00098
 
-# It's difficult to give this applet a technically accurate name because there is a lot of overlap
-# between Clause 22 (the old interface, MIIM) and Clause 45 (the new interface, MDIO), with address
-# spaces being orthogonal and electrical interfaces being almost entirely compatible.
-# The IEEE 802.3 document uses these terms in very precise ways that do not match real-world use
-# (nobody uses the term "MIIM", and everybody uses "MDIO" for both Clause 22 and Clause 45).
-# We use "MDIO" to match practical use.
 
 import struct
 import logging
@@ -167,7 +159,7 @@ class ControlMDIOApplet(GlasgowAppletV2):
     Configure Ethernet PHYs and query their status via the standard two-wire MDC/MDIO management
     interface. Both Clause 22 and Clause 45 operations are supported.
     """
-    required_revision = "C0" # IEEE 802.3 requires pull-ups/pull-downs on MDIO
+    required_revision = "C0"
 
     @classmethod
     def add_build_arguments(cls, parser, access):

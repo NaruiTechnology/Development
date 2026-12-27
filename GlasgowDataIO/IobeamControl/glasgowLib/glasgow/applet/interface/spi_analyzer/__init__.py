@@ -33,7 +33,7 @@ class SPIAnalyzerFrontend(wiring.Component):
                 "cipo":  self._word_width,
                 "start": 1
             }))),
-            "complete": Out(1), # FIFO empty and CS# deasserted
+            "complete": Out(1),
             "overflow": Out(1),
         })
 
@@ -46,28 +46,18 @@ class SPIAnalyzerFrontend(wiring.Component):
         m.submodules.cipo_buffer = cipo_buffer = io.Buffer("i", self._ports.cipo)
 
         if platform is not None:
-            # Works on iCE40HX8K.
             platform.add_clock_constraint(sck_buffer.i, 100e6)
 
-        # The analyzer frontend is clocked by SPI clock and resynchronized whenever CS# is
-        # asserted by using CS# as an active-high reset. This means that frequency of SCK is
-        # only limited by the FPGA fabric performance (compared to an approach that uses
-        # a sampling clock), but introduces timing hazards.
         m.domains.spi = cd_spi = ClockDomain(async_reset=True, local=True)
         m.submodules.spi_rst_sync = cdc.ResetSynchronizer(cs_buffer.i.all(), domain="spi")
         m.d.comb += cd_spi.clk.eq(sck_buffer.i)
 
-        # The FIFO contents must not be reset even if the FIFO writer is reset. This creates
-        # an unsynchronized CDC path between the FIFO writer and the FIFO, the practical effect
-        # of which is that there is a (difficult to specify) hold time constraint between CS#
-        # deassertion and preceding SCK edge. This timing hazard is an inherent feature of
-        # the approach taken in this component.
         m.domains.fifo = cd_fifo = ClockDomain(reset_less=True, local=True)
         m.d.comb += cd_fifo.clk.eq(sck_buffer.i)
 
         m.submodules.fifo = fifo = AsyncQueue(
             shape=self.stream.p.shape(),
-            depth=4, # CDC only, no buffering
+            depth=4,
             i_domain="fifo",
             o_domain="sync"
         )
@@ -84,7 +74,7 @@ class SPIAnalyzerFrontend(wiring.Component):
         m.d.comb += fifo.i.p.cipo.eq(Cat(cipo_buffer.i, cipo_shreg))
 
         start = Signal(init=1)
-        count = Signal(range(self._word_width), init=2) # 2 is the ResetSynchronizer latency
+        count = Signal(range(self._word_width), init=2)
         m.d.comb += fifo.i.p.start.eq(start)
         with m.If(count == self._word_width - 1):
             m.d.comb += fifo.i.valid.eq(1)
@@ -100,11 +90,6 @@ class SPIAnalyzerFrontend(wiring.Component):
         wiring.connect(m, wiring.flipped(self.stream), fifo.o)
 
         cs_sync = Signal()
-        # Note that the async FIFO write-to-read latency, and the latency of this synchronizer,
-        # are the same (2 cycles). This synchronizer isn't critical to the operation of
-        # the frontend; it is only used to avoid the last transfer being stuck in the encoder
-        # indefinitely because there is no end marker. Back-to-back transfers may not ever cause
-        # the `complete` output to be asserted.
         m.submodules.cs_sync = cdc.FFSynchronizer(cs_buffer.i.all(), cs_sync)
         with m.If(cs_sync & ~fifo.o.valid):
             m.d.comb += self.complete.eq(1)
@@ -146,7 +131,6 @@ class SPIAnalyzerComponent(wiring.Component):
                     m.d.comb += encoder.i.valid.eq(1)
                     with m.If(encoder.i.ready):
                         m.next = "COPI"
-                # FIXME: this timeout should be a part of the common FX2 logic
                 with m.Else():
                     with m.If(timer == 0):
                         m.d.comb += self.o_flush.eq(1)
@@ -178,8 +162,6 @@ class SPIAnalyzerComponent(wiring.Component):
                 m.d.comb += encoder.i.valid.eq(1)
                 with m.If(encoder.i.ready):
                     m.d.sync += idle.eq(1)
-                    # FIXME: not the most elegant approach to make the timeout shorter
-                    # during simulation
                     m.d.sync += timer.eq(1000 if platform is None else ~0)
                     m.next = "Idle"
 
@@ -197,7 +179,6 @@ class SPIAnalyzerInterface:
 
         ports = assembly.add_port_group(cs=cs, sck=sck, copi=copi, cipo=cipo)
         component = assembly.add_submodule(SPIAnalyzerComponent(ports, buffer_size))
-        # Don't use an interface FIFO; the input buffering is done in the COBS encoder.
         self._pipe = assembly.add_in_pipe(
             component.o_stream, in_flush=component.o_flush, fifo_depth=0)
         self._overflow = assembly.add_ro_register(component.overflow)
@@ -241,7 +222,6 @@ class SPIAnalyzerApplet(GlasgowAppletV2):
     from capture files. If quad-IO commands are in use, use the `qspi-analyzer` applet to
     capture data.
     """
-    # May work on revA/B with a looser clock constraint on SCK and less RAM.
     required_revision = "C0"
 
     @classmethod
@@ -273,7 +253,7 @@ class SPIAnalyzerApplet(GlasgowAppletV2):
         try:
             args.file.truncate()
         except OSError:
-            pass # pipe, tty/pty, etc
+            pass
 
         while True:
             chip, copi_data, cipo_data = await self.spi_analyzer_iface.capture()

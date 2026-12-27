@@ -9,7 +9,6 @@ _bearer = HTTPBearer(auto_error=False)
 async def require_token(cred: HTTPAuthorizationCredentials = Depends(_bearer)):
     expected = os.environ.get("GLASGOW_TOKEN")
     if not expected:
-        # Token disabled = open localhost dev mode.
         return
     if cred is None or cred.credentials != expected:
         raise HTTPException(

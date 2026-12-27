@@ -71,7 +71,7 @@ def test_a_failing_webhook_never_raises():
         raise OSError("webhook unreachable")
 
     alerts = VacuumAlerts(sender=broken, synchronous=True)
-    alerts.emit("cascade_stopped", "critical", "still fine")   # no exception
+    alerts.emit("cascade_stopped", "critical", "still fine")
 
 
 def test_transient_error_alerts_and_auto_resume_reports_recovery():
@@ -108,12 +108,12 @@ def test_operator_stop_warns_and_reminds_until_resumed():
             await controller.stop_non_mechanical()
             assert recorder.events() == [("cascade_stopped", "warning")]
 
-            controller._remind_if_still_latched()          # too early
+            controller._remind_if_still_latched()
             assert len(recorder.payloads) == 1
             controller._latch_since -= 61
             controller._remind_if_still_latched()
             assert recorder.events()[-1] == ("cascade_still_stopped", "warning")
-            controller._remind_if_still_latched()          # not again at once
+            controller._remind_if_still_latched()
             assert len(recorder.payloads) == 2
 
             await controller.resume_cascade()

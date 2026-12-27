@@ -1,21 +1,3 @@
-#-------------------------------------------------------------------------------
-# unzipDistribution_state.py
-#
-# Unpack the dist archive into the deploy root on the target host.
-# Driven by `unzip -o {zip} -d {dest}` in the JSON template.
-#
-# actionData['zip'] is a hint, not a fixed path:
-#   - its parent directory is the search folder, and
-#   - its basename is either an exact filename or a glob pattern.
-# Glob patterns (containing * ? or []) let a single template match
-# both compiled and raw builds -- e.g. "dist_app*.zip" matches both
-# dist_app.zip and dist_app_raw.zip. Exactly one archive must match:
-# no match is an error, and more than one match is an error too. The
-# deploy never guesses which archive to install (an earlier "newest .zip
-# wins / newest .zip in the folder" fallback could silently deploy a
-# stale build). The builder leaves a single zip in the slot; remove any
-# other or name the exact file in actionData['zip'].
-#-------------------------------------------------------------------------------
 import os
 import fnmatch
 import shutil
@@ -49,7 +31,6 @@ class unzipDistribution_state(executeShellCommand_state):
                 self._success = False
                 return
 
-            # 1. Resolve the folder we should search in.
             searchFolder = self._resolveSearchFolder(zipHint)
             if not os.path.isdir(searchFolder):
                 self.error("[{}] zip search folder does not exist: {}"
@@ -57,10 +38,6 @@ class unzipDistribution_state(executeShellCommand_state):
                 self._success = False
                 return
 
-            # 2. Find a usable .zip inside that folder. The basename of
-            #    zipHint is either an exact filename or a glob pattern;
-            #    _findZipFile handles both and falls back to the newest
-            #    .zip in the folder when nothing matches.
             preferred = os.path.basename(zipHint)
             zipPath = getattr(self.ParentWorkThread, "_distributionZip", None) or self._findZipFile(searchFolder, preferred)
             if not zipPath:
@@ -69,9 +46,6 @@ class unzipDistribution_state(executeShellCommand_state):
                 self._success = False
                 return
 
-            # Warn only when an exact name was requested and we had to
-            # fall back to something else. A glob hint matching multiple
-            # names (e.g. dist_app*.zip) is intentional, not a mismatch.
             if (preferred
                     and not self._isGlob(preferred)
                     and os.path.basename(zipPath) != preferred):
@@ -82,7 +56,6 @@ class unzipDistribution_state(executeShellCommand_state):
             self.info("[{}] using zip: {}"
                       .format(type(self).__name__, zipPath))
 
-            # 3. Build and run the unzip command.
             deployRoot = self.deployRoot()
             if not getattr(self.ParentWorkThread, "_deployRootPrepared", False):
                 raise RuntimeError("deploy root must be recreated by createDeployFolder first")
@@ -111,7 +84,6 @@ class unzipDistribution_state(executeShellCommand_state):
             self.error("[{}] error: {}".format(type(self).__name__, e))
             self._success = False
 
-    # ---- helpers ---------------------------------------------------------
     def _prepareDeployRoot(self, deployRoot):
         """
         Prepare Deployment.DeployRoot as the current user:

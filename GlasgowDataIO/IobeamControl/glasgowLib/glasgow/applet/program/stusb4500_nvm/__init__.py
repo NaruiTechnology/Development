@@ -1,5 +1,3 @@
-# Reference: STSW-STUSB004 Documentation
-# Accession: G00084
 
 import logging
 import argparse

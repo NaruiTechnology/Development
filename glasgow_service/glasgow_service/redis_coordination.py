@@ -139,9 +139,6 @@ class RedisSentinelLeaseCoordinator:
         started_at = self.clock.now()
         try:
             if self.wait_replicas:
-                # Redis WAIT applies to writes on the current connection. A
-                # pipeline pins EVAL and WAIT to one pooled connection so the
-                # acknowledgement actually covers this lease acquisition.
                 pipeline = self.redis.pipeline(transaction=False)
                 pipeline.eval(
                     ACQUIRE_SCRIPT,

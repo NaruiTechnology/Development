@@ -109,7 +109,6 @@ def load_db_defaults(config_path):
         return {}
 
     with path.open("r", encoding="utf-8") as f:
-        # Credentials are ${VAR} references to the secrets file (see secretstore).
         data = secretstore.expand(json.load(f), strict=False, blank=True)
     return {
         "Host": data.get("Host"),

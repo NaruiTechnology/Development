@@ -20,7 +20,6 @@ def val(bundle, key):
     return next((v["value"] for v in bundle["values"] if v["parameter_key"] == key), None)
 
 
-# ------------------------------------------------------------------------------------------ seed
 def test_seed_counts_and_no_credentials(db):
     assert db.one("select count(*) from ionbeam_asset.calibration_parameter_definition where equipment_type='FIB'") == 501
     assert db.one("select count(*) from ionbeam_asset.calibration_parameter_definition where equipment_type='SEM'") == 1934
@@ -36,9 +35,9 @@ def test_seed_is_idempotent_and_keeps_human_edits(db, pg):
     did = db.one("select id from ionbeam_asset.calibration_parameter_definition where parameter_key='MD_I0045' and equipment_type='SEM'")
     r = db.call("fn_update_calibration_definition", dict(id=did, actor_role=ADMIN, display_name="Gun bias spare",
                                                          description="named by service", semantics_known=True))
-    assert r["definition"]["review_state"] == "reviewed"                                    # any human edit protects the text from re-seeding
+    assert r["definition"]["review_state"] == "reviewed"
     assert r["ok"] and r["definition"]["display_name"] == "Gun bias spare"
-    db.cur.execute(seed)                                   # re-run the generated seed
+    db.cur.execute(seed)
     assert db.one("select count(*) from ionbeam_asset.calibration_parameter_definition") == before
     row = db.one("select to_jsonb(d) from ionbeam_asset.calibration_parameter_definition d where id=%s", (did,))
     assert row["display_name"] == "Gun bias spare" and row["assign_basis"] == "manual" and row["semantics_known"] is True
@@ -56,15 +55,14 @@ def test_types_are_isolated(db, equipment):
     assert r["ok"] is False and r["errors"][0]["code"] == "unknown_parameter"
 
 
-# ------------------------------------------------------------------------------------------ groups / get
 def test_groups_tree(db, equipment):
     g = db.call("fn_list_calibration_groups", dict(equipment_type="FIB", equipment_id=equipment[0]))
     assert g["ok"]
     by = {x["group_code"]: x for x in g["groups"]}
     assert by["FIB.APT.PRESETS"]["table_cells"] == 234 and by["FIB.APT.PRESETS"]["tables"][0]["table_code"] == "FIB_APERTURES"
-    assert by["FIB.SRC"]["total_parameters"] >= by["FIB.SRC.EXTR"]["parameters"] > 0      # roll-up
+    assert by["FIB.SRC"]["total_parameters"] >= by["FIB.SRC.EXTR"]["parameters"] > 0
     sem = db.call("fn_list_calibration_groups", dict(equipment_type="SEM"))
-    assert sem["quality"]["undocumented"] >= 700                                           # vendor-undocumented slots are counted
+    assert sem["quality"]["undocumented"] >= 700
     assert db.call("fn_list_calibration_groups", dict(equipment_type="XYZ"))["ok"] is False
 
 
@@ -91,7 +89,6 @@ def test_definition_shape_matches_repository_contract(db, equipment):
     assert d["value_type"] == "enum" and isinstance(d["enum_values"], list) and d["enum_options"][0].keys() == {"value", "label"}
 
 
-# ------------------------------------------------------------------------------------------ write path
 def test_write_read_revisions_history(db, equipment):
     fib = equipment[0]
     r = upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=612.5), dict(parameter_key="IONF_WD_DEF", value=19)],
@@ -101,7 +98,7 @@ def test_write_read_revisions_history(db, equipment):
     b = get(db, fib, "FIB", group_code="FIB.SRC")
     assert val(b, "IONF_SUP_USED") == 612.5
     same = upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=612.5)])
-    assert same["result"]["changed"] == 0 and same["result"]["revision"] == 1               # no-op writes no revision
+    assert same["result"]["changed"] == 0 and same["result"]["revision"] == 1
     r2 = upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=600)], expected_revision=1, reason="tweak")
     assert r2["result"]["revision"] == 2
     h = db.call("fn_list_equipment_calibration_history", dict(equipment_id=fib, equipment_type="FIB"))
@@ -122,7 +119,7 @@ def test_optimistic_lock(db, equipment):
 
 def test_validation_is_atomic_and_creates_nothing(db, equipment):
     sem = equipment[1]
-    r = upsert(db, sem, "SEM", [dict(parameter_key="IMD_4QUAD_DELAY", value=1.5),          # int expected
+    r = upsert(db, sem, "SEM", [dict(parameter_key="IMD_4QUAD_DELAY", value=1.5),
                                 dict(parameter_key="NOPE", value=1),
                                 dict(parameter_key="IMD_STAGE", value=99)], role=ADMIN)
     assert r["ok"] is False and r["error"] == "validation_failed"
@@ -146,19 +143,15 @@ def test_enum_bool_text(db, equipment):
 
 def test_role_and_risk_rules(db, equipment):
     fib = equipment[0]
-    # adjustable: role 1 ok, role 0 rejected
     assert upsert(db, fib, "FIB", [dict(parameter_key="IONF_WD_DEF", value=18)], role=USER)["errors"][0]["code"] == "forbidden_role"
-    # service parameter needs role 2
     svc = "IONI_LENS_TYPE"
     assert upsert(db, fib, "FIB", [dict(parameter_key=svc, value=1)], role=SUPER)["errors"][0]["code"] == "forbidden_role"
     assert upsert(db, fib, "FIB", [dict(parameter_key=svc, value=1)], role=DEV)["ok"]
-    # fixed parameter: admin + acknowledgement
     fixed = "IONI_MD_INITIALIZED"
     assert upsert(db, fib, "FIB", [dict(parameter_key=fixed, value=3)], role=DEV)["errors"][0]["code"] == "forbidden_role"
     r = upsert(db, fib, "FIB", [dict(parameter_key=fixed, value=3)], role=ADMIN)
     assert r["ok"] is False and r["errors"][0]["code"] == "risk_ack_required"
     assert upsert(db, fib, "FIB", [dict(parameter_key=fixed, value=3)], role=ADMIN, acknowledge_risk=True)["ok"]
-    # vendor-undocumented slot: even a service user must acknowledge
     und = "IMD_L6_GUN_BIAS_02"
     r = upsert(db, equipment[1], "SEM", [dict(parameter_key=und, value=5)], role=DEV)
     assert r["ok"] is False and r["errors"][0]["code"] == "risk_ack_required" and "not document" in r["errors"][0]["message"]
@@ -168,17 +161,15 @@ def test_role_and_risk_rules(db, equipment):
 def test_limits_static_and_from_other_parameters(db, equipment):
     fib = equipment[0]
     assert upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_MIN", value=100), dict(parameter_key="IONF_SUP_MAX", value=800)],
-                  role=ADMIN, acknowledge_risk=True)["ok"]           # the vendor limits are 'fixed' values
+                  role=ADMIN, acknowledge_risk=True)["ok"]
     hi = upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=900)])
     assert hi["ok"] is False and hi["errors"][0]["code"] == "out_of_range" and "[100 .. 800]" in hi["errors"][0]["message"]
     assert upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=450)])["ok"]
-    # limits changed in the same request apply to the same request
     both = upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_MAX", value=1000), dict(parameter_key="IONF_SUP_USED", value=950)],
                   role=ADMIN, acknowledge_risk=True)
     assert both["ok"], both
     d = get(db, fib, "FIB", keys=["IONF_SUP_USED"])["definitions"][0]
-    assert (d["minimum_value"], d["maximum_value"]) == (100, 1000)                   # resolved bounds are exposed to the UI
-    # an unset 0/0 pair means "no limit"
+    assert (d["minimum_value"], d["maximum_value"]) == (100, 1000)
     upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_MIN", value=0), dict(parameter_key="IONF_SUP_MAX", value=0)],
            role=ADMIN, acknowledge_risk=True)
     assert upsert(db, fib, "FIB", [dict(parameter_key="IONF_SUP_USED", value=5000)])["ok"]
@@ -188,7 +179,6 @@ def test_restore_revision(db, equipment):
     fib = equipment[0]
     h = db.call("fn_list_equipment_calibration_history", dict(equipment_type="FIB", equipment_id=fib))
     rev1 = h[-1]["revision"]
-    # rev1 contained only IONF_SUP_USED=612.5 and IONF_WD_DEF=19; everything set later must disappear on restore
     r = db.call("fn_restore_equipment_calibration_revision",
                 dict(equipment_id=fib, equipment_type="FIB", revision=rev1, actor_role=ADMIN, acknowledge_risk=True))
     assert r["ok"] and r["changed"] > 0
@@ -226,11 +216,10 @@ def test_multiple_profiles_one_active(db, equipment):
     fib = equipment[0]
     r = upsert(db, fib, "FIB", [dict(parameter_key="IONF_WD_DEF", value=17)], profile_name="after PM 2026-09")
     assert r["ok"] and r["profile"]["profile_name"] == "after PM 2026-09" and r["profile"]["is_active"] is False
-    assert get(db, fib, "FIB", keys=["IONF_WD_DEF"])["profile"]["profile_name"] == "default"                   # default view = active profile
+    assert get(db, fib, "FIB", keys=["IONF_WD_DEF"])["profile"]["profile_name"] == "default"
     assert val(get(db, fib, "FIB", keys=["IONF_WD_DEF"], profile_name="after PM 2026-09"), "IONF_WD_DEF") == 17
 
 
-# ------------------------------------------------------------------------------------------ vendor import
 CAL = os.environ.get("CALIBRATION_DOCS_DIR")
 
 
@@ -243,19 +232,18 @@ def test_import_vendor_files(db, equipment):
     base = dict(equipment_id=eq, equipment_type="FIB", profile_name="import-test", items=items, file_name="icmd.TXT")
     assert db.call("fn_import_equipment_calibration", {**base, "actor_role": SUPER})["error"] == "forbidden_role"
     prev = db.call("fn_import_equipment_calibration", {**base, "actor_role": DEV, "dry_run": True})
-    assert prev["ok"] and prev["dry_run"] and prev["matched"] == 413 and prev["unmatched_count"] == 4            # 4 = the passwords
+    assert prev["ok"] and prev["dry_run"] and prev["matched"] == 413 and prev["unmatched_count"] == 4
     assert prev["rejected_count"] == 0 and prev["changed"] == 413 and prev["risky_changed"] > 0
-    assert prev["warning_count"] == 1 and prev["warnings"][0]["parameter_key"] == "IONI_DET_USED"                 # vendor doc says 0/1, machine holds 2
-    assert db.one("select count(*) from ionbeam_asset.calibration_profile where profile_name='import-test'") == 0    # dry run leaves nothing
+    assert prev["warning_count"] == 1 and prev["warnings"][0]["parameter_key"] == "IONI_DET_USED"
+    assert db.one("select count(*) from ionbeam_asset.calibration_profile where profile_name='import-test'") == 0
     denied = db.call("fn_import_equipment_calibration", {**base, "actor_role": DEV, "dry_run": False})
     assert denied["error"] == "risk_ack_required"
     done = db.call("fn_import_equipment_calibration", {**base, "actor_role": DEV, "dry_run": False, "acknowledge_risk": True, "actor_user_id": 1})
     assert done["ok"] and done["changed"] == 413 and done["revision"] == 1
     again = db.call("fn_import_equipment_calibration", {**base, "actor_role": DEV, "dry_run": False, "acknowledge_risk": True})
-    assert again["changed"] == 0                                                                              # idempotent
+    assert again["changed"] == 0
     b = get(db, eq, "FIB", profile_name="import-test", keys=["IONI_INSTR_NO", "IONF_AP01_L1"])
     assert val(b, "IONI_INSTR_NO") == 940
-    # the passwords were never stored anywhere
     snap = db.one("select full_snapshot::text from ionbeam_asset.calibration_revision r join ionbeam_asset.calibration_profile p on p.id=r.profile_id where p.profile_name='import-test' and r.revision=1")
     assert "PSWD" not in snap.upper()
 
@@ -264,16 +252,16 @@ def test_import_vendor_files(db, equipment):
     r = db.call("fn_import_equipment_calibration", dict(equipment_id=equipment[1], equipment_type="SEM", profile_name="reg", items=reg_items,
                                                         file_name="UI1280reg.txt", actor_role=DEV, dry_run=True))
     assert r["ok"] and r["matched"] == 648 and r["rejected_count"] == 0
-    assert r["other_type_count"] == 88                                                                        # the FIB half of the same registry file
-    assert r["unmatched_count"] == len(reg_items) - 648 - 88                                                  # user accounts, debug flags, UI prefs ... never stored
+    assert r["other_type_count"] == 88
+    assert r["unmatched_count"] == len(reg_items) - 648 - 88
 
 
 @pytest.mark.skipif(not CAL, reason="set CALIBRATION_DOCS_DIR to the folder with icmd.TXT / md.TXT / UI1280reg.txt")
 def test_importing_the_wrong_machine_data_file_is_refused(db, equipment):
     from calibration_catalog import md_parser
-    rows = md_parser.parse_md_file(os.path.join(CAL, "icmd.TXT"), "icmd.TXT")          # ion-column file ...
+    rows = md_parser.parse_md_file(os.path.join(CAL, "icmd.TXT"), "icmd.TXT")
     items = [dict(kind=r.kind, slot=r.slot, raw=r.raw, symbol=r.symbol) for r in rows]
-    r = db.call("fn_import_equipment_calibration", dict(equipment_id=equipment[1], equipment_type="SEM", items=items,   # ... into a SEM column
+    r = db.call("fn_import_equipment_calibration", dict(equipment_id=equipment[1], equipment_type="SEM", items=items,
                                                         file_name="icmd.TXT", actor_role=DEV, dry_run=True))
     assert r["matched"] < 30 and r["rejected_count"] > 250 and "vendor symbol" in r["rejected"][0]["message"]
     rows = md_parser.parse_md_file(os.path.join(CAL, "md.TXT"), "md.TXT")
@@ -303,10 +291,10 @@ def test_import_calibration_csv_rows_by_parameter_key(db, equipment):
     assert prev["ok"] and prev["matched"] == 1 and prev["changed"] == 1
     assert prev["rejected_count"] == 1 and prev["rejected"][0]["parameter_key"] == num2
     assert prev["unmatched_count"] == 1 and prev["unmatched"] == ["NO_SUCH_KEY"]
-    assert prev["other_type_count"] == 1                                                                     # a SEM key in a FIB import
+    assert prev["other_type_count"] == 1
     refused = db.call("fn_import_equipment_calibration", {**base, "actor_role": DEV, "dry_run": False})
     assert not refused["ok"] and refused["error"] == "validation_failed" and refused["rejected_count"] == 1
-    assert get(db, eq, "FIB", profile_name="csv-test", keys=[num])["values"] == []                          # no partial import
+    assert get(db, eq, "FIB", profile_name="csv-test", keys=[num])["values"] == []
     done = db.call("fn_import_equipment_calibration", {**base, "items": items[:1], "actor_role": DEV, "dry_run": False})
     assert done["ok"] and done["changed"] == 1
     assert val(get(db, eq, "FIB", profile_name="csv-test", keys=[num]), num) == 1.25

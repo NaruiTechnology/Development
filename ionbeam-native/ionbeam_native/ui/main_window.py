@@ -49,7 +49,6 @@ class MainWindow(QMainWindow):
         self.ctl = ctl
         s = ctl.scan
         roi = s.roi
-        # ---- App.tsx local state -------------------------------------------------
         self.route = "control"
         self.active_top = "calibrate" if (s.kind == "mag" or roi.calibration_enabled or ctl.dim_cal_persisted) else "scan"
         self.scan_sub = {"raster": "raster", "vector": "vector"}.get(s.kind, "roi")
@@ -116,7 +115,6 @@ class MainWindow(QMainWindow):
         self.refresh_all()
         QTimer.singleShot(300, self._maybe_auto_auth)
 
-    # ------------------------------------------------------------------ layout
     def _build_control_page(self) -> QWidget:
         ctl = self.ctl
         page = QWidget()
@@ -124,7 +122,6 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(12, 12, 12, 12)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         outer.addWidget(self.splitter)
-        # ---------------- left column
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
         left_scroll.setMinimumWidth(360)
@@ -167,7 +164,6 @@ class MainWindow(QMainWindow):
         self.left_stack = QStackedWidget()
         self.raster_params = RasterParameters(ctl)
         self.vector_params = VectorParameters(ctl)
-        # ROI page
         roi_page = QWidget()
         rl = QVBoxLayout(roi_page)
         rl.setContentsMargins(0, 0, 0, 0)
@@ -185,7 +181,6 @@ class MainWindow(QMainWindow):
         self.roi_cal_card.on_load_last_scan = self.load_last_scan
         rl.addWidget(self.roi_cal_card)
         rl.addStretch(1)
-        # dimension page
         dim_page = QWidget()
         dl = QVBoxLayout(dim_page)
         dl.setContentsMargins(0, 0, 0, 0)
@@ -197,7 +192,6 @@ class MainWindow(QMainWindow):
         self.dim_cal_card.on_load_last_scan = self.load_last_scan
         dl.addWidget(self.dim_cal_card)
         dl.addStretch(1)
-        # processing page: image loader + the "Patterns" card and the per-pattern cards (processingPatterns.json)
         proc_page = QWidget()
         pl = QVBoxLayout(proc_page)
         pl.setContentsMargins(0, 0, 0, 0)
@@ -235,7 +229,6 @@ class MainWindow(QMainWindow):
         ll.addStretch(1)
         self.splitter.addWidget(left_scroll)
         self._left_scroll, self._left_body = left_scroll, left
-        # ---------------- image column
         self.image_card = Card("")
         hdr = self.image_card.header_tools
         self.grid_switch = Switch()
@@ -279,7 +272,6 @@ class MainWindow(QMainWindow):
             self.right_stack.addWidget(w)
         self.image_card.body.addWidget(self.right_stack, 1)
         self.splitter.addWidget(self.image_card)
-        # ---------------- ROI preview column
         self.preview_card = Card("")
         self.roi_preview = ROIScanPreview(ctl)
         self.preview_card.body.addWidget(self.roi_preview)
@@ -296,7 +288,6 @@ class MainWindow(QMainWindow):
         self.splitter.splitterMoved.connect(lambda *_: prefs().set(LEFT_WIDTH_KEY, str(self.splitter.sizes()[0])))
         return page
 
-    # ------------------------------------------------------------------ derived state
     def _sel_key(self) -> str:
         sel = self.ctl.scan.roi.selection
         return f"{sel['x_start']}:{sel['x_end']}:{sel['y_start']}:{sel['y_end']}" if sel else ""
@@ -355,7 +346,6 @@ class MainWindow(QMainWindow):
         return (self.kind == "roi" and self.has_partial
                 and bool(roi.scanImageDataUrl or roi.imageDataUrl or self.active_roi_scan_image()))
 
-    # ------------------------------------------------------------------ tabs (App.tsx selectKind & friends)
     def _reset_roi_action_context(self, *, clear_selection=False, preserve_scan_image=False,
                                   preserve_gray_selection=False):
         s = self.ctl.scan
@@ -448,7 +438,6 @@ class MainWindow(QMainWindow):
     def _apply_kind_for_tabs(self, initial=False):
         pass
 
-    # ------------------------------------------------------------------ gray level flows
     def _gray_select(self, g: int):
         s = self.ctl.scan
         self.confirm_target = "roi"
@@ -549,7 +538,6 @@ class MainWindow(QMainWindow):
         self.vector_range_commit = 0
         self._open_confirm()
 
-    # ------------------------------------------------------------------ ROI hand-offs
     def load_last_scan(self):
         img = self.roi_scan_image()
         if not img:
@@ -602,7 +590,6 @@ class MainWindow(QMainWindow):
             self.ctl.merged_figure[scan_kind] = png
             self.ctl.notify("merged")
 
-    # ------------------------------------------------------------------ view switching / dashboards
     def _navigate(self, route: str):
         self.route = route
         if route == "report":
@@ -659,7 +646,6 @@ class MainWindow(QMainWindow):
             self._auth_auto_opened = True
             self.open_auth()
 
-    # ------------------------------------------------------------------ toggles
     def _grid_toggled(self, c: bool):
         if self._refreshing:
             return
@@ -674,7 +660,6 @@ class MainWindow(QMainWindow):
         self.ctl.scan.update_roi({"vector_show_scan_path": c})
         self.ctl.notify("roi")
 
-    # ------------------------------------------------------------------ change handling
     _refreshing = False
 
     def _on_scan_event(self, ev: dict):
@@ -691,7 +676,6 @@ class MainWindow(QMainWindow):
         if "vacuum" in topics and not self.ctl.vacuum_enabled and not self.vacuum.isHidden():
             self.vacuum.minimize()
             self.vacuum.stop_polling()
-        # App.tsx effects ---------------------------------------------------
         key = self._sel_key()
         if key != self._prev_sel_key:
             self._prev_sel_key = key
@@ -713,7 +697,6 @@ class MainWindow(QMainWindow):
             self._prev_committed = s.roiGrayScaleSelection
             self.pending_sel = s.roiGrayScaleSelection
             self.pending_anchor = None
-        # image cleared -> suppress last-scan background
         if self._prev_image is not None and s.roi.imageDataUrl is None:
             bg = self.roi_scan_image()
             if bg:
@@ -726,7 +709,6 @@ class MainWindow(QMainWindow):
             self.gray_levels = []
             self._spectrum_key = None
             self.commit_count = 0
-        # promote the last-scan image into the ROI canvas (App.tsx effect)
         active = self.active_roi_scan_image()
         if (self.kind == "roi" and active and s.phase not in ("running", "stopping") and s.roi.imageKind not in
                 ("file", "lastScan") and s.roi.scanImageDataUrl is None and active is not self.suppressed_scan_image):
@@ -765,7 +747,6 @@ class MainWindow(QMainWindow):
         self._refreshing = True
         try:
             self._refresh()
-            # never let the splitter squeeze the parameter column below its content
             sb = self._left_scroll.verticalScrollBar().sizeHint().width()
             need = self._left_body.minimumSizeHint().width() + sb + 2
             if self._left_scroll.minimumWidth() != need:
@@ -779,7 +760,6 @@ class MainWindow(QMainWindow):
         roi = s.roi
         kind = self.kind
         disabled = ctl.panel_disabled
-        # top / sub tabs
         self.top_btns["scan"].setText(t("tabs.scan"))
         self.top_btns["processing"].setText(t("tabs.processing"))
         self.top_btns["calibrate"].setText(t("tabs.calibrate"))
@@ -802,11 +782,9 @@ class MainWindow(QMainWindow):
             b.setVisible((self.active_top == "scan" and in_scan) or (self.active_top == "calibrate" and not in_scan))
             b.setChecked(k == (self.scan_sub if in_scan else self.cal_sub))
             b.setEnabled(not (rv_disabled if k in ("raster", "vector") else disabled))
-        # scan panel accent while a scan runs
         color = SCAN_TYPE_COLORS.get(ctl.active_scan_type) if ctl.active_scan_type else None
         self.scan_card.set_active(bool(color), color)
         self.controls_card.set_active(bool(color), color)
-        # left page
         page = ("adcTest" if self.active_top == "adcTest" else "processing" if self.active_top == "processing" else
                 self.scan_sub if self.active_top == "scan" else self.cal_sub)
         processing = self.active_top == "processing" and kind == "roi"
@@ -852,7 +830,6 @@ class MainWindow(QMainWindow):
         if not lower:
             self.error_wedge.hide()
         self.vector_params.set_gray_filter_active(self.vector_gray_enabled)
-        # image column --------------------------------------------------------
         title_key = ("card.adcTimeline" if self.active_top == "adcTest" else
                      "processing.canvasTitle" if processing else
                      "card.vectorPattern" if (kind == "roi" and self.roi_action_canvas_visible and not gray_filter) else
@@ -895,7 +872,6 @@ class MainWindow(QMainWindow):
         self.gray_clear.setVisible(show_clear)
         self.gray_clear.setText(t("scan.clear"))
         self.gray_clear.setEnabled(not disabled)
-        # right page
         if self.active_top == "adcTest":
             self.right_stack.setCurrentWidget(self.adc_timeline)
         elif kind == "roi":
@@ -919,7 +895,6 @@ class MainWindow(QMainWindow):
             self.right_stack.setCurrentWidget(self.vector_canvas)
             if (self.vector_canvas.vector_gray_selection, self.vector_canvas.vector_gray_skipped) != (vgray, vskip):
                 self.vector_canvas.set_vector_gray(vgray, vskip)
-        # ROI preview column
         show_preview = (kind == "roi" and partial and not roi.calibration_enabled and self.active_top != "adcTest"
                         and not processing)
         self.preview_card.setVisible(show_preview and self.route == "control")

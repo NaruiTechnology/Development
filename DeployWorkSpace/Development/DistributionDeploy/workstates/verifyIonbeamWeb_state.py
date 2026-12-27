@@ -1,8 +1,3 @@
-#-------------------------------------------------------------------------------
-# verifyIonbeamWeb_state.py
-#
-# Confirm the ionbeam-web backend and frontend are reachable after launch.
-#-------------------------------------------------------------------------------
 import asyncio
 import json
 import time

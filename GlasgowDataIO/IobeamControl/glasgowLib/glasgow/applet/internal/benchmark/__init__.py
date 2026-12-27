@@ -145,8 +145,6 @@ class BenchmarkApplet(GlasgowAppletV2):
         while len(golden) < args.count:
             golden += self._sequence[:args.count - len(golden)]
 
-        # These requests are essentially free, as the data and control requests are independent,
-        # both on the FX2 and on the USB bus.
         async def counter():
             while True:
                 await asyncio.sleep(0.1)
@@ -219,7 +217,6 @@ class BenchmarkApplet(GlasgowAppletV2):
                     actual = await self._pipe.recv(len(packetmax))
                     end = time.perf_counter()
 
-                    # calculate roundtrip time in µs
                     roundtriptime.append((end - begin) * 1000000)
                     if actual != packetmax:
                         error = True

@@ -71,8 +71,6 @@ class _Waiter:
         self._event.set()
 
     async def wait_one(self):
-        # wait_for() starts this coroutine one loop turn late; data emitted in
-        # between must not be lost, so only block while the buffer is empty.
         await self.wait_for_length(1)
 
     async def wait_for_length(self, length: int):
@@ -109,7 +107,7 @@ class FakeGlasgowInterface:
         self._in_buffer = _Buffer()
         self._out_buffer = _Buffer()
         self._in_tasks = _Waiter(self._in_buffer)
-        self._pending = bytearray()      # delivered to the device, not yet parsed
+        self._pending = bytearray()
         self._wake = asyncio.Event()
         self._task: Optional[asyncio.Task] = None
         self._generation = 0
@@ -123,7 +121,6 @@ class FakeGlasgowInterface:
         self.iobeam_bus_ownership_addr = None
         self._start()
 
-    # ---- host side (DirectDemultiplexerInterface API) --------------------------
 
     async def write(self, data) -> None:
         self._out_buffer.write(bytes(data))
@@ -171,7 +168,6 @@ class FakeGlasgowInterface:
     def statistics(self) -> None:
         pass
 
-    # ---- device side ----------------------------------------------------------
 
     def _start(self) -> None:
         self._task = asyncio.get_event_loop().create_task(self._run(self._generation))
@@ -202,8 +198,6 @@ class FakeGlasgowInterface:
             stop = int(np.searchsorted(beam, (beam[start - 1] if start else 0.0) + 0.002, side="right"))
             stop = max(stop, start + 1)
             stop = min(stop, total)
-            # sleep until the slice's beam time has elapsed (absolute schedule,
-            # so emulator overhead does not accumulate on top of beam time)
             delay = started_at + beam[stop - 1] - time.perf_counter()
             if delay > 0:
                 await asyncio.sleep(delay)
@@ -230,7 +224,7 @@ class FakeGlasgowInterface:
                 continue
             op = buf[0] >> 4
             flags = buf[0] & 0xF
-            if op == 0x8:  # Array
+            if op == 0x8:
                 if len(buf) < 3:
                     await self._need_more()
                     continue
@@ -263,27 +257,26 @@ class FakeGlasgowInterface:
                 continue
             cmd = bytes(buf[:size])
             del buf[:size]
-            if op == 0x0:  # Synchronize
+            if op == 0x0:
                 self.cookie = struct.unpack(">H", cmd[1:3])[0]
                 self.output_mode = (flags >> 1) & 0x3
                 self.counter = 0
                 self._emit(struct.pack(">HH", 0xFFFF, self.cookie))
-            elif op == 0xA:  # RasterRegion: x count, y count
+            elif op == 0xA:
                 x_count = struct.unpack(">H", cmd[3:5])[0]
                 y_count = struct.unpack(">H", cmd[9:11])[0]
                 self.region_count = x_count * y_count
-            elif op == 0xC:  # RasterPixelRun
+            elif op == 0xC:
                 length, dwell = struct.unpack(">HH", cmd[1:5])
                 await self._pixels([dwell] * (length + 1), generation)
             elif op in (0xB, 0x9):
                 await self._pixels([struct.unpack(">H", cmd[1:3])[0]], generation)
-            elif op == 0xE:  # VectorPixel
+            elif op == 0xE:
                 await self._pixels([struct.unpack(">H", cmd[5:7])[0]], generation)
             elif op == 0xF:
                 await self._pixels([0], generation)
-            elif op == 0x6:  # Delay
+            elif op == 0x6:
                 await asyncio.sleep(struct.unpack(">H", cmd[1:3])[0] / 48e6 * self.time_scale)
-            # Flush / Blank / BeamSelect / ExternalCtrl / Abort: no output
 
     async def _need_more(self) -> None:
         self._wake.clear()

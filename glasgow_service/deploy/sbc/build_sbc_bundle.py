@@ -25,9 +25,9 @@ import tempfile
 import time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent                 # glasgow_service/deploy/sbc
-SERVICE = HERE.parents[1]                              # glasgow_service/
-REPO = SERVICE.parent                                  # Development/
+HERE = Path(__file__).resolve().parent
+SERVICE = HERE.parents[1]
+REPO = SERVICE.parent
 PROFILE_TEMPLATE = REPO / "GlasgowDataIO" / "Json" / "vacuumSystem.rpi5-io.example.json"
 BUNDLE_FILES = ("install_sbc.py", "wiring-map.json", "sbc-vacuum.service.in", "sbc-vacuum.env.in",
                 "README.md", "deploy-sbc.sh")

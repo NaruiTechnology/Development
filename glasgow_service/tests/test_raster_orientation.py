@@ -45,7 +45,7 @@ def test_a_transposed_frame_is_not_accepted_as_correct():
 def test_truncated_scans_are_zero_padded_in_row_order():
     res = 8
     frame = make_frame(res)
-    partial = frame.flatten()[: 3 * res + 2]        # three full rows and two pixels
+    partial = frame.flatten()[: 3 * res + 2]
     img = _raster_image_from_chunks(chunked(partial, [10]), res, dwell=0, adc_latency=8)
     assert np.array_equal(img[:3], frame[:3])
     assert np.array_equal(img[3, :2], frame[3, :2])

@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 from abc import abstractmethod
 
 class Invoke():

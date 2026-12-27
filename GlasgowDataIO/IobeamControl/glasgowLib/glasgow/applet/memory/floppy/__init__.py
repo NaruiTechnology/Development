@@ -1,300 +1,5 @@
-# Ref: INTEL 82077AA CHMOS SINGLE-CHIP FLOPPY DISK CONTROLLER
-# Accession: G00032
-# Ref: SAMSUNG OEM MANUAL SFD-321B 3.5inch DUAL DENSITY MICRO FLOPPY DISK DRIVE SPECIFICATIONS
-# Accession: G00033
 
-# Acknowledgements: thanks to William D. Jones (@cr1901), Eric Smith (@brouhaha) for explaining
-# to me (whitequark) how floppy drives work.
 
-# The protocols and standards are diffuse, scarce, and generally hard to understand, so here's
-# a quick introduction to the entire stack.
-#
-# Note that all paragraphs below aren't authoritative statements on (ancient) circuit design,
-# but just my own understanding and the results of my own experiments on floppy drives.
-# I'm not old enough to actually have designed with any of these parts. Corrections welcome.
-#   --whitequark
-#
-# Floppy drive bus logic
-# ----------------------
-#
-# The entire Shugart bus is a TTL bus. Not TTL *level* bus, mind you (though it does use 5V);
-# it uses actual transistor-transistor logic. To recap, TTL logic works by having a pull-up
-# resistor and having (often a few) transistors in a common-emitter configuration. This resistor
-# might actually be present on the die, or not! Conversely, the inputs connect to transistor
-# bases, and so are *not* high-impedance. Note also that the common logic implemented in TTL
-# would naturally have inverting outputs unless one specifically adds inverting transistors
-# on the outputs.
-#
-# In practice, this has the following consequences:
-#
-#   1. The logic levels on the bus are inverted wrt physical levels. I.e. "active" is 0 V,
-#      and "inactive" is Vcc (that is, 5 V).
-#   2. Any inputs of the device sink a small amount of current when they are being driven
-#      logically high (to 0 V), so the bus master needs to source that. They might be
-#      pulled up with a small value resistor, so the bus master must be prepared to sink
-#      the pull-up current, at least 32 mA.
-#   3. Any outputs of the device can sink large amounts of current, at least 32 mA, and might
-#      or might not be pulled up on the device. So, the bus master must add the pull-ups,
-#      in case the outputs aren't already terminated.
-#
-# Floppy drive constraints
-# ------------------------
-#
-# In spite of having a TTL interface, the floppy drive is effectively an analog device.
-# It is not synchronous to any clock, the drive circuitry has plenty of constraints defined
-# in terms of mechanical movement, and the magnetic head interface is entirely analog.
-# The circuitry within the floppy drive does bare minimum maintenance (for example, it will
-# maintain a constant and reasonably well defined rotational speed), but nothing beyond that.
-# It is the job of the controller to transfer data into and out of the digital domain.
-#
-# Floppy drive bus signals
-# ------------------------
-#
-# The floppy drive bus (also called the Shugart bus, after the inventor) usually uses a 34-pin IDC
-# cable and connector. (The original Shugart bus used a 50-pin connector, but the same electrical
-# interface; these are used interchangeably in this document). All of the odd pins carry ground,
-# and half of them are missing in the floppy drive connector.
-#
-# The remaining signals are assigned as follows, with "input" being the input of the drive:
-#
-#   No. Name  Dir Function
-#    2. REDWC  I  Density Select
-#    4.  N/C
-#    6.  N/C
-#    8. Index  O  Index (See Note 2)
-#   10. MOTEA  I  Motor Enable A
-#   12. DRVSA  I  Drive Select A
-#   14. DRVSB  I  Drive Select B
-#   16. MOTEB  I  Motor Enable B
-#   18. DIR    I  Head Direction Select
-#   20. STEP   I  Head Step Strobe
-#   22. WDATA  I  Write Data
-#   24. WGATE  I  Write Enable
-#   26. TRK00  O  Track 00
-#   28. WPT    O  Write Protect
-#   30. RDATA  O  Read Data
-#   32. SIDE1  I  Head Select
-#   34. RDY    O  Drive Ready
-#
-# Pin functions are explained as follows:
-#
-#   * REDWC does not have any function on 3.5" drives, since the drives can handle disks of
-#     any density, and the density is keyed on the disc itself. Should be treated as Reserved
-#     on 3.5" drives.
-#   * INDEX is a strobe that on 3.5" drives becomes active at some predefined region once per
-#     revolution of the drive motor. (This is usually implemented with a Hall sensor.) This strobe
-#     has no correlation to any positioning or data on the disk, and should only be used to read
-#     a complete track, by reading from INDEX strobe to INDEX strobe.
-#   * Any single drive is selected (activates its output drives) with a DRVSx signal, and spins
-#     its motor when MOTEx signal is asserted. This is selected with a jumper, usually a solder
-#     jumper, on the drive. By convention, drives are jumpered to respond to DRVSB/MOTEB.
-#     The IBM PC floppy drive cables use a 7-pin twist that causes both drives to observe
-#     the appropriate host control signals on DRVSB/MOTEB.
-#   * A pulse on STEP moves the head one track in the direction determined by DIR; when DIR
-#     is active, a STEP pulse moves the head towards track 0. DIR to STEP S/H time is 1/25 us.
-#     Minimum STEP pulse width is 7 us and period is 6 ms.
-#   * TRK00 becomes active when the head is positioned at track 0. This is done with
-#     an optocoupler. The head will usually not move beyond track 0, but will attempt to move
-#     (and fail to do so) beyond track 80.
-#   * RDATA and WDATA transmit and receive pulse trains where pulses indicate changes in
-#     magnetic flux. More on that later.
-#   * When WGATE is active, pulse train on WDATA is written to the disk. Else, it is ignored.
-#   * WPT is active when the disk is configured to be read-only by obscuring a window with
-#     a sliding tab. This is detected with a microswitch. (TO BE EXPANDED)
-#   * RDY is (TO BE EXPANDED)
-#
-# Floppy drive mechanics
-# ----------------------
-#
-# A few timing requirements have to be absolutely respected in order for mechanics to work
-# properly. These include:
-#
-#   1. Time from MOTEx rising edge to accessing any data: 250 ms.
-#      This allows the motor to reach a stable rotational speed.
-#   2. Time from moving the head to accessing any data: 15 ms.
-#      This allows the head to cease vibrating.
-#
-# Fundamentals of data encoding
-# -----------------------------
-#
-# The floppy disk read head is an inductive device, and so it senses a derivative of the magnetic
-# flux. When the magnetic domain changes orientation, the read head produces a pulse. This pulse
-# is detected by the analog circuitry in the drive, which performs basic signal conditioning.
-# The pulse amplitude can vary greatly, and so automatic gain control is employed to bring
-# the pulse to logic levels. AGC requires at least a single flux reversal per 12 us, or else it
-# would overcompensate and start to amplify random noise. (This is sometimes used as a copy
-# protection mechanism.)
-#
-# Thus, the pulse train that comes from RDATA can be described as pulse density modulated.
-# Each pulse has roughly the same duration (defined by drive design), but the interval between
-# pulses varies and corresponds to the flux domain sizes. There is no correspondence between
-# absolute magnetization direction and pulse train, i.e. reading NNNNNNNNSS produces the same
-# pulse as reading SSSSSSSSNN.
-#
-# Higher layers have to handle synchronization and minimum pulse density requirements for this
-# encoding scheme. On IBM PC, only FM and MFM were used, with FM being largely irrelevant.
-#
-# MFM modulation scheme
-# ---------------------
-#
-# The pulse train is generally divided into equal bit times, and presence of a pulse during
-# a certain bit window is treated as line "1", whereas absence of a pulse as line "0".
-# The duration of the pulse is, as can be seen from the description above, irrelevant, and
-# for practical purposes a demodulator can be purely edge triggered.
-#
-# MFM, although not usually described as such, is a classic 1b2b line code. It only attempts to
-# provide guaranteed state changes for AGC and clock recovery, and makes no attempt at e.g. DC
-# balance (which indeed is not necessary for the medium). MFM uses three different symbols
-# (conventionally called "cells" in the context of floppy drives), 01, 10 and 00, and uses
-# coding violations as commas instead of special symbols.
-#
-# The MFM encoding process works as follows.
-#
-#   * Encode bit 1 as 01.
-#   * Encode bit 0 as 00 -if- the preceding bit was 1 (symbol 01).
-#   * Encode bit 0 as 10 -if- the preceding bit was 0 (symbol 00 or 10).
-#
-# It can be seen that this line code only produces pulses of 2, 3, or 4 bit times in length,
-# in other words, 10, 100, and 1000. All other pulses are illegal, and indicative of a mis-locked
-# PLL or faulty medium.
-#
-# The bits are encoded MSB first. For example, 0x9A (0b10011010) is encoded as follows:
-#
-#   01 00 10 01 01 10 01 10
-#
-# The MFM encoding does not inherently define any commas, but two commas are commonly used,
-# C2 with coding violation and A1 with coding violation, hereafter called "K.C2" and "K.A1",
-# (also conventionally called "5224" and "4489", respectively, in the context of floppy drives).
-# Their encoding is as follows, with * marking the violation (symbol 00 after symbol 10):
-#
-#   K.C2: 01 01 00 10 00 10 01 00
-#                      *
-#   K.A1: 01 00 01 00 10 00 10 01
-#                         *
-#
-# The comma K.A1 is used because normal MFM-encoded data never produces its bit stream, including
-# if the output is considered 180° out of phase. Thus, it may be safely used for synchronization.
-#
-# The comma K.C2 is produced if the sequence <000101001> is encoded and read 180° out of phase,
-# resulting in a sequence containing K.C2:
-#
-#   ?0 10 10 01 00 01 00 10 01
-#    0  0  0  1  0  1  0  0  1
-#
-# However, the *repeated* comma K.C2 cannot result from reading a stream of normal data 180° out
-# of phase, because that would include an illegal sequence <1000> on their boundary:
-#
-#   ?0 10 10 01 00 01 00 10 00 10 10 01 00 01 00 10 0?
-#    <       first K.C2     ><       second K.C2    >
-#                           *  coding violation
-#
-# Note that encountering a comma implies a requirement to realign the bitstream immediately.
-# This includes such sequences as <K.C2 0 K.A1 K.A1>, which would produce an invalid reading
-# if the receiver stays synchronized to <K.C2> after encountering the <0 K.A1> sequence.
-#
-# Also note that since the single comma K.C2 can be produced by normal encoded data, it is less
-# useful for synchronization, as it is necessary to watch for at least two repeats of it.
-# The raw read track command of WD1772 resyncs on each single occurrence of K.A1 and K.C2, with
-# the latter causing loss of sync in the middle of a track.
-#
-# Other than the (recognized and accepted) coding violation, a comma behaves exactly like any
-# other encoded byte; if a zero is encoded after K.C2, it is encoded as 10, and if after K.A1,
-# it is encoded as 00.
-#
-# Although not special in any way, an additional useful code is 0x4E. This is encoded as:
-#
-#     4E: 10 01 00 10 01 01 01 00
-#
-# A sequence of encoded 4E bytes produces infinite repeats of the pattern <1001001001010100>,
-# which can be used to train a phase-locked loop. This is important because recovering a clock
-# from the MFM encoded data is inherently ambiguous; e.g. for an incoming pulse train of the form
-# <10101010...> where the bit time is 3x, it is equvally valid for a PLL to lock onto the smaller
-# period, effectively treating the incoming pulse train as <100100100...> where the bit time is 2x.
-# Rejecting the sequence <1000> as invalid while locking the PLL makes clock recovery easier by
-# effectively placing a lower bound on the bit time.
-#
-# Track layout
-# ------------
-#
-# The IBM floppy disk track format is designed to be rewritable sector-by-sector. As such,
-# it has the following general layout, with N being roughly variable, and X roughly fixed:
-#
-#   (N gap bytes) (X zero bytes) (sync/type) (header) (CRC)
-#   (N gap bytes) (X zero bytes) (sync/type) (data)   (CRC) ... and so on, repeated.
-#
-# The purpose of the gap bytes is as follows. Rewriting the data for a single sector requires
-# first positioning the head at this sector, and then switching from reading to writing.
-# The sector header, separate from data, allows for such positioning. Gap bytes (0x4E, for
-# the reasons stated above), carry no semantic meaning and can be overwritten, requiring no
-# precise timing for such writes, and additionally tolerating the erase head affecting a larger
-# area of the medium than the write head. (I.e. there is always slightly more data erased
-# than there is written.)
-#
-# Track format
-# ------------
-#
-# The most common floppy disk track format is IBM System 34. Unlike the details in the previous
-# section (which apply with minor modifications to any format that uses sector granularity
-# writes), these are specific for this track format. Nevertheless, the actual System 34 track
-# format is *very* redundant, and many parts of it (e.g. anything to do with the K.C2 comma)
-# are not required for full functionality, not used by most controllers, not written by many
-# formatters, do not provide any benefit for verification (other than for copy protection
-# and forensics purposes, which are out of scope for this document), and can be extremely variable
-# in practice (e.g. the 2.88M format does away with most gap bytes). Thus, only the essential
-# parts of the track format are documented, which are necessary and sufficient to produce
-# a reasonably interoperable implementation.
-#
-# The track format consists of self-delimiting chunks, hereafter called "packets". A track
-# will contain a number and sequence of packets generally set during formatting and dependent
-# only on the media density.
-#
-# There are two System 34 packet types: the header packet and the data packet. The header packet
-# indicates the sector number and corresponding data packet size, and also includes (redundant)
-# location information, specifically cylinder and head numbers. The data packet contains sector
-# data as-is.
-#
-# Each packet begins with a <K.A1 K.A1 K.A1 tt> sequence, where <tt> is a byte indicating
-# the packet type; <FE> is followed by a header packet, and <FB> by a data packet.
-# Each packet ends with a two-byte 16-bit CRC with generator polynomial 0x11021 (alternatively,
-# x^16 + x^12 + x^5 + 1), initial value 0xffff, and no bit reversal. (Astute readers
-# will recognize this as the "incorrect" CCITT CRC-16. Go figure.) The CRC includes the entire
-# packet, including the three initial commas. As is usual, running the CRC over the entire packet
-# leaves the residue zero if the packet has not been corrupted.
-#
-# Each packet is preceded by a number of gap (4E) and sync (00) bytes. In theory, the number of
-# preceding sync bytes should be 12, and the number of gap bytes should be at least 50 for
-# header packets and at least 20 for data packets, but in practice these requirements are
-# stretched, without much harm to any high-quality controller.
-#
-# In theory, before the gap and sync bytes for the header packet there should be a sync packet
-# with the <K.C2 K.C2 K.C2 FC> sequence (and its own gap and sync bytes as well), but it does
-# not carry any useful information and I have not observed it on any of my floppies. Combined
-# with the issues synchronizing on K.C2 described above, there is likely no point in recognizing
-# K.C2 at all.
-#
-# In a more visual form, the packet formats are as follows:
-#
-#   Header packet: <4E 4E... 4E 00... 00 00
-#                   K.A1 K.A1 K.A1 FE cn hn sn sz ch cl>,
-#   where:
-#     - cn is the cylinder number,
-#     - hn is the head number,
-#     - sn is the sector number,
-#     - sz is the encoded sector size, where size equals 1<<(7+sz),
-#     - chcl is the CRC.
-#
-#   Data packet:   <4E 4E... 4E 00... 00 00
-#                   K.A1 K.A1 K.A1 dd dd dd dd... ch cl>,
-#   where:
-#     - dd... are the 1<<(7+sz) data bytes, for sz from preceding header packet,
-#     - chcl is the CRC.
-#
-# The number of gap bytes can be significant (easily ~20% of the entire floppy surface), and is
-# directly related to rewritability of the drive. A non-rewritable disk (or a disk designed
-# to be always rewritten at track granularity, although industry has not produced any such
-# standard disks, drives, or formats to my knowledge) does not require any gap bytes other than
-# however many are necessary for the PLL in the controller to lock, and some more to pad the space
-# on the track where its end meets its beginning. Such a floppy would have a much larger density.
 
 import logging
 import asyncio
@@ -396,11 +101,11 @@ class ShugartFloppySubtarget(Elaboratable):
     def elaborate(self, platform):
         m = Module()
 
-        spin_up_cyc  = math.ceil(250e-3 * self.sys_freq) # motor spin up
-        setup_cyc    = math.ceil(1e-6   * self.sys_freq) # pulse setup time
-        trk_step_cyc = math.ceil(7e-6   * self.sys_freq) # step pulse width
-        trk_trk_cyc  = math.ceil(6e-3   * self.sys_freq) # step pulse period
-        settle_cyc   = math.ceil(15e-3  * self.sys_freq) # step to head settle interval
+        spin_up_cyc  = math.ceil(250e-3 * self.sys_freq)
+        setup_cyc    = math.ceil(1e-6   * self.sys_freq)
+        trk_step_cyc = math.ceil(7e-6   * self.sys_freq)
+        trk_trk_cyc  = math.ceil(6e-3   * self.sys_freq)
+        settle_cyc   = math.ceil(15e-3  * self.sys_freq)
         timer        = Signal(range(max(spin_up_cyc, setup_cyc, trk_step_cyc, trk_trk_cyc,
                                       settle_cyc)))
         m.submodules.bus = self.bus
@@ -446,7 +151,7 @@ class ShugartFloppySubtarget(Elaboratable):
                         m.next = "RECV-COMMAND"
                     with m.Case(CMD_TRK0):
                         m.d.sync += [
-                            self.bus.dir.eq(0), # DIR->STEP S/H=1/24us
+                            self.bus.dir.eq(0),
                             timer.eq(setup_cyc - 1),
                         ]
                         m.next = "TRACK-STEP"
@@ -473,7 +178,6 @@ class ShugartFloppySubtarget(Elaboratable):
                             ]
                             m.next = "READ-RAW-SYNC"
 
-            # === Track positioning
             with m.State("TRACK-STEP"):
                 with m.If(timer == 0):
                     with m.If((cmd == CMD_TRK0) & self.bus.trk00):
@@ -504,7 +208,6 @@ class ShugartFloppySubtarget(Elaboratable):
                 with m.Else():
                     m.d.sync += timer.eq(timer - 1)
 
-            # === Speed measurement
             with m.State("MEASURE"):
                 with m.If(self.bus.index_e):
                     m.next = "MEASURE-SEND-0"
@@ -522,7 +225,6 @@ class ShugartFloppySubtarget(Elaboratable):
                         else:
                             m.next = "RECV-COMMAND"
 
-            # === Raw data reads
             rdata_cyc = Signal(8)
             rdata_ovf = Signal()
 
@@ -631,8 +333,6 @@ class MemoryFloppyApplet(GlasgowApplet):
     If desired, conductors 2-3 may be crimped to connect to pins 15-16 of connector B to connect
     the REDWC pin as well.
     """
-    # The TTL logic is not compatible with revA/B level shifters, and would require external
-    # buffering.
     required_revision = "C0"
 
     @classmethod
@@ -741,7 +441,6 @@ class MemoryFloppyApplet(GlasgowApplet):
         from . import test
         return test.MemoryFloppyAppletTestCase
 
-# -------------------------------------------------------------------------------------------------
 
 class MemoryFloppyAppletTool(GlasgowAppletTool, applet=MemoryFloppyApplet):
     help = "manipulate raw disk images captured from IBM/Shugart floppy drives"
@@ -985,9 +684,6 @@ class MemoryFloppyAppletTool(GlasgowAppletTool, applet=MemoryFloppyApplet):
                         continue
 
                     if sec in seen:
-                        # Due to read redundancy, seeing this is not an error in general,
-                        # though this could be a sign of a strange invalid track. We do not
-                        # currently aim to handle these cases, so just ignore them.
                         self.logger.debug("duplicate sector at C/H/S %d/%d/%d",
                                           cyl, hd, sec)
                         continue
@@ -1070,14 +766,14 @@ class MemoryFloppyAppletTool(GlasgowAppletTool, applet=MemoryFloppyApplet):
                     self.logger.warning("early data sym-off=%d sync-n=%d",
                                         offset, count)
                 if symbol == 0xFE:
-                    count = 4 + 2 # CYL+HD+SEC+NO+CRCH/L
+                    count = 4 + 2
                     state = "FORMAT"
                 elif symbol == 0xFB:
                     if header is None:
                         self.logger.warning("spurious sector sym-off=%d",
                                             offset)
                     else:
-                        count = size + 2 # DATA+CRCH/L
+                        count = size + 2
                         state = "SECTOR"
                 else:
                     self.logger.warning("unknown mark sym-off=%d type=%02X",

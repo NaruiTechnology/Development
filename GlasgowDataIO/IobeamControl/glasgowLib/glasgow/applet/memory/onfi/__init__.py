@@ -1,79 +1,3 @@
-# Memory organization
-# -------------------
-#
-# The NAND flash architecture is highly parallel to improve throughput, and is built around
-# limitations of the storage medium. This results in a somewhat confusing set of terms used to
-# refer to various subdivisions of the memory array. The following is a short introduction that
-# should clear things up.
-#
-# To recap, NAND memory is programmed in smaller multi-byte units and erased in larger multi-byte
-# units. The programming operation can only change a bit from 1 to 0, and the erase operation can
-# only change a bit from 0 to 1.
-#
-# The basic unit of a NAND memory is a page. A page is the smallest unit that can be independently
-# programmed. A page consists of a power-of-two sized data area, and an arbitrarily sized spare
-# area, e.g. 4096 and 224 bytes correspondingly. The spare area is used to store ECC data, block
-# erase counters, and any other necessary auxiliary data.
-#
-# Pages are grouped into blocks; a block is the smallest unit that can be independently erased.
-# A block consists of a power-of-two number of pages, which is a multiple of 32 on ONFI compliant
-# memories.
-#
-# Blocks are grouped into LUNs (short for "logical unit"); a LUN is a single physical die, with
-# its own command decoder, page cache(s), drive circuits, etc.
-#
-# LUNs are grouped into targets; a target is one or more dice that share all of their electrical
-# connections, including the data bus and the CE# pin. Bus contention is avoided because each LUN
-# will only drive the bus when it detects its own address. It is usually possible to issue
-# operations to multiple LUNs at once as well, though it is not trivial to get the right commands
-# and data to the right LUN.
-#
-# Targets are grouped into packages; a package is one or more dice encapsulated into the same piece
-# of epoxy with electrical connections. A package has a separate CE# pin or pad for each target,
-# and may have more than one data bus, depending on the pinout.
-#
-# The memory can be addressed in terms of rows and columns. A column is an index pointing to
-# an individual byte within the page. It can point into both the data and spare area, which
-# logically appear consecutive, and are read as one contiguous block. (There is usually no
-# physical distinction between data and spare areas.)
-#
-# A row is an index pointing to an individual page, and by extension a block containing that page.
-# The row address bits can be separated, from least to most significant, into page index, block
-# index, and LUN index. Some devices have structure beyond just being a linear array of blocks and
-# pages, and so some row address bits will gain additional significance.
-#
-# There are no gaps between rows. That is, all pages inside a target may be addressed by
-# incrementing a row counter starting from zero. In particular, unless multi-LUN operations are
-# used, a target may consist of any number of LUNs yet respond to exact same commands.
-#
-# Besides uniquely addressing a page, a row may be used to address a single block, e.g. for
-# the Block Erase command. In this case the low order bits that select a page within a block
-# are ignored.
-#
-# Subpages
-# --------
-#
-# Although, naively, it may appear that a page may be programmed arbitrarily many times, changing
-# more and more bits from 1 to 0, this is not actually permitted by device manufacturers. Indeed,
-# in the case where page programming is possible more than once (typically only on SLC memories),
-# the page is divided into several subpages, and each subpage can in turn be programmed only once,
-# sometimes with restrictions on order of programming of individual subpages.
-#
-# Planes
-# ------
-#
-# The simplest memory die has a cache that fits a single page, and can program or erase only one
-# page or block at a time. Naively, increasing programming speed would require increasing page size
-# (which makes fragmentation worse), or using more than one die (which makes packaging more
-# expensive). A middle ground between these is to add a second page cache, and allow programming
-# more than one page, or erasing more than one block, at a time. This is called "multiple planes".
-#
-# In a device with multiple planes, blocks are grouped into planes through interleaving. For
-# example, in a device with two planes, odd blocks belong to plane 0, and even blocks belong to
-# plane 1. When issuing multi-plane operations, there is an additional constraint that in all
-# of the selected planes, the page index must be the same. For example, in a device with two
-# planes, a multi-plane operation may affect any even and any odd block, and if the operation
-# is page-oriented, the offset into the block must be the same for both.
 
 import argparse
 import logging
@@ -157,7 +81,7 @@ class MemoryONFISubtarget(Elaboratable):
         control = Signal(3)
         length  = Signal(16)
 
-        wait_cyc = 3 # currently required for reliable reads
+        wait_cyc = 3
         timer    = Signal(range(wait_cyc + 2), init=wait_cyc)
 
         with m.FSM() as fsm:
@@ -473,8 +397,6 @@ class MemoryONFIApplet(GlasgowApplet):
         iface = await device.demultiplexer.claim_interface(self, self.mux_interface, args, pull_high={args.r_b})
         onfi_iface = ONFIInterface(iface, self.logger)
 
-        # Reset every target, to make sure all of them are in a defined state and aren't driving
-        # the shared data bus.
         for chip in range(len(args.ce)):
             await onfi_iface.select(chip)
             await onfi_iface.reset()
@@ -560,8 +482,6 @@ class MemoryONFIApplet(GlasgowApplet):
         self.logger.info("JEDEC manufacturer %#04x (%s) device %#04x",
                          manufacturer_id, manufacturer_name, device_id)
 
-        # First four bytes of Read ID are often used as-is in data recovery software,
-        # so print these for convenience as well.
         signature = await onfi_iface.read_signature()
         self.logger.info("ID signature: %s",
                          " ".join(f"{byte:02x}" for byte in signature))
@@ -656,10 +576,8 @@ class MemoryONFIApplet(GlasgowApplet):
                     .format(onfi_param.guaranteed_valid_block_endurance),
                 "programs per page":  "{} (maximum)"
                     .format(onfi_param.programs_per_page),
-                # Partial programming constraints not displayed.
                 "ECC correctability": "{} bits (maximum, per 512 bytes)"
                     .format(onfi_param.ecc_correctability_bits),
-                # Interleaved operations not displayed.
             }
 
             blocks["Electrical parameters"] = {

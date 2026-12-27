@@ -38,8 +38,6 @@ class ExecutorConfig:
     redis_wait_timeout_ms: int
     require_fencing: bool
     redis: RedisSentinelSettings
-    #: Power the SBC down (``/vacuum/release``) when this executor stops.
-    #: Off by default so restarts and hand-overs keep the vacuum up.
     release_on_stop: bool = False
 
     @classmethod

@@ -51,14 +51,12 @@ class UARTAutoBaud(wiring.Component):
     def elaborate(self, platform):
         m = Module()
 
-        # Edge detector
         rx_r = Signal()
         edge = Signal()
 
         m.d.sync += rx_r.eq(self.rx)
         m.d.comb += edge.eq(self.rx != rx_r)
 
-        # Training state machine
         seq_count = Signal(range(self.seq_size))
         cyc_count = Signal.like(self.cyc)
         cyc_latch = Signal.like(self.cyc)
@@ -79,7 +77,6 @@ class UARTAutoBaud(wiring.Component):
             with m.State("COUNT"):
                 m.d.sync += cyc_count.eq(cyc_count + 1)
                 with m.If(cyc_count == cyc_latch):
-                    # This branch also handles overflow of cyc_count.
                     m.next = "SKIP"
                 with m.Elif(edge):
                     m.d.sync += cyc_latch.eq(cyc_count + 1)
@@ -112,9 +109,6 @@ class UARTComponent(wiring.Component):
     def elaborate(self, platform):
         m = Module()
 
-        # TODO: `uart.bit_cyc` is only used to set the width of the register; the actual initial
-        # value is zero (same as `self.bit_cyc`); this is a footgun and should be fixed by rewriting
-        # the UART to use lib.wiring
         m.submodules.uart = uart = UART(self.ports,
             bit_cyc=(1 << len(self.manual_cyc)) - 1,
             parity=self.parity)
@@ -170,7 +164,7 @@ class UARTInterface:
         if bit_cyc > 0:
             return 1 / ((await self._bit_cyc) * self._sys_clk_period)
         else:
-            return 0 # shouldn't happen, but sometimes does
+            return 0
 
     async def set_baud(self, baud):
         """Configures baud rate to ``baud`` bits per second, overriding any automatically detected

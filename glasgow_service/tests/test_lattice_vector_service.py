@@ -56,7 +56,6 @@ class LatticeVectorTest(unittest.TestCase):
         self.assertEqual(_simulated_pass_samples("vector", _lattice_req(passes=3)), 20 * 10 * 3)
 
     def test_a_multi_million_spot_pattern_is_never_materialised(self):
-        # ~6.7M spots x 3 passes (the reviewed Free hand ROI at 35 nm / 50% overlap) in DAC codes.
         req = _lattice_req(shape={"kind": "rect", "x0": 0, "x1": 16000, "y0": 0, "y1": 16000}, pitch_x=6.2, dwell=7, passes=3)
         t0 = time.perf_counter()
         cmd = self.svc._build_vector_cmd(req)
@@ -83,13 +82,13 @@ class LatticeVectorTest(unittest.TestCase):
                          {"gray_rule": {}}):
             with self.assertRaisesRegex(ValueError, "lattice exposure"):
                 self.svc.update_live_scan_geometry("vector", geometry)
-        self.assertIs(self.svc._active_live_request, req)   # nothing was swapped in
+        self.assertIs(self.svc._active_live_request, req)
         self.assertIs(self.svc._active_command, cmd)
 
     def test_the_guard_does_not_touch_raster_live_updates(self):
         from glasgow_service.models import RasterRequest
         self.svc._active_live_request = RasterRequest()
-        self.svc._active_scan = None   # reaches the normal "no active scan" check, not an AttributeError
+        self.svc._active_scan = None
         with self.assertRaisesRegex(ValueError, "no matching continuous scan"):
             self.svc.update_live_scan_geometry("raster", {"roi": None, "parallel_rois": None})
 
@@ -163,7 +162,6 @@ def test_lattice_transfer_never_reports_success_after_sender_or_sync_failure(fai
 
         async def write(self, data):
             self.writes.append(bytes(data))
-            # The padding command is substantially larger than this one-point exposure.
             if len(data) > 100:
                 self.padding = True
                 blank = bytes(BlankCommand(enable=True, inline=False))

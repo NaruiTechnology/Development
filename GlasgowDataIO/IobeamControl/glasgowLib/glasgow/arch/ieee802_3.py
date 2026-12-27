@@ -1,5 +1,3 @@
-# Ref: IEEE Std 802.3-2018 §22.2.2.14, §22.3.4, §45
-# Accession: G00098
 
 from amaranth.lib import enum
 
@@ -74,7 +72,6 @@ class MMD_FNCTN(enum.Enum, shape=2):
 class MMD_DEVAD(enum.Enum, shape=5):
     PMA_PMD      = 0b00001
     PCS          = 0b00011
-    # ...
     Clause22_Ext = 0b11101
     Vendor_1     = 0b11110
     Vendor_2     = 0b11111

@@ -43,7 +43,7 @@ def test_zoom_waits_for_encoded_chunks_and_queue_stays_bounded(kind, scan_path, 
         try:
             assert (await anext(stream))[0] == 0
             stats = command._link_stats
-            assert stats.chunks_sent == pipeline + 1  # hardware's initial receiver credit
+            assert stats.chunks_sent == pipeline + 1
             assert stats.chunks_sent - stats.chunks_recv == pipeline
             change(service, kind, owner)
             for _ in range(pipeline):
@@ -68,7 +68,7 @@ def test_partially_encoded_frame_finishes_before_new_geometry(kind):
         try:
             assert (await anext(stream))[0] == 0
             change(service, kind, owner)
-            for _ in range(3):  # remaining three chunks of the old frame
+            for _ in range(3):
                 assert (await anext(stream))[0] == 0
             assert (await anext(stream))[0] == 4096 << 2
         finally:
@@ -171,7 +171,7 @@ def test_encoded_intermediate_zoom_is_preserved_in_fifo_order():
         try:
             await anext(stream)
             change(service, "raster", owner)
-            assert (await anext(stream))[0] == 0  # encodes Zoom 2 behind the old FIFO
+            assert (await anext(stream))[0] == 0
             change(service, "raster", owner, {**BOUNDS, "x_start": 6144})
             for _ in range(3):
                 assert (await anext(stream))[0] == 0

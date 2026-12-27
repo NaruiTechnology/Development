@@ -101,9 +101,6 @@ class AccessDemultiplexerInterface(metaclass=ABCMeta):
 
     def statistics(self): pass
 
-    # -----------------------------------------------------
-    # Endpoint discovery
-    # -----------------------------------------------------
     def set_usb_handle(self, mux_interface, read_buffer_size=16384*16384, write_buffer_size=16384*16384):
         import asyncio, usb1
         from .support.chunked_fifo import ChunkedFIFO
@@ -117,26 +114,6 @@ class AccessDemultiplexerInterface(metaclass=ABCMeta):
         self._pipe_num   = mux_interface._pipe_num
         self._addr_reset = mux_interface._addr_reset
 
-        # ------------------------------------------------------------------ #
-        # Endpoint scan — pipe-aware                                          #
-        #                                                                     #
-        # Glasgow FX2 firmware lays out endpoints across interfaces in order: #
-        #                                                                     #
-        # Config 2 (1 pipe):                                                  #
-        #   If0 Alt1 → EP 0x02 OUT  (pipe 0)                                 #
-        #   If1 Alt1 → EP 0x86 IN   (pipe 0)                                 #
-        #                                                                     #
-        # Config 1 (2 pipes):                                                 #
-        #   If0 Alt1 → EP 0x02 OUT  (pipe 0)                                 #
-        #   If1 Alt1 → EP 0x04 OUT  (pipe 1)                                 #
-        #   If2 Alt1 → EP 0x86 IN   (pipe 0)                                 #
-        #   If3 Alt1 → EP 0x88 IN   (pipe 1)                                 #
-        #                                                                     #
-        # To get the correct endpoints for pipe N, skip the first N OUT       #
-        # endpoints and the first N IN endpoints encountered in the scan.     #
-        # DirectDemultiplexer.__init__ must call setConfiguration() first     #
-        # so that the right configuration is active before we scan here.      #
-        # ------------------------------------------------------------------ #
         config_num = self.device.usb_handle.getConfiguration()
         config = None
         for cfg in self.device.usb_handle.getDevice().iterConfigurations():
@@ -151,8 +128,8 @@ class AccessDemultiplexerInterface(metaclass=ABCMeta):
         self._in_interface  = None
         self._out_interface = None
 
-        out_seen = 0  # how many OUT endpoints we have passed over
-        in_seen  = 0  # how many IN  endpoints we have passed over
+        out_seen = 0
+        in_seen  = 0
 
         for interface in config.iterInterfaces():
             for setting in interface.iterSettings():
@@ -184,12 +161,10 @@ class AccessDemultiplexerInterface(metaclass=ABCMeta):
                                 self._pipe_num, address, intf_num, packet_size)
                         in_seen += 1
 
-            # Stop scanning once both endpoints for this pipe have been found.
             if self._endpoint_out is not None and self._endpoint_in is not None:
                 break
 
         if self._endpoint_out is None or self._endpoint_in is None:
-            # Build a human-readable summary of what was actually found to aid diagnosis.
             found = []
             for interface in config.iterInterfaces():
                 for setting in interface.iterSettings():
@@ -212,13 +187,6 @@ class AccessDemultiplexerInterface(metaclass=ABCMeta):
         self._in_stalls  = 0
         self._out_stalls = 0
 
-    # -----------------------------------------------------
-    # USB I/O methods
-    # Note: DirectDemultiplexerInterface in demultiplexer.py overrides read(),
-    # write(), and flush() with pipelined async implementations. The
-    # synchronous fallbacks below are only used when DirectDemultiplexerInterface
-    # is NOT in the MRO (e.g. in tests or alternative demultiplexer implementations).
-    # -----------------------------------------------------
     async def read(self, length=None, *, flush=True, timeout=1000):
         """
         Synchronous-style fallback read. Overridden by DirectDemultiplexerInterface.

@@ -1,17 +1,11 @@
-# Ref: https://sourceware.org/binutils/docs/as/ARC_002dRegs.html
-# Accession: G00016
-# Ref: linux/arch/arc/include/asm/arcregs.h
-# Accession: G00017
 
 from ...support.bitstruct import *
 
 
 __all__ = [
-    # Core AUX registers
     "AUX_IDENTITY_addr", "AUX_PC_addr", "AUX_STATUS32_addr", "AUX_STATUS32_P0_addr",
     "AUX_AUX_USER_SP_addr", "AUX_INT_VECTOR_BASE_addr",
     "AUX_STATUS32", "AUX_DEBUG", "AUX_DEBUG_addr",
-    # Build configuration AUX registers
     "AUX_DCCMBASE_BCR_addr", "AUX_CRC_BCR_addr", "AUX_DVFB_BCR_addr", "AUX_EXTARITH_BCR_addr",
     "AUX_VECBASE_BCR_addr", "AUX_PERIBASE_BCR_addr", "AUX_D_UNCACH_BCR_addr", "AUX_FP_BCR_addr",
     "AUX_DPFP_BCR_addr", "AUX_MMU_BCR_addr", "AUX_DCCM_BCR_addr", "AUX_TIMERS_BCR_addr",
@@ -57,7 +51,6 @@ AUX_STATUS32 = bitstruct("AUX_STATUS32", 32, [
     (None,  19),
 ])
 
-# Build Configuration Registers
 AUX_DCCMBASE_BCR_addr        = 0x61
 AUX_CRC_BCR_addr             = 0x62
 AUX_DVFB_BCR_addr            = 0x64

@@ -104,7 +104,7 @@ def bitmap_selection_to_vector(roi) -> dict:
         return _cached_extraction[1]
     try:
         rgba = decode_image_rgba(roi.imageDataUrl)
-    except Exception as exc:  # corrupt image: the web rejected with "failed to load ROI bitmap"
+    except Exception as exc:
         raise RuntimeError("failed to load ROI bitmap") from exc
     source_h, source_w = rgba.shape[:2]
     if source_w <= 0 or source_h <= 0:
@@ -203,7 +203,6 @@ def bitmap_to_roi_action_points(bitmap: dict, roi_req: dict, dwell: int, selecti
     xs, ys, sx, sy = _sample_coords(bitmap, roi_req, scan_path)
     idx = ys * bitmap["width"] + xs
     hl = _highlight_mask(bitmap["values"], selection)[idx]
-    # decorateSimulationBitmap(selection, skipped) sets pixel.blank to exactly this value.
     blank = hl if skipped else ~hl
     pass_index = np.where(hl, 1, 2)
     return [[x, y, dwell, b, p] for x, y, b, p in
@@ -305,5 +304,5 @@ def without_partial_roi_selection(roi):
     return clone
 
 
-def js_round_int(x: float) -> int:  # re-export for UI modules
+def js_round_int(x: float) -> int:
     return js_round(x)

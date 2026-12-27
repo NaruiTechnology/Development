@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 import sys, os, json
 sys.path.append(os.path.split(os.path.dirname(os.getcwd()))[0])
 import pyipmi
@@ -30,8 +22,8 @@ class InvokeAadvark(object):
                 config = json.loads(open(jsonpath).read())
                 slave = int(config['devices'][0]['slaveaddress'], 16)
                 port = int(config['devices'][0]['port'], 16)
-                bridge = int(config['bridge'], 16)  # 0x06
-                target = int(config['target'], 16)  # 0x2c
+                bridge = int(config['bridge'], 16)
+                target = int(config['target'], 16)
                 interface = pyipmi.interfaces.create_interface('aardvark', slave, port, None)
 
                 cls._instanceAardvark._target = Target(target)
@@ -90,7 +82,7 @@ class InvokeAadvark(object):
 
 
 if __name__ == '__main__':
-    invokeAadvark = InvokeAadvark()#0x20, 0x06, 0x2c, 0)#, 2238348106)
+    invokeAadvark = InvokeAadvark()
     '''
     invokeAadvark2 = InvokeAadvark(0x20, 0x06, 0x2c, 0)
     if id(invokeAadvark) == id(invokeAadvark2):

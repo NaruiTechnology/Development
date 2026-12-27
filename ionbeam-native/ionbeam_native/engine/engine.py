@@ -57,17 +57,17 @@ def stream_error_message(exc: BaseException) -> str:
 
 @dataclass
 class ScanJob:
-    kind: str                       # raster | vector | dac_ramp
-    request: dict                   # web request JSON shape
-    live: bool = False              # repeat frames on the open session (Infinite / Repeat N)
-    max_frames: Optional[int] = None  # live only: end after N frames (Repeat N); None = until Stop
+    kind: str
+    request: dict
+    live: bool = False
+    max_frames: Optional[int] = None
     preserve_frame: bool = False
     line_shift_per_x_row: float = 0.0
-    on_frame_start: Optional[Callable[[int], None]] = None           # engine thread, must be quick
-    on_frame_done: Optional[Callable[[int, dict], None]] = None      # engine thread, must be quick
+    on_frame_start: Optional[Callable[[int], None]] = None
+    on_frame_done: Optional[Callable[[int, dict], None]] = None
     id: int = field(default_factory=lambda: next(_JOB_IDS))
     stop_requested: bool = False
-    frames_done: int = 0            # frames completed so far (engine thread)
+    frames_done: int = 0
 
     def is_last_frame(self, frame_index: int) -> bool:
         """Whether ``frame_index`` ends the job: a single run, or the Nth frame of Repeat N."""
@@ -100,7 +100,6 @@ class Engine:
         self._adc_stop: Optional[asyncio.Event] = None
         self.last_perf: Optional[ScanPerf] = None
 
-    # ---- thread plumbing -----------------------------------------------------
 
     def _run(self) -> None:
         asyncio.set_event_loop(self.loop)
@@ -116,7 +115,6 @@ class Engine:
     def post(self, fn: Callable[[], None]) -> None:
         self._post(fn)
 
-    # ---- status (callable from the UI thread) ---------------------------------
 
     def status(self) -> dict:
         s = self.svc.status().model_dump()
@@ -132,7 +130,6 @@ class Engine:
     def busy(self) -> bool:
         return self._active is not None or self._adc_stop is not None
 
-    # ---- session ---------------------------------------------------------------
 
     def open_session(self) -> concurrent.futures.Future:
         return self.call(self.svc.open_session())
@@ -143,7 +140,6 @@ class Engine:
     def reconnect(self) -> concurrent.futures.Future:
         return self.call(self.svc.reconnect())
 
-    # ---- streamed scans --------------------------------------------------------
 
     def start_stream(self, job: ScanJob, *, on_started: Callable[[], None],
                      on_frame: Callable[[int, dict], None], on_finished: Callable[[dict], None]) -> None:
@@ -201,7 +197,7 @@ class Engine:
         outcome: dict = {"event": "done", "chunks": 0}
         try:
             model = self._model(job)
-        except Exception as exc:  # pydantic validation -> same text the service returns
+        except Exception as exc:
             self._active = None
             message = str(exc)
             self.post(lambda: on_finished({"event": "error", "message": message, "recoverable": False}))
@@ -248,9 +244,6 @@ class Engine:
                 frame_index += 1
         except Exception as exc:
             log.warning("stream %s failed: %s", job.kind, exc, exc_info=not isinstance(exc, (DeviceBusy, DeviceNotReady)))
-            # Transport-level failures (the web proxy closes with 1011/1006
-            # for these) get one automatic reconnect + restart in the UI;
-            # device/validation errors are reported as they are.
             recoverable = not isinstance(exc, (DeviceBusy, DeviceNotReady, ValueError))
             outcome = {"event": "error", "message": stream_error_message(exc), "recoverable": recoverable}
             if job.stop_requested:
@@ -259,7 +252,6 @@ class Engine:
             self._active = None
             self.post(lambda: on_finished(outcome))
 
-    # ---- validated (blocking) runs ----------------------------------------------
 
     def run_validated(self, kind: str, request: dict) -> concurrent.futures.Future:
         async def run():
@@ -272,7 +264,6 @@ class Engine:
     def abort_validated(self) -> None:
         self.loop.call_soon_threadsafe(self.svc.abort_active_scan)
 
-    # ---- ADC test ---------------------------------------------------------------
 
     def start_adc(self, *, duration_minutes: int, simulation: bool, seed: int, chunk_bytes: int = 65536,
                   on_started: Callable[[], None], on_finished: Callable[[dict], None]) -> None:
@@ -313,7 +304,6 @@ class Engine:
 
         self.call(run())
 
-    # ---- shutdown ---------------------------------------------------------------
 
     def shutdown(self, timeout: float = 10.0) -> None:
         self.stop()

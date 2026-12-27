@@ -39,7 +39,6 @@ class CommandParser(wiring.Component):
 
             def Deserialize(target, state, next_state):
                 m.d.comb += self.command.eq(self.command_reg)
-                #print(f'state: {state} -> next state: {next_state}')
                 with m.State(state):
                     m.d.comb += self.usb_stream.ready.eq(1)
                     with m.If(self.usb_stream.valid):

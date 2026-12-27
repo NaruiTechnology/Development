@@ -20,7 +20,6 @@ def limit_dac_code(code, bounds):
     return Mux(code < low, low, Mux(code > high, high, code))
 
 class BusController(wiring.Component):
-    # FPGA-side interface
     dac_stream: In(StreamSignature(SuperDACStream))
 
     adc_stream: Out(StreamSignature(data.StructLayout({
@@ -28,7 +27,6 @@ class BusController(wiring.Component):
         "last":     1,
     })))
 
-    # IO-side interface
     bus: Out(BusSignature)
     inline_blank: Out(BlankRequest)
 
@@ -57,8 +55,6 @@ class BusController(wiring.Component):
 
     def elaborate(self, platform):
         if self.timing.uses_upstream_sequence and self.generator_dac_limits == (None, None):
-            # Execute the pinned upstream FSM itself. Diagnostic stretches
-            # below are explicitly outside the reference path.
             return UpstreamBusController.elaborate(self, platform)
         m = Module()
 
@@ -68,29 +64,18 @@ class BusController(wiring.Component):
             m.d.sync += self.bus.adc_clk.eq(~self.bus.adc_clk)
         with m.Else():
             m.d.sync += adc_cycles.eq(adc_cycles + 1)
-        # ADC and DAC share the bus and have to work in tandem. The ADC conversion starts simultaneously
-        # with the DAC update, so the entire ADC period is available for DAC-scope-ADC propagation.
         m.d.comb += self.bus.dac_clk.eq(self.bus.adc_clk)
 
 
-        # Queue; MSB = most recent sample, LSB = least recent sample
         accept_sample = Signal(self.adc_latency)
-        # Queue; as above
         last_sample = Signal(self.adc_latency)
 
-        # The ADC is pipelined: up to `adc_latency` samples are already in flight when
-        # `skid_buffer.i.ready` deasserts (USB IN backpressure), and those samples are
-        # written unconditionally. The FIFO must hold the ready threshold (1) plus every
-        # in-flight sample, otherwise samples are silently dropped, the averaging window
-        # (`last`) desynchronizes and pixels are lost from the image stream.
         m.submodules.skid_buffer = skid_buffer = \
             SkidBuffer(self.adc_stream.payload.shape(), depth=self.adc_latency + 2)
         wiring.connect(m, flipped(self.adc_stream), skid_buffer.o)
 
-        adc_stream_data = Signal.like(self.adc_stream.payload) # FIXME: will not be needed after FIFOs have shapes
+        adc_stream_data = Signal.like(self.adc_stream.payload)
         m.d.comb += [
-            # Cat(adc_stream_data.adc_code,
-            #     adc_stream_data.adc_ovf).eq(self.bus.i),
             adc_stream_data.last.eq(last_sample[self.adc_latency-1]),
             skid_buffer.i.payload.eq(adc_stream_data),
         ]
@@ -100,8 +85,6 @@ class BusController(wiring.Component):
         x = Signal.like(self.dac_x_code_transformed)
         y = Signal.like(self.dac_y_code_transformed)
 
-        # The skid buffer captures this value at the end of the final ADC read
-        # cycle, before the configurable shared-bus turnaround/DAC sequence.
         m.d.comb += adc_stream_data.adc_code.eq(self.bus.data_i)
 
         latch_remaining = Signal(range(max(2, self.timing.latch_cycles + 1)))

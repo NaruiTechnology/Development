@@ -9,7 +9,6 @@ from .stream import StreamBuffer
 __all__ = ["Encoder", "Decoder", "encode", "decode"]
 
 
-# Re-export from the `cobs` PyPI package.
 encode = cobs.encode
 decode = cobs.decode
 DecodeError = cobs.DecodeError
@@ -52,13 +51,6 @@ class Encoder(wiring.Component):
     def elaborate(self, platform):
         m = Module()
 
-        # This implementation improves resource use efficiency by merging the two memories that
-        # would otherwise be necessary in a typical implementation: the FIFO for buffering packet
-        # data, and the lookahead memory for COBS encoding. Specifically, it reuses the "empty"
-        # space in the FIFO for storing bytes that follow a yet-unknown COBS overhead byte; this is
-        # called "staging". Once the value of the overhead byte becomes known, the FIFO write
-        # pointer is advanced simultaneously with the overhead byte being overwriten; this is
-        # called "committing".
 
         m.submodules.data = data = memory.Memory(shape=8, depth=self.fifo_depth, init=[])
         w_port = data.write_port()

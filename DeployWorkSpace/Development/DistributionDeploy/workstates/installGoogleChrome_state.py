@@ -21,9 +21,6 @@ class installGoogleChrome_state(distributionDeploy_state):
             policyPath = str(actionData.get(
                 "downloadPolicyPath", "/etc/opt/chrome/policies/managed/iobeam-downloads.json"))
 
-            # Chrome duplicates are normally renamed by the browser. Enabling
-            # the save-location prompt gives the native save dialog a chance
-            # to ask before replacing a same-named file.
             script = r'''set -e
 if ! command -v google-chrome >/dev/null 2>&1; then
   sudo -n true

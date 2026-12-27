@@ -24,6 +24,7 @@ interface ProfileEquipment {
   region: string;
 }
 
+export const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
 export const PROFILE_DELETED_EVENT = "ionbeam:profile-deleted";
 export const PROFILE_SAVE_REQUEST_EVENT = "ionbeam:profile-save-request";
 
@@ -52,8 +53,10 @@ async function request<T>(path = "", method = "GET", body?: unknown): Promise<T>
 export const profileAdminApi = {
   list: () => request<{profiles: ProfileRow[]; equipment: ProfileEquipment[]}>(),
   detail: (scope: ProfileScope) => request<{document: unknown; revision: string}>(`/document?${search(scope)}`),
-  save: (scope: ProfileScope, document: unknown, original?: ProfileVersion) =>
-    request<void>("", original ? "PUT" : "POST", {scope, document, original}),
+  save: async (scope: ProfileScope, document: unknown, original?: ProfileVersion) => {
+    await request<void>("", original ? "PUT" : "POST", {scope, document, original});
+    window.dispatchEvent(new Event(PROFILE_SAVED_EVENT));
+  },
   remove: async (profile: ProfileVersion) => {
     const query = search(profile);
     query.set("revision", profile.revision);

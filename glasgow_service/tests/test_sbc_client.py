@@ -154,7 +154,6 @@ def test_runtime_stop_keeps_the_vacuum_up_by_default():
         await runtime.stop()
         assert not any(url.endswith("/vacuum/release") for _m, url, _k in http.requests)
         assert executor.lifecycle.state is ExecutorState.STOPPED
-        # The Redis lease is still released, so the standby takes over at once.
         assert await coordinator.current_lease() is None
 
     asyncio.run(scenario())
@@ -212,12 +211,12 @@ def test_runtime_waits_quietly_while_sbc_vacuum_control_is_disabled(caplog):
             assert runtime.status()["last_error"] == "SBC vacuum control is disabled"
             asked = len(http.requests)
 
-            for _ in range(10):                      # 10 s: no new SBC requests
+            for _ in range(10):
                 clock.advance(1.0)
                 await runtime.step()
             assert len(http.requests) == asked
 
-            for _ in range(21):                      # past the 30 s retry
+            for _ in range(21):
                 clock.advance(1.0)
                 await runtime.step()
             assert len(http.requests) == asked + 1

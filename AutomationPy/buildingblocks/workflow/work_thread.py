@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 from abc import abstractmethod
 from threading import Thread
 from time import sleep
@@ -43,9 +42,9 @@ class WorkThread(Thread):
 
     def __init__(self):
         super(WorkThread, self).__init__()
-        self._queue = None #Queue()
+        self._queue = None
         self._isTerminated = False
-        self._timeout = 0  # Seconds, 0 = infinite
+        self._timeout = 0
         self._recurringInterval = util.DefaultRecurringInterval
         '''
             NOTE: if the timeout value < 0, the life time for a work thread is infinite
@@ -129,7 +128,6 @@ class WorkThread(Thread):
             return False
 
     def _idleWait(self, seconds):
-        # Wake early on shutdown instead of always sleeping the full interval.
         if seconds is None or seconds <= 0:
             return
         if self._shutdownEvent is not None:
@@ -138,7 +136,6 @@ class WorkThread(Thread):
             time.sleep(seconds)
 
     def run(self, verbose=False):
-        # Create ONE persistent loop for this thread's entire lifetime
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         
@@ -156,7 +153,6 @@ class WorkThread(Thread):
                 
                 state = self.StateFactory(state)
                 if state is not None:
-                    # Run the state within the existing persistent loop
                     loop.run_until_complete(state.Execute())
                 else:
                     if verbose:
@@ -166,8 +162,6 @@ class WorkThread(Thread):
                 if self._isTerminated:
                     break
 
-                # Hand off to the next queued state immediately; only pause
-                # (recurring / infinite polling) when nothing is waiting.
                 if self._hasPendingStates():
                     continue
                 self._idleWait(self._recurringInterval)
@@ -175,7 +169,6 @@ class WorkThread(Thread):
             print(f"Execution Error: {e}")
             self._isTerminated = True
         finally:                    
-            # Properly close the hardware and loop once at the very end
             if loop.is_running():
                 loop.stop()
             loop.close()            

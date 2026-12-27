@@ -21,15 +21,9 @@ class VacuumFailoverRuntime:
             raise ValueError("SBC client and runtime must use the same executor")
         self.executor = executor
         self.sbc = sbc
-        #: ``POST /vacuum/release`` powers the whole system down (every
-        #: output off, expanders held in reset).  By default a stopping
-        #: executor only lets its lease lapse, so a restart, deploy or
-        #: hand-over to the standby keeps the vacuum up; the SBC interlocks
-        #: keep acting on their own while no executor holds a lease.
         self.release_on_stop = release_on_stop
         self._acquired_token: int | None = None
         self.last_error: str | None = None
-        #: Monotonic time before which a disabled SBC is not asked again.
         self._disabled_until: float | None = None
         self.logger = logging.getLogger(__name__)
 
@@ -78,7 +72,6 @@ class VacuumFailoverRuntime:
         self._acquired_token = None
         return result
 
-    #: How often to look again at an SBC whose vacuum control is disabled.
     DISABLED_RETRY_SECONDS = 30.0
 
     async def step(self) -> None:
@@ -97,9 +90,6 @@ class VacuumFailoverRuntime:
             else:
                 status = await self.sbc.renew_leadership()
                 if isinstance(status, dict) and status.get("running") is False:
-                    # The SBC process restarted (or was released) under the
-                    # same term: with fencing on it waits for an executor to
-                    # start the controller, so start it again.
                     self.logger.warning(
                         "SBC controller is not running; re-acquiring",
                         extra={"event": "reacquire"})
@@ -110,7 +100,6 @@ class VacuumFailoverRuntime:
                 self._disabled_until = None
                 self.last_error = None
         except SbcControllerDisabled:
-            # The SBC owns this decision: wait quietly, do not fence.
             if self._disabled_until is None:
                 self.logger.warning(
                     "SBC vacuum control is disabled (Enable: false in the SBC profile); "

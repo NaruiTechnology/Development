@@ -41,9 +41,7 @@ def test_raster_dump_csv_starts_with_scan_parameters():
     lines = header_lines(dump)
     assert lines[0] == "kind: raster"
     assert "resolution: 64x64" in lines
-    # The body after the header is exactly the plain download CSV.
     assert dump.endswith(svc.last_csv_bytes())
-    # Comment lines are skipped by numpy's default loader.
     grid = np.loadtxt(io.BytesIO(dump))
     assert grid.shape == (64, 64)
 

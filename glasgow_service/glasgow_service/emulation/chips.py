@@ -12,9 +12,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-# ===================================================================== MCP23017
 
-# Logical register names, per port.
 _PORT_REGS = ["IODIR", "IPOL", "GPINTEN", "DEFVAL", "INTCON", "IOCON",
               "GPPU", "INTF", "INTCAP", "GPIO", "OLAT"]
 
@@ -45,7 +43,6 @@ def _bank1_map() -> dict[int, tuple[str, int]]:
 
 MCP23017_BANK0 = _bank0_map()
 MCP23017_BANK1 = _bank1_map()
-#: Bank-0 addresses by name, for drivers and tests.
 MCP_REG = {f"{name}{'AB'[port]}": addr for addr, (name, port) in MCP23017_BANK0.items()}
 MCP_REG["IOCON"] = 0x0A
 
@@ -70,7 +67,6 @@ class MCP23017:
         self.resets = 0
         self._por()
 
-    # ------------------------------------------------------------- state
     def _por(self) -> None:
         self.regs = {name: [0, 0] for name in _PORT_REGS}
         self.regs["IODIR"] = [0xFF, 0xFF]
@@ -110,7 +106,6 @@ class MCP23017:
     def _map(self) -> dict[int, tuple[str, int]]:
         return MCP23017_BANK1 if self.iocon & IOCON_BANK else MCP23017_BANK0
 
-    # ------------------------------------------------------------- pins
     def output_word(self) -> int:
         """Driven level of output pins (bit set = high).  Input pins read 0."""
         if not self.active:
@@ -133,18 +128,14 @@ class MCP23017:
         ipol = self.regs["IPOL"][port]
         olat = self.regs["OLAT"][port]
         pin_byte = (pins >> (8 * port)) & 0xFF
-        # Pull-ups make an unconnected input read high.
         pin_byte |= self.regs["GPPU"][port] & ~self._driven_mask(port) & 0xFF
         inputs = (pin_byte ^ ipol) & dirs
         outputs = olat & ~dirs & 0xFF
         return (inputs | outputs) & 0xFF
 
     def _driven_mask(self, port: int) -> int:
-        # The emulated carrier always drives every pin it wires; pull-ups
-        # only matter for NC pins.  Callers can override via subclassing.
         return 0xFF
 
-    # ------------------------------------------------------------- interrupts
     def _update_interrupts(self) -> None:
         pins = self._safe_pins()
         for port in (0, 1):
@@ -162,9 +153,7 @@ class MCP23017:
                 self.regs["INTF"][port] = trigger
                 self.regs["INTCAP"][port] = self._port_value(port)
             elif trigger:
-                # Already pending: further conditions do not re-capture.
                 pass
-            # Compare-mode interrupts stay asserted while the condition holds.
         self._last_pins = pins
 
     def int_active(self, port: int) -> bool:
@@ -189,7 +178,6 @@ class MCP23017:
     def _clear_interrupt(self, port: int) -> None:
         intcon = self.regs["INTCON"][port]
         if intcon & self.regs["INTF"][port]:
-            # Compare mode: the interrupt clears only if the condition is gone.
             pins = (self._safe_pins() >> (8 * port)) & 0xFF
             still = (pins ^ self.regs["DEFVAL"][port]) & intcon & self.regs["INTF"][port]
             self.regs["INTF"][port] = still
@@ -198,17 +186,15 @@ class MCP23017:
         else:
             self.regs["INTF"][port] = 0
 
-    # ------------------------------------------------------------- I2C
     def i2c_acks(self) -> bool:
         return self._check_reset()
 
     def _advance_pointer(self) -> None:
         if self.iocon & IOCON_SEQOP:
-            return  # byte mode: pointer does not increment
+            return
         table = self._map()
         nxt = self._pointer + 1
         if self.iocon & IOCON_BANK:
-            # Bank 1: toggles within the A block (0x00-0x0A) / B block.
             if nxt not in table:
                 nxt = 0x00 if self._pointer < 0x10 else 0x10
         elif nxt > 0x15:
@@ -241,10 +227,10 @@ class MCP23017:
         name, port = entry
         value &= 0xFF
         if name == "IOCON":
-            value &= 0xFE  # bit 0 unimplemented
+            value &= 0xFE
             self.regs["IOCON"] = [value, value]
         elif name in ("INTF", "INTCAP"):
-            return  # read-only
+            return
         elif name == "GPIO":
             self.regs["OLAT"][port] = value
         else:
@@ -267,7 +253,6 @@ class MCP23017:
         return self.regs[name][port]
 
 
-# ===================================================================== ADS1115
 
 ADS_REG_CONVERSION = 0x00
 ADS_REG_CONFIG = 0x01
@@ -277,7 +262,6 @@ ADS_REG_HI_THRESH = 0x03
 ADS_FSR = {0: 6.144, 1: 4.096, 2: 2.048, 3: 1.024, 4: 0.512, 5: 0.256, 6: 0.256, 7: 0.256}
 ADS_DATA_RATE = {0: 8, 1: 16, 2: 32, 3: 64, 4: 128, 5: 250, 6: 475, 7: 860}
 ADS_CONFIG_DEFAULT = 0x8583
-#: MUX field -> (positive input, negative input or None for GND)
 ADS_MUX = {0: (0, 1), 1: (0, 3), 2: (1, 3), 3: (2, 3),
            4: (0, None), 5: (1, None), 6: (2, None), 7: (3, None)}
 
@@ -311,7 +295,6 @@ class ADS1115:
         self._comp_count = 0
         self._rdy_pending = False
 
-    # ------------------------------------------------------------- helpers
     @property
     def powered(self) -> bool:
         return self._vdd() >= 2.0
@@ -341,7 +324,6 @@ class ADS1115:
         pos, neg = ADS_MUX[(self.config >> 12) & 0x7]
         values = self._inputs()
         vdd = self._vdd()
-        # Inputs are clamped by the ESD structure to GND-0.3 .. VDD+0.3.
         clamp = lambda v: max(-0.3, min(vdd + 0.3, v))  # noqa: E731
         v = clamp(values[pos]) - (clamp(values[neg]) if neg is not None else 0.0)
         code = round(v / self.fsr * 32768)
@@ -353,7 +335,7 @@ class ADS1115:
         self._comparator(code)
         if self.single_shot:
             self._busy_until = None
-            self.config |= 0x8000  # OS reads 1: idle
+            self.config |= 0x8000
         else:
             self._continuous_next = now + 1.0 / self.data_rate
 
@@ -365,7 +347,6 @@ class ADS1115:
         lo = self.lo_thresh - 0x10000 if self.lo_thresh & 0x8000 else self.lo_thresh
         hi = self.hi_thresh - 0x10000 if self.hi_thresh & 0x8000 else self.hi_thresh
         if (self.hi_thresh & 0x8000) and not (self.lo_thresh & 0x8000):
-            # Conversion-ready mode: pulse/assert at end of every conversion.
             self._alert_active = True
             self._rdy_pending = True
             return
@@ -405,7 +386,6 @@ class ADS1115:
             return True if active_high else False
         return False if active_high else None
 
-    # ------------------------------------------------------------- I2C
     def i2c_acks(self) -> bool:
         return self._check_power()
 
@@ -450,13 +430,12 @@ class ADS1115:
         self._settle()
         if self._pointer == ADS_REG_CONVERSION:
             value = self.conversion
-            # Latching comparator clears on a conversion-register read.
             if self.config & 0x04:
                 self._alert_active = False
         elif self._pointer == ADS_REG_CONFIG:
             value = self.config
             if self._busy_until is not None:
-                value &= 0x7FFF  # OS = 0 while converting
+                value &= 0x7FFF
         elif self._pointer == ADS_REG_LO_THRESH:
             value = self.lo_thresh
         else:

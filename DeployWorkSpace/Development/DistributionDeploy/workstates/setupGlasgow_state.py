@@ -1,41 +1,3 @@
-#-------------------------------------------------------------------------------
-# setupGlasgow_state.py
-#
-# Bring up the Glasgow toolchain on a fresh Ubuntu host:
-#
-#   1. Ensure the 'plugdev' group exists; if not, create it and add the
-#      current deploy user, configured admin users, and local login users to it.
-#   2. Under the deploy root, clone GlasgowEmbedded/glasgow if it isn't
-#      there already.
-#   3. Patch Glasgow's pyproject.toml Python floor when requested.
-#   4. Install the udev rules: cp config/70-glasgow.rules into /etc/udev/rules.d
-#      then `udevadm control --reload && udevadm trigger ...` for the
-#      configured idVendor/idProduct.
-#   5. pipx install --force -e 'glasgow/software[builtin-toolchain]'
-#
-# Each step is its own subprocess so a clean stop-on-error point exists at
-# every boundary. Step 1 and step 3 require sudo; step 2 and step 4 don't.
-#
-# Action data fields recognised:
-#   deployRoot     where the glasgow repo lives / will be cloned into
-#   repoUrl        upstream URL (default: GlasgowEmbedded/glasgow)
-#   repoDir        local repo directory name
-#   rulesSrc       udev rules path inside the repo
-#   rulesDst       /etc/udev/rules.d
-#   idVendor       USB vendor id used for udevadm trigger
-#   idProduct      USB product id
-#   pipxTarget     argument to `pipx install -e ...`
-#   pipxPython     optional Python executable for pipx --python
-#   pipxRequired   fail workflow when pipx install fails (default False)
-#   isolatedLedFixture explicit dedicated LED fixture opt-in; requires usbSerial
-#   plugdevUsers   extra existing OS users to add to plugdev
-#   adminConfigFile admin config used to discover active login_name values
-#   addAllLoginUsersToPlugdev add all local UID>=1000 login users (default True)
-#   pyprojectPath  pyproject.toml to patch inside deploy root
-#   pythonRequires replacement requires-python value (empty disables patch)
-#   stopOnError    abort on first failure (default True; this whole sequence
-#                  doesn't tolerate skipping a step)
-#-------------------------------------------------------------------------------
 import asyncio
 import json
 import os
@@ -81,13 +43,11 @@ class setupGlasgow_state(distributionDeploy_state):
 
             steps = []
 
-            # 1. plugdev group: create if missing, add known local users.
             steps.append((
                 "plugdev",
                 self._plugdevCommand(plugdevUsers)
             ))
 
-            # 2. clone repo only if it doesn't exist
             steps.append((
                 "clone",
                 "bash -c 'cd \"{root}\" && [ -d \"{dir}/.git\" ] "
@@ -95,7 +55,6 @@ class setupGlasgow_state(distributionDeploy_state):
                     root=deployRoot, url=repoUrl, dir=repoDir)
             ))
 
-            # 3. Patch the cloned Glasgow package metadata for this host.
             if pythonRequires:
                 pyprojectPathForPy = pyprojectPath.replace("\\", "\\\\").replace('"', '\\"')
                 pythonRequiresForPy = pythonRequires.replace("\\", "\\\\").replace('"', '\\"')
@@ -118,7 +77,6 @@ class setupGlasgow_state(distributionDeploy_state):
                         root=deployRoot, path=pyprojectPath)
                 ))
 
-            # 4. udev rules + trigger (the user's verbatim command)
             steps.append((
                 "udev",
                 "bash -c 'cd \"{root}\" && sudo cp {src} {dst} "
@@ -129,10 +87,6 @@ class setupGlasgow_state(distributionDeploy_state):
                     v=idVendor, p=idProduct)
             ))
 
-            # 5. Force-refresh the pipx environment. The Glasgow checkout is
-            # editable and may gain dependencies after its first install;
-            # plain ``pipx install`` treats an existing environment as done
-            # and leaves stale package metadata/dependencies behind.
             steps.append((
                 "pipx-install",
                 "bash -c 'cd \"{root}\" && "
@@ -207,7 +161,7 @@ class setupGlasgow_state(distributionDeploy_state):
                             and (not serial or (device / "serial").read_text().strip() == serial)):
                         matches.append(device.name)
                 except OSError:
-                    continue  # Interfaces and devices removed during enumeration.
+                    continue
             if matches or attempt == wait:
                 break
             await asyncio.sleep(1)

@@ -81,11 +81,9 @@ class FakeAdcSimulator(wiring.Component):
             )
 
         self._N     = N
-        self._bits  = (N - 1).bit_length()          # index width (e.g. 6 for N=64)
-        self._shift = self.DAC_BITS - self._bits    # e.g. 8 for N=64
+        self._bits  = (N - 1).bit_length()
+        self._shift = self.DAC_BITS - self._bits
 
-        # The wire remains 16 bits wide, but simulated values use the same
-        # 14-bit full scale as the physical ADC and UI display path.
         self._rom = [
             max(0, min(int(v), (1 << self.ADC_VALUE_BITS) - 1))
             for v in image_data
@@ -107,7 +105,6 @@ class FakeAdcSimulator(wiring.Component):
         m.d.comb += [
             x_idx.eq(self.dac_x_code >> shift),
             y_idx.eq(self.dac_y_code >> shift),
-            # Cat(x_idx, y_idx) => addr = y_idx * N + x_idx  (row-major)
             addr.eq(Cat(x_idx, y_idx)),
         ]
 

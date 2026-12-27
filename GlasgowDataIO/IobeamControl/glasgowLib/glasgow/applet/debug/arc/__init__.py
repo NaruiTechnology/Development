@@ -1,20 +1,4 @@
-# Ref: ARC® 700 External Interfaces Reference
-# Document Number: 5117-014
-# Accession: G00004
-# Ref: Microchip MEC1618/MEC1618i Low Power 32-bit Microcontroller with Embedded Flash
-# Document Number: DS00002339A
-# Accession: G00005
-# Ref: Microchip MEC1609 Mixed Signal Mobile Embedded Flash ARC EC BC-Link/VLPC Base Component
-# Document Number: DS00002485A
-# Accession: G00006
 
-# The ARC JTAG TAP core has an important quirk: all transactions are initiated by a TCK pulse
-# in Run-Test/Idle state:
-#
-#   The Run-Test/Idle state always precedes the Test-Logic-Reset, Update-DR and Update-IR states
-#   on the rising edge of TCK when TMS is low. This state is employed to initiate a read/write
-#   access or place the JTAG module in the idle state. The read/write access defined by the
-#   address, data and command registers only occurs once on entry to Run-Test/Idle.
 
 import logging
 import argparse
@@ -121,8 +105,6 @@ class ARCDebugInterface:
             self._log(f"The ARC was requested to set halted={halted}, but it was already like that")
             return
         if halted:
-            # According to the ARCompact Programmers Reference, using the FH(Force Halt) bit
-            # to stop the processor is the correct way.
             await self.force_halt()
             if await self.is_halted():
                 self._log(f"The ARC was halted successfully")

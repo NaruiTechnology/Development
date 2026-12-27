@@ -19,11 +19,11 @@ class LowLevelCommand(BaseCommand):
     def __init_subclass__(cls):
         assert (not field in cls.bitlayout.keys() for field in cls.bytelayout.keys()), f"Name collision: {field}"
         name_str = cls.__name__.removesuffix("Command")
-        cls.cmdtype = CmdType[name_str] #SynchronizeCommand -> CmdType["Synchronize"]
+        cls.cmdtype = CmdType[name_str]
         cls.fieldstr = "".join([name_str[0].lower()] + ['_'+i.lower() if i.isupper() 
-                                else i for i in name_str[1:]])  #RasterPixelCommand -> "raster_pixel"
-        header_funcstr = cls.bitlayout.pack_fn(cls.cmdtype) ## bitwise operations code
-        cls.pack_fn = staticmethod(cls.bytelayout.pack_fn(header_funcstr)) ## struct.pack code
+                                else i for i in name_str[1:]])
+        header_funcstr = cls.bitlayout.pack_fn(cls.cmdtype)
+        cls.pack_fn = staticmethod(cls.bytelayout.pack_fn(header_funcstr))
     @classmethod
     def as_struct_layout(cls):
         """Convert to Amaranth data.Struct
@@ -74,10 +74,6 @@ class SynchronizeCommand(LowLevelCommand):
     def __init__(self, *, cookie:u16, output:OutputMode, raster:bool):
         super().__init__(cookie=cookie, output=output, raster=raster)
 
-    # async def transfer(self, stream):
-    #     await stream.write(bytes(self))
-    #     # synchronize command is exempt from output mode
-    #     return await stream.readuntil(bytes(self.cookie))
 
 
 class AbortCommand(LowLevelCommand):
@@ -252,19 +248,11 @@ class Command(data.Struct):
         each subsequent byte of the command.
     """
     type: CmdType
-    # Prior AI: payload: data.UnionLayout({cmd.fieldstr: cmd.as_struct_layout() for cmd in all_commands})
-    # Gemini commented out ---- payload: "data.UnionLayout"  # type annotation only, no call expression
-    # FIX: Define the field directly in the annotation so Amaranth recognizes it.
     payload: data.UnionLayout({cmd.fieldstr: cmd.as_struct_layout() for cmd in all_commands}) # type: ignore
     deserialized_states = {cmd.cmdtype : 
             {f"{cmd.fieldstr}_{state}":offset for state, offset in cmd.bytelayout.as_deserialized_states().items()} 
             for cmd in all_commands}
 
-# Assign the UnionLayout after the class definition ---- Copilot generated code ----
-# Command.payload = data.UnionLayout({cmd.fieldstr: cmd.as_struct_layout() for cmd in all_commands})
-# Gemini suggested -----------------
-# 1. Remove the line: payload: "data.UnionLayout" from the Command class.
-# 2. At the very bottom of the file (after all_commands is defined):
 
 CommandLayout = data.StructLayout({
     "type": CmdType,

@@ -28,7 +28,7 @@ ROI_GRAY_FULL_SCALE = 255 * ROI_GRAY_SAMPLE_SCALE
 
 @dataclass(frozen=True)
 class LevelSetting:
-    mode: str = "auto"          # "auto" | "manual"
+    mode: str = "auto"
     low: float = 0.0
     high: float = float(OBI_SCAN_FULL_SCALE)
 
@@ -51,7 +51,7 @@ class LevelHistogram:
     min: float
     max: float
     total: int
-    bins: np.ndarray  # uint32/int64 counts
+    bins: np.ndarray
 
 
 def sample_to_code(value: float, divisor: float = 4) -> int:
@@ -113,7 +113,6 @@ def histogram_percentile(hist: LevelHistogram, percent: float) -> float:
     bin_count = len(bins)
     bin_width = span / max(1, bin_count - 1)
     cumulative = np.cumsum(bins)
-    # first i with cumulative_before + count >= target and count > 0
     before = cumulative - bins
     ok = (cumulative >= target) & (bins > 0)
     hits = np.flatnonzero(ok)
@@ -230,7 +229,6 @@ def drag_levels(kind: str, start: ResolvedLevels, pointer_value: float, grab_off
     return normalize_levels(low, low + width, full_scale)
 
 
-# ---- 8-bit gray images (ROI canvas) -----------------------------------------
 
 def _opaque_gray_mask(rgba: np.ndarray) -> np.ndarray:
     r, g, b, a = rgba[..., 0], rgba[..., 1], rgba[..., 2], rgba[..., 3]

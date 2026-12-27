@@ -18,11 +18,6 @@ import struct
 import time
 from dataclasses import dataclass
 
-# Import path note: must match the prefix used by callers
-# (GlasgowDataIO.IobeamControl.*) so isinstance checks line up across
-# imports. macros/raster.py uses the un-prefixed `IobeamControl.*`
-# because __init__.py uses the same; here we keep the prefixed form
-# because it's what every existing caller of macros.vector uses.
 from GlasgowDataIO.IobeamControl.commands import BaseCommand
 from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     BlankCommand, FlushCommand, SynchronizeCommand, ArrayCommand,
@@ -36,10 +31,6 @@ from GlasgowDataIO.IobeamControl.transfer.linkStats import LinkStats
 BIG_ENDIAN = (struct.pack('@H', 0x1234) == struct.pack('>H', 0x1234))
 
 
-# The gateware sends SixteenBit samples the way OBI does: the 14-bit ADC code
-# left-aligned in 16 bits (code << 2, full scale 0xFFFC). The adaptive-gray
-# thresholds below stay in 14-bit units (they are built from the UI's 8-bit gray
-# window), so received samples are converted back before they are compared.
 OBI_SAMPLE_SHIFT = 2
 
 
@@ -62,40 +53,11 @@ class AdaptiveGrayFeedbackConfig:
         object.__setattr__(self, "pipeline_delay_points", max(0, int(self.pipeline_delay_points)))
 
 
-# Module-level defaults. Single source of truth lives in
-# AutomationPy.buildingblocks.scan_params; these mirror that file so
-# macros.vector stays importable without the AutomationPy dependency.
-#
-# Drain padding floor for vector transfers ----------------------------
-# Output for the last ~N pixels stays trapped in the
-# Supersampler → BusController → PipelinedLoopbackAdapter chain until
-# more input arrives behind it. The trailing padding written at the end
-# of every vector transfer must exceed this depth, or the final
-# recv_res calls block forever waiting for data that's physically
-# stuck inside the FPGA.
-#
-# 14_000 was observed empirically on a 2048×2048 sweep where chunks
-# 511–512 timed out with only 128 pad pixels. The 1.5× safety factor
-# covers jitter / future buffer changes; the 0.5% term in transfer()
-# is an additional margin for very large scans. Re-validate this
-# constant whenever the bitstream changes — a regression here will
-# look like vector-tail read timeouts.
 DEFAULT_FPGA_PIPELINE_DEPTH_PIXELS = 14_000
 DEFAULT_DRAIN_SAFETY_FACTOR        = 1.5
 
-# How long to wait for the sender task to finish its drain padding +
-# final flush after the receiver loop has returned. The sender is
-# pumping ~21k pixel commands (~126 KB) into an OUT FIFO that drains
-# at FPGA / FX2 speed; in practice this takes well under a second.
-# A generous ceiling here just bounds the worst case where the FPGA
-# pipeline genuinely stalls — at which point we'd rather surface a
-# warning than hang the test forever.
 DEFAULT_SENDER_DRAIN_TIMEOUT_S = 15.0
 
-# Vector chunks are much larger than raster chunks (every pixel
-# carries x/y/dwell triples), so MAX_PIPELINE has historically been
-# tuned much lower for vector than the 32 used by raster. See the
-# block comment inside transfer() below for the full story.
 DEFAULT_MAX_PIPELINE = 8
 
 
@@ -144,12 +106,10 @@ class VectorScanCommand(BaseCommand):
         drain_floor_pixels=None,
         adaptive_gray_feedback: AdaptiveGrayFeedbackConfig | None = None,
         *,
-        # --- pipeline tuning (overridable per-build via VectorParams) -----
         max_pipeline: int               = DEFAULT_MAX_PIPELINE,
         fpga_pipeline_depth_pixels: int = DEFAULT_FPGA_PIPELINE_DEPTH_PIXELS,
         drain_safety_factor: float      = DEFAULT_DRAIN_SAFETY_FACTOR,
         sender_drain_timeout_s: float   = DEFAULT_SENDER_DRAIN_TIMEOUT_S,
-        # --- live scan --------------------------------------------------
         continuous: bool                = False,
         points_factory=None,
         frame_blank: bool = True,
@@ -198,10 +158,6 @@ class VectorScanCommand(BaseCommand):
                 the host, but all passes share one command stream). ``None``:
                 continuous runs until Stop, adaptive runs one pass.
         """
-        # Avoid the mutable-default trap: Python evaluates defaults once
-        # at class-definition time, so a second VectorScanCommand in the
-        # same session would have received an already-exhausted generator
-        # and pre-processed zero chunks. Evaluate per-call instead.
         if iter_points is None:
             iter_points = default_iter()
 
@@ -211,13 +167,12 @@ class VectorScanCommand(BaseCommand):
         if max_passes is not None and int(max_passes) < 1:
             raise ValueError(f"max_passes must be >= 1, got {max_passes}")
         self._max_passes = None if max_passes is None else int(max_passes)
-        # Adaptive feedback replays its points once per pass.
         self._adaptive_passes = (
             self._max_passes or 1) if adaptive_gray_feedback is not None else 1
         if self._adaptive_passes > 1 and points_factory is None:
             replay = list(iter_points)
             points_factory = lambda: iter(replay)
-            iter_points = iter(replay)   # the first pass, from the same list
+            iter_points = iter(replay)
         self._adaptive_points_factory = (
             points_factory if self._adaptive_passes > 1 else None)
         if self.continuous and points_factory is None:
@@ -245,8 +200,6 @@ class VectorScanCommand(BaseCommand):
         self._sender_drain_timeout_s     = float(sender_drain_timeout_s)
         self._require_sender_completion = bool(require_sender_completion)
 
-        # Resolve the drain floor: explicit override wins, otherwise
-        # derive from FPGA pipeline depth × safety factor.
         if drain_floor_pixels is None:
             drain_floor_pixels = int(
                 self._fpga_pipeline_depth_pixels * self._drain_safety_factor
@@ -273,7 +226,6 @@ class VectorScanCommand(BaseCommand):
 
     def _pre_process_chunks(self, latency):
         if self.continuous:
-            # An endless pass stream cannot be materialized up front.
             return
         print("Pre-processing commands...")
         if self._adaptive_gray_feedback is not None:
@@ -299,7 +251,6 @@ class VectorScanCommand(BaseCommand):
     def _feedback_sample_value(samples) -> int:
         if samples is None or len(samples) == 0:
             return 0
-        # SixteenBit samples arrive OBI-aligned (code << 2); the thresholds are 14-bit.
         return int(sum(int(sample) for sample in samples) / len(samples)) >> OBI_SAMPLE_SHIFT
 
     def _feedback_blank_decision(self, samples) -> bool:
@@ -329,17 +280,12 @@ class VectorScanCommand(BaseCommand):
         assert cfg is not None
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        # Blank before taking over, so the relay never switches our output in
-        # while it still says "beam on" (left over from a session that died
-        # without its hand-back). The first pixel's inline unblank below
-        # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
         await self.send_external_control(stream)
         await SynchronizeCommand(
             cookie=self._cookie, raster=False, output=OutputMode.SixteenBit,
         ).transfer(stream)
 
-        # Discard the FFFF + cookie reply.
         await stream.read(4)
 
         def adaptive_passes():
@@ -356,15 +302,6 @@ class VectorScanCommand(BaseCommand):
 
         points_iter = adaptive_points()
 
-        # Same-coordinate adaptive mode:
-        #   1. Probe each logical point with a single unblanked sample.
-        #   2. Decide blank/unblank from that probe sample.
-        #   3. Revisit the same coordinate for the remaining dwell with the
-        #      chosen blank state.
-        #
-        # This is still not a true in-dwell closed loop, but it keeps the
-        # feedback actuation on the same physical coordinate instead of a
-        # later point in the sweep.
         while True:
             try:
                 x, y, dwell, _blank, pass_index = next(points_iter)
@@ -394,9 +331,6 @@ class VectorScanCommand(BaseCommand):
             blank_state = self._feedback_blank_decision(probe_samples)
 
             if self.abort.is_set():
-                # Keep the probe value in the returned image.  The action
-                # sample is intentionally blank, but the UI needs the probe
-                # gray level to identify and mark this filtered point red.
                 yield probe_samples
                 break
 
@@ -417,9 +351,6 @@ class VectorScanCommand(BaseCommand):
                 action_samples = await self.recv_res(1, stream, OutputMode.SixteenBit)
 
             if blank_state:
-                # Return the unblanked probe reading rather than a synthetic
-                # zero.  A zero loses the source gray level and makes the
-                # filtered column render black instead of the ROI red spot.
                 yield probe_samples if probe_samples is not None else action_samples
             else:
                 yield self._feedback_combine_samples(
@@ -437,7 +368,7 @@ class VectorScanCommand(BaseCommand):
         if not self.continuous:
             yield self._iter_points
             return
-        yield self._iter_points          # first pass (already created)
+        yield self._iter_points
         passes = 1
         while self._max_passes is None or passes < self._max_passes:
             yield self._points_factory()
@@ -512,9 +443,6 @@ class VectorScanCommand(BaseCommand):
                     total_dwell = 0
 
             if self.continuous and chunk_pixel_count > 0:
-                # End every live pass on a chunk boundary (the next pass's
-                # first point follows in the same command stream; the beam
-                # is NOT blanked between passes, like OBI's live scan).
                 flush_vector_body()
                 self._diag_chunk_points = (first_point, last_point)
                 yield (memoryview(commands), chunk_pixel_count)
@@ -542,35 +470,19 @@ class VectorScanCommand(BaseCommand):
             f"drain_floor={self._drain_floor_pixels}"
         )
 
-        # MAX_PIPELINE — historically 32 (inherited from raster); reduced
-        # to 4 for vector because the per-chunk size is dramatically larger.
-        # Raster's chunks are ~5 bytes each (RasterPixelRunCommand is
-        # run-length-encoded), so 32 chunks × 5 bytes = ~160 bytes queued on
-        # OUT before the first token release. Vector carries x/y/dwell
-        # triples for every pixel, so at latency=8196 each chunk is ~49 KB
-        # and at latency=65536 each is ~393 KB. max_pipeline=32 would put
-        # 1.5 MB – 12 MB on the OUT path before any token returns, which
-        # either stalls bulk_write (TimeoutError) or trips the demultiplexer
-        # _out_buffer assertion. 4 keeps the in-flight window bounded while
-        # still hiding USB round-trip latency.
         diagnostics = getattr(self, "exposure_diagnostics", None)
         max_pipeline = self._max_pipeline
 
         tokens = max_pipeline
-        # Counting semaphore, not a one-shot Future: see raster.py.  A token
-        # returned while the sender awaits FlushCommand was lost, deadlocking
-        # the sender (live zoom freeze).
         token_sem = asyncio.Semaphore(max_pipeline)
 
         count_queue = asyncio.Queue()
         end_marker = object()
-        # Per-point dwell can vary; the service sets link_dwell to the nominal
-        # dwell so the summary can estimate beam time (None -> timings only).
         stats = LinkStats("vector", dwell=getattr(self, "link_dwell", None),
                           beam_hz=getattr(self, "link_beam_hz", None))
         outcome = "error"
         summary_logged = False
-        sent_total = None      # set by the sender after the last real chunk
+        sent_total = None
 
         def emit_summary(result):
             nonlocal summary_logged
@@ -592,22 +504,12 @@ class VectorScanCommand(BaseCommand):
                         await FlushCommand().transfer(stream)
                     await token_sem.acquire()
                     if self.abort.is_set():
-                        # go to a blanked state after an aborted frame
-                        # (_iter_chunks yields memoryviews, which cannot be
-                        # extended in place)
                         commands = bytes(commands) + bytes(BlankCommand(
                             enable=True, inline=False))
                     if between_frames:
                         await BlankCommand(enable=False, inline=True).transfer(stream)
                         between_frames = False
                     await stream.write(commands)
-                    # Per-chunk host-side flush. Without this, stream.write()
-                    # only appends to the demultiplexer _out_buffer and the
-                    # data doesn't reach the device until something else
-                    # flushes (a FlushCommand or an auto-flush threshold).
-                    # The token-based pacing then loses sync with the actual
-                    # device-visible state, freezing exactly at
-                    # max_pipeline+1 chunks.
                     t_flush = time.perf_counter()
                     await stream.flush()
                     stats.sent(time.perf_counter() - t_flush)
@@ -628,29 +530,9 @@ class VectorScanCommand(BaseCommand):
                     await BlankCommand(enable=True, inline=False).transfer(stream)
 
                 sent_total = total_pixels
-                # Let the receiver finish the real samples independently of
-                # drain padding. Otherwise a stuck padding flush keeps it
-                # waiting for the sentinel forever, bypassing the drain timeout.
                 await count_queue.put(end_marker)
                 end_queued = True
 
-                # ---------- pipeline-drain padding -----------------------------
-                # Mirrors RasterScanCommand.sender's tail. After the last real
-                # chunk the Supersampler → BusController →
-                # PipelinedLoopbackAdapter still holds pixels of scan output;
-                # they only get pushed out once more pixel commands flow in
-                # behind them. Without this padding, the final recv_res on
-                # the host blocks forever waiting for data physically stuck
-                # in FPGA FIFOs.
-                #
-                # These padding pixels produce output too, but the receiver
-                # loop stops before reading them — so they sit harmlessly in
-                # the host _in_buffer until teardown.
-                #
-                # Padding size: floor (drain_floor_pixels) OR 0.5% of total
-                # scan pixels, whichever is larger. The 0.5% term covers
-                # very large scans where per-pixel buffering accumulates;
-                # for small scans the floor wins.
                 padding_pixels = max(
                     self._drain_floor_pixels, total_pixels // 200)
                 self._logger.debug(
@@ -680,18 +562,8 @@ class VectorScanCommand(BaseCommand):
                     await count_queue.put(end_marker)
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        # Blank before taking over, so the relay never switches our output in
-        # while it still says "beam on" (left over from a session that died
-        # without its hand-back). The first pixel's inline unblank below
-        # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
         await self.send_external_control(stream)
-        # The gateware resets with the beam BLANKED (blank_enable init=1).
-        # Points without an explicit blank flag (the default ROI sweeps) never
-        # send a BlankCommand, so without this the ion beam stays off and the
-        # ADC only sees its zero level.  OBI clients send this before every
-        # frame (opcode 0x52).  Points that carry explicit blank flags still
-        # override it inline from the first point on.
         if self._beam_type != BeamType.NoBeam:
             await BlankCommand(enable=False, inline=True).transfer(stream)
         await SynchronizeCommand(
@@ -700,8 +572,6 @@ class VectorScanCommand(BaseCommand):
         sender_task = asyncio.create_task(sender())
         receiver_complete = False
 
-        # Discard the FFFF + cookie reply.
-        # TODO: assert against synchronization result
         try:
             cookie = await stream.read(4)
             if diagnostics is not None:
@@ -721,8 +591,6 @@ class VectorScanCommand(BaseCommand):
                 res = await self.recv_res(pixel_count, stream, self._output_mode)
                 stats.received(time.perf_counter() - t_read, pixel_count)
                 if not self._require_sender_completion and sent_total is not None and stats.pixels_recv >= sent_total:
-                    # Last chunk: log now; the consumer normally stops after
-                    # it, so `finally` may not run until GC/teardown.
                     emit_summary("ok")
                 t_yield = time.perf_counter()
                 yield res
@@ -736,29 +604,7 @@ class VectorScanCommand(BaseCommand):
         finally:
             if not self._require_sender_completion:
                 emit_summary(outcome)
-            # Wait for the sender to finish its drain padding + final
-            # flush before this generator returns.
-            #
-            # The receiver's `for` loop exhausts as soon as the last real
-            # chunk is read back, but the sender at that point is still
-            # pumping ~drain_floor_pixels pixel commands and parked in
-            # `await stream.flush()`. Without this wait, the caller's
-            # `_post_transfer_cleanup` runs `_hard_close` which cancels
-            # the demultiplexer's in-flight `bulk_write`, and the sender
-            # task surfaces 10 s later as
-            #     "Task exception was never retrieved: TimeoutError"
-            # via asyncio's default exception handler. Awaiting here
-            # lets the padding flush through cleanly while the USB
-            # stack is still alive.
-            #
-            # The timeout bounds the worst case where the FPGA pipeline
-            # genuinely stalls (e.g. IN FIFO not draining) — we'd rather
-            # log + cancel than hang the test forever.
             if not receiver_complete:
-                # The consumer stopped before the frame completed (for
-                # example, a WebSocket Stop/close). The sender can be parked
-                # on token_sem waiting for receiver pacing that will never
-                # resume, so cancel and reap it before USB teardown.
                 sender_task.cancel()
                 await asyncio.gather(sender_task, return_exceptions=True)
             else:
@@ -781,11 +627,6 @@ class VectorScanCommand(BaseCommand):
                     await asyncio.gather(sender_task, return_exceptions=True)
                     raise
                 except Exception:
-                    # Sender raised something else (e.g. a real USB
-                    # error). Log it but don't re-raise — the receiver
-                    # already delivered its chunks to the caller and
-                    # masking the sender's exception with a re-raise
-                    # here would lose those chunks.
                     self._logger.exception(
                         "sender task raised during transfer cleanup")
                     if self._require_sender_completion:

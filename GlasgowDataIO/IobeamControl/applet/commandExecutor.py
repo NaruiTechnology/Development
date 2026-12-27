@@ -10,7 +10,7 @@ from .busController import BusController
 from .rasterScanner import RasterScanner
 from ..commands.low_level_commands import Command
 from ..commands.structs import CmdType, BeamType, OutputMode, Transforms
-from . import * # StreamSignature, BusSignature, BlankRequest, Transforms, DACStream
+from . import *
 
 class CommandExecutor(wiring.Component):
     cmd_stream: In(StreamSignature(Command)) # type: ignore
@@ -19,17 +19,13 @@ class CommandExecutor(wiring.Component):
     bus: Out(BusSignature)# type: ignore
     inline_blank: In(BlankRequest)# type: ignore
 
-    #: Active if `Synchronize`, `Flush`, or `Abort` was the last received command.
     flush: Out(1) # type: ignore
 
-    # Input to Scan/Signal Selector Relay Board
     ext_ctrl_enable: Out(2) # type: ignore
     ext_ctrl_enabled: Out(2) # type: ignore
     beam_type: Out(BeamType) # type: ignore
-    # Input to Blanking control board
     blank_enable: Out(1, init=1) # type: ignore
 
-    #Input to Serializer
     output_mode: Out(2) # type: ignore
 
 
@@ -48,7 +44,6 @@ class CommandExecutor(wiring.Component):
         self.bus_turnaround_cycles = bus_turnaround_cycles
         self.dac_data_setup_cycles = dac_data_setup_cycles
         self.dac_latch_cycles = dac_latch_cycles
-        # Time for external control relay/switch to actuate
         self.ext_switch_delay = ext_switch_delay
         self.transforms = transforms
         self.generator_dac_limits = generator_dac_limits
@@ -59,12 +54,7 @@ class CommandExecutor(wiring.Component):
 
         self.out_only = out_only
         super().__init__()
-        #: High for one cycle each time a pixel is handed to the DAC path,
-        #: i.e. the beam is being moved. Feeds the stall watchdog in
-        #: IobeamDataSubtarget (fail-safe blanking).
         self.pixel_submitted = Signal()
-        #: High while an ExternalCtrl command waits out the relay switch
-        #: delay (takeover or hand-back): the relays are moving.
         self.ext_switching = Signal()
 
     def elaborate(self, platform):
@@ -120,8 +110,6 @@ class CommandExecutor(wiring.Component):
         m.d.sync += in_flight_pixels.eq(in_flight_pixels + submit_pixel - retire_pixel)
         m.d.comb += self.pixel_submitted.eq(submit_pixel)
 
-        # Upstream aligns blanking changes to the DAC clock, not every sync
-        # edge. Preserve this relationship for inline per-pixel blanking.
         next_blank_enable = Signal()
         m.domains.dac_clk = dac_clk = ClockDomain(local=True)
         m.d.comb += dac_clk.clk.eq(self.bus.dac_clk)
@@ -168,9 +156,6 @@ class CommandExecutor(wiring.Component):
                         m.d.sync += self.flush.eq(1)
                         m.d.comb += sync_req.eq(1)
                         with m.If(sync_ack):
-                            # Drain prior pixels using their original format.
-                            # The synchronization words themselves are always
-                            # 16-bit, including when entering/leaving NoOutput.
                             m.d.sync += output_mode.eq(command.payload.synchronize.mode.output)
                             m.next = "Fetch"
 
@@ -299,15 +284,11 @@ class CommandExecutor(wiring.Component):
         with m.FSM():
             with m.State("Imaging"):
                 m.d.comb += [
-                    # OBI exports the 14-bit ADC code left-aligned in the
-                    # 16-bit image stream.  Keep the two low bits zero so
-                    # the OBI GUI/scripts and this implementation share the
-                    # same full-scale value (0xfffc).
                     self.img_stream.payload.eq(
                         self.supersampler.adc_stream.payload.adc_code << 2),
                     self.img_stream.valid.eq(self.supersampler.adc_stream.valid),
                     self.supersampler.adc_stream.ready.eq(self.img_stream.ready),
-                    self.output_mode.eq(output_mode) # input to Serializer
+                    self.output_mode.eq(output_mode)
                 ]
                 if self.out_only:
                     m.d.comb += retire_pixel.eq(submit_pixel)

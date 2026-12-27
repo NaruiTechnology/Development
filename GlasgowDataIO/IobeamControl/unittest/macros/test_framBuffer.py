@@ -75,9 +75,5 @@ class FrameBufferTest(unittest.TestCase):
             await conn._connect()
             fb = FrameBuffer(conn)
             frame = await fb.capture_vector_frame()
-            #print(frame.canvas)
-            # import dis
-            # print(dis.dis(fb.capture_vector_frame()))
         asyncio.run(test_fn())
         
-

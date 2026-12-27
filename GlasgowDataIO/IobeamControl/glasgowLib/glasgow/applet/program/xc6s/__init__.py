@@ -1,11 +1,4 @@
-# Ref: Spartan-6 FPGA Configuration User Guide
-# Document Number: UG380
-# Accession: G00039
 
-# Note: when polling INIT_B and DONE status, the IR shifted in should not be BYPASS to avoid race
-# conditions. Shifting BYPASS in would activate the normal configuration logic, which can cause
-# failure to program or even a corrupted bitstream (if a bitstream is loaded from memory on top
-# of the one loaded from JTAG).
 
 import logging
 import argparse
@@ -65,8 +58,6 @@ class XC6SJTAGInterface:
 
     async def start(self):
         self._log("start")
-        # Poll ISC_DONE, which corresponds to EOS, not DONE, which can be activated anywhere
-        # during the configuration depending on the bitstream.
         async for status in self._poll(IR_JSTART, limit=4):
             await self.lower.run_test_idle(16)
             if status.ISC_DONE:

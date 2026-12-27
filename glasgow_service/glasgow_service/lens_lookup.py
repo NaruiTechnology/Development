@@ -69,7 +69,6 @@ def catalogue_path(path=None):
         return Path(configured)
     config = find_config_path(required=False)
     if config is not None:
-        # The lookup follows the selected deployment, never a different checkout.
         return Path(config).parent / "processingPatterns.json"
     return Path(__file__).resolve().parents[2] / "GlasgowDataIO/Json/processingPatterns.json"
 

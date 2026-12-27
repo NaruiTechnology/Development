@@ -161,9 +161,6 @@ class AbstractRWRegister(AbstractRORegister):
 
 
 class ClockDivisor:
-    # This wrapper assumes the divisor register has no "dead codes", i.e. 0 corresponds to
-    # the output period being the same as the reference period, 1 to reference period divided
-    # by 2, 2 to reference period divided by 3, and so on.
 
     def __init__(self, logger: logging.Logger, register: AbstractRWRegister, *,
                  ref_period: float, tolerance: float, round_mode: Literal["floor", "nearest"],
@@ -265,7 +262,7 @@ class AbstractAssembly(metaclass=ABCMeta):
 
     @property
     @abstractmethod
-    def sys_clk_period(self) -> float: # TODO: migrate to `amaranth.hdl.Period`
+    def sys_clk_period(self) -> float:
         pass
 
     @abstractmethod
@@ -317,7 +314,7 @@ class AbstractAssembly(metaclass=ABCMeta):
         if not isinstance(signal.shape(), Shape):
             raise TypeError(f"signal must have a plain shape, not {signal.shape()!r}")
         if tolerance is None:
-            tolerance = 1e-2 # assume the clock doesn't need to be very accurate and 1% is enough
+            tolerance = 1e-2
         return ClockDivisor(self._logger, self.add_rw_register(signal),
                             ref_period=ref_period, tolerance=tolerance, round_mode=round_mode,
                             name=name)

@@ -15,8 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
-
 from abc import abstractmethod
 from ..event_handler import EventHandler
 from ..definitions import Consts
@@ -26,14 +24,12 @@ import inspect, subprocess, asyncio, signal
 
 class WorkstateMetaClass(type):
     def __new__(cls, name, parents, dct):
-        # create a class_id if it's not specified
         if 'class_id' not in dct:
             dct['class_id'] = name.lower()
-        # we need to call type.__new__ to complete the initialization
         return super(WorkstateMetaClass, cls).__new__(cls, name, parents, dct)
 
 
-class WorkState(object):# abstract base class
+class WorkState(object):
     __metaclass__ = WorkstateMetaClass
     file = __file__
 
@@ -67,7 +63,6 @@ class WorkState(object):# abstract base class
     def ParentWorkThread(self, val):
         if val is not None and type(val).__name__.lower().endswith('thread'):
             self._parentWorkThread = val
-            #self._invokeFactory = val.GetInvokeFactory()
             self._config = val._config
 
     @property
@@ -137,7 +132,7 @@ class WorkState(object):# abstract base class
             self._stderr = proc.stderr
         return success
 
-    async def commandAsyncio(self, cmd, dirFrom = None, verbose=False): #*args):
+    async def commandAsyncio(self, cmd, dirFrom = None, verbose=False):
         success = True
         stdout = b""
         stderr = b""
@@ -154,12 +149,8 @@ class WorkState(object):# abstract base class
                         cwd=runfrom,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
-                        # Keep the parent's controlling terminal so sudo can
-                        # reuse the credential established by the entrypoint,
-                        # while isolating the command in its own process group
-                        # for timeout/cancellation cleanup.
                         process_group=0,
-                        env=os.environ.copy() # Ensures toolchain paths are inherited
+                        env=os.environ.copy()
                     )
             stdout, stderr = await proc.communicate()
             if proc.returncode != 0:

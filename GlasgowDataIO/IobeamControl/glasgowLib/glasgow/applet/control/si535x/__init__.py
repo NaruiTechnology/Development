@@ -119,18 +119,12 @@ class ControlSi535xApplet(I2CInitiatorApplet):
                 else:
                     raise Si535xError(f"failed to parse register map at line {index}: {','.join(row)}")
 
-            # Disable Outputs: Set CLKx_DIS high; Reg. 3 = 0xFF
             await si535x_iface.write(3, 0xFF)
-            # Powerdown all output drivers: Reg. 16, 17, 18, 19, 20, 21, 22, 23 = 0x80
             for addr in [16, 17, 18, 19, 20, 21, 22, 23]:
                 await si535x_iface.write(addr, 0x80)
-            # (Skipped) Set interrupt masks
-            # Write new configuration to device using the contents of the register map
             for addr, value in reg_map:
                 await si535x_iface.write(addr, value)
-            # Apply PLLA and PLLB soft reset: Reg. 177 = 0xAC
             await si535x_iface.write(177, 0xAC)
-            # Enable desired outputs: Reg. 3, clear bits for these outputs
             enabled = await si535x_iface.read(3)
             await si535x_iface.write(3, enabled & ~args.enable)
 

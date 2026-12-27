@@ -107,7 +107,6 @@ class VGAOutputSubtarget(Elaboratable):
         return m
 
 
-# video video graphics adapter is dumb, so the applet is just called VGAOutputApplet
 class VGAOutputApplet(GlasgowApplet):
     logger = logging.getLogger(__name__)
     help = "display video via VGA"

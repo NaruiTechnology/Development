@@ -58,9 +58,6 @@ from AutomationPy.buildingblocks.automation_config import AutomationConfig
 from AutomationPy.buildingblocks.definitions import Consts
 import AutomationPy.buildingblocks.utils as util
 from AutomationPy.buildingblocks.automation_log import AutomationLog
-# Single source of truth for scan parameters — see the module docstring
-# in scan_params.py for the design notes. JSON config → params, then
-# request → params.override(...) → macro.
 from AutomationPy.buildingblocks.scan_params import RasterParams, VectorParams
 
 from .device_lock import DeviceHeld, DeviceLock
@@ -83,16 +80,8 @@ class DeviceBusy(RuntimeError):     ...
 class DeviceNotReady(RuntimeError): ...
 
 
-# A disconnected revC3 ADC bus is pulled high and therefore reads as full
-# scale forever. The normal SixteenBit stream is OBI-compatible left-aligned
-# raw14 (0xfffc); EightBit output is its high byte (0xff). Raw right-aligned
-# values remain accepted for diagnostics and older captures.
 _ADC_FULL_SCALE_VALUES = frozenset((0x3FFF, 0xFFFC, 0xFF, 0x3F))
 
-# The gateware sends every scan sample the way OBI does: the 14-bit ADC code
-# left-aligned in 16 bits (code << 2, full scale 0xFFFC). All four hardware-free
-# simulators must produce the same convention, or the same input would look
-# four times darker through one of them. Use these helpers, not an inline shift.
 _OBI_SAMPLE_SHIFT = 2
 
 
@@ -108,14 +97,8 @@ def _obi_aligned_np(raw14):
 
 _ADC_PRESENCE_MIN_SAMPLES = 256
 _ADC_DIAGNOSTIC_UNIQUE_LIMIT = 64
-# A scan whose Stop was already requested (operator Stop, or the browser
-# closing its stream) is only finishing its hardware cleanup. A new scan that
-# arrives in that window waits this long for the lock instead of failing with
-# "busy": gateware load cannot be interrupted, so cleanup can take ~10 s.
 _BUSY_WAIT_AFTER_ABORT_S = 20.0
 
-# One worker serialises DumpData writes (matplotlib's pyplot is not
-# thread-safe) and keeps them off the event loop and the device lock.
 _DUMP_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
     max_workers=1, thread_name_prefix="dumpdata")
 _ADC_FULL_SCALE_ARRAY = np.array(sorted(_ADC_FULL_SCALE_VALUES), dtype=np.int64)
@@ -247,8 +230,6 @@ class _AdcPresenceMonitor:
             leading = _leading_full_scale_run(values)
             needed = self.minimum_samples - self.full_scale_samples
             if leading >= needed:
-                # The run of full-scale samples reaches the threshold inside
-                # this chunk: the loop returned right after that sample.
                 values = values[:needed]
                 self.full_scale_samples += needed
                 self.conclusive = True
@@ -262,8 +243,6 @@ class _AdcPresenceMonitor:
             else:
                 self.full_scale_samples += leading
                 if leading < values.size:
-                    # Presence is established for this scan; later chunks and
-                    # ordinary clipped regions are not re-examined.
                     self.conclusive = True
 
         self.sample_count += int(values.size)
@@ -329,30 +308,8 @@ def _default_vector_iter(edge: int = 2048, dwell: int = 1) -> Iterable[Tuple[int
             yield x, y, dwell
 
 
-# Host-link pacing.
-#
-# The macros send a scan as chunks and flush the USB OUT pipe after every
-# chunk. On the VirtualBox install each chunk costs milliseconds of host/USB
-# time (the scope showed ~9 ms flat steps; the 2026-09-23 vector scan
-# averaged ~51 ms wall time per chunk including init and dumps), while one
-# 8196-dwell chunk is only ~1.1 ms of beam time. The FPGA then executes a
-# burst, runs dry and parks the beam until the next chunk lands: the DAC
-# shows short ramps separated by flat steps (4 per 2048-point line at 513
-# points/chunk) instead of OBI's continuous sawtooth. Upstream OBI avoids
-# this by sending a frame as one chunk (latency=65536*65536).
-#
-# Whether the per-chunk cost is the OUT flush, IN reads or host processing is
-# not yet measured; the macros log a "[link]" summary at the end of every
-# scan that splits the time up (see transfer/linkStats.py).
-#
-# Each chunk must therefore carry more beam time than one flush costs. The
-# requested latency stays a lower bound; it is raised to cover
-# `minChunkBeamTimeMs` (rasterScan / vectorScan in streamData.json).
 FPGA_CLOCK_HZ                    = 48_000_000
 DEFAULT_MIN_CHUNK_BEAM_TIME_MS   = 100.0
-# Streamed vector points cost 6 bytes each on the OUT pipe; cap one chunk so
-# max_pipeline chunks in flight stay well under the ~1.5 MB where bulk writes
-# were seen to stall (see VectorScanCommand.transfer).
 VECTOR_MAX_CHUNK_POINTS          = 32_768
 
 
@@ -499,11 +456,8 @@ def _log_vector_point_flags(points) -> None:
     )
 
 
-# Exception types that indicate the USB connection is dead and we should
-# drop our reference so the next request reconnects. Matched by name to
-# avoid importing classes that might not be public.
 _FATAL_EXC_NAMES = {
-    "GlasgowDeviceError",     # "device disconnected"
+    "GlasgowDeviceError",
     "USBError", "USBErrorBusy", "USBErrorNoDevice", "USBErrorIO",
     "ConnectionError", "ConnectionResetError", "BrokenPipeError", "TimeoutError",
 }
@@ -533,8 +487,6 @@ def _raster_image_from_chunks(chunks, res, dwell, adc_latency):
         dtype=np.uint16,
         count=total if sum(len(c) for c in chunks) >= total else -1,
     )
-    # If the scan was truncated (paused mid-frame), pad with zeros
-    # so reshape works; downstream display tools tolerate zeros.
     if flat.size < total:
         flat = np.concatenate([flat, np.zeros(total - flat.size, dtype=np.uint16)])
     else:
@@ -549,8 +501,6 @@ def _raster_image_from_chunks(chunks, res, dwell, adc_latency):
     return img
 
 
-# Figure auto-levels trim this share of pixels at each end (matches the web
-# wedge's automatic levels).
 _FIGURE_CLIP_LO_PCT = 0.5
 _FIGURE_CLIP_HI_PCT = 99.5
 
@@ -693,8 +643,6 @@ def _interleave_roi_chunks(parts, samples_per_chunk: int):
         raise ValueError("parallel simulation bitmaps must produce equal sample counts")
     if not parts or not sample_counts[0]:
         return []
-    # Fill columns in native code instead of creating one Python tuple per
-    # matching ROI pixel. Row-major flattening preserves the wire order.
     samples = np.empty((sample_counts[0], len(parts)), dtype=np.uint16)
     for region, chunks in enumerate(parts):
         offset = 0
@@ -755,7 +703,6 @@ def _target_gray_step_bitmap(bitmap, roi, target: int, steps: int = 1, gray_rang
 
 def _target_gray_chunk(chunk, req, offset: int, steps: int):
     """Fade acquired ROI samples at the preview's 60 Hz, two-level cadence."""
-    # Spot ranges advance the source bitmap per pass; do not fade blanked samples.
     if req.gray_level_range is not None and req.gray_level_skipped is False:
         return chunk
     if steps <= 0 or req.target_gray_level is None:
@@ -765,7 +712,6 @@ def _target_gray_chunk(chunk, req, offset: int, steps: int):
     processed = np.where(values > target, np.maximum(target, values - 512 * min(128, steps)), values)
     regions = req.parallel_rois or [req.roi]
     if len(regions) > 1 and _roi_bounds(regions[0]) == (0, 16383, 0, 16383):
-        # Composite scans interleave the untouched background with the ROI(s).
         background = (np.arange(len(values)) + offset) % len(regions) == 0
         processed[background] = values[background]
     return array.array("H", processed.astype(np.uint16).tobytes())
@@ -831,18 +777,6 @@ def _bitmap_raster_chunks(req: RasterRequest, transforms=None, _grids=None) -> O
     return chunks
 
 
-# ---------------------------------------------------------------------------
-# Hardware-free simulation
-# ---------------------------------------------------------------------------
-# With IsProduction=false and simulation enabled, a scan must not touch a
-# Glasgow at all. It must still *be* a scan: the same lock and abort handling as
-# a real one, and chunks delivered one at a time as the frame is "acquired",
-# because the frontend paints its live canvas from that chunk stream.
-#
-# Pixel values come from the same source that feeds the FPGA's FakeAdcSimulator
-# (GlasgowDataIO/IobeamControl/applet/imageSource.py), addressed by DAC code the
-# way the gateware does it, so a simulated frame equals what the fake ADC would
-# have returned.
 
 _SIM_DEFAULT_CHUNK_INTERVAL_S = 0.02
 
@@ -898,7 +832,7 @@ def _simulation_sampler(simulation: dict):
     if side < 2 or side & (side - 1):
         raise ValueError(f"simulation imageResolution must be a power of two, got {side}")
     image = np.asarray(data, dtype=np.uint16).reshape(side, side)
-    shift = 14 - (side.bit_length() - 1)      # x_idx = dac_x_code >> shift
+    shift = 14 - (side.bit_length() - 1)
     return lambda x, y: image[np.asarray(y) >> shift, np.asarray(x) >> shift]
 
 
@@ -949,11 +883,8 @@ async def _simulated_vector_chunks(req: VectorRequest, simulation: dict, *,
     import numpy as np
     bitmap = req.simulation_bitmap if req.pattern is VectorPattern.lattice else None
     if bitmap is not None:
-        # Use the same spot sequence as hardware; never substitute vector_resolution² pixels.
         grid = await asyncio.to_thread(_bitmap_sample_grid, bitmap)
         x0, x1, y0, y1 = _roi_bounds(bitmap.source_roi) or (0, 16383, 0, 16383)
-        # Derive each pass from the immutable original; chunks and segments must not
-        # accumulate extra darkening. One ADC14 code is 1/64 of an 8-bit image level.
         pass_index = max(1, int(simulation.get("milling_pass_index", 1)))
         delta_adc = max(0, min(16383, int(simulation.get("milling_gray_delta_adc", 1))))
         darkening_adc = min(16383, (pass_index-1)*delta_adc)
@@ -965,8 +896,6 @@ async def _simulated_vector_chunks(req: VectorRequest, simulation: dict, *,
                 nx, ny = (x-x0)/max(1, x1-x0), (y-y0)/max(1, y1-y0)
             source_width, source_height = bitmap.source_image_size or (bitmap.width, bitmap.height)
             offset_x, offset_y = bitmap.source_pixel_offset or (0, 0)
-            # Round in the original image coordinates before subtracting integer crop offsets.
-            # This preserves the identical nearest source pixel, including half-pixel ties.
             bx = np.clip(np.rint(np.clip(nx, 0, 1)*(source_width-1)).astype(np.int64)-offset_x, 0, bitmap.width-1)
             by = np.clip(np.rint(np.clip(ny, 0, 1)*(source_height-1)).astype(np.int64)-offset_y, 0, bitmap.height-1)
             raw = (grid[by, bx] >> _OBI_SAMPLE_SHIFT).astype(np.int32)
@@ -1036,7 +965,6 @@ async def _simulated_vector_chunks(req: VectorRequest, simulation: dict, *,
 
 def _bitmap_vector_chunks(req: VectorRequest, transforms=None) -> Optional[List[array.array]]:
     if req.pattern is VectorPattern.lattice:
-        # Lattices can contain millions of merged/clipped spots; sample lazily in _simulated_vector_chunks.
         return None
     if req.parallel_rois and req.parallel_simulation_bitmaps:
         if len(req.parallel_rois) != len(req.parallel_simulation_bitmaps):
@@ -1136,28 +1064,17 @@ class DeviceService:
     def __init__(self, config_path: str):
         self._config_path = config_path
         self._config = AutomationConfig(config_path)
-        # AutomationConfig keeps top-level JSON keys in its backing mapping,
-        # while the scan implementation intentionally reads IsProduction as
-        # an attribute. Normalize that boundary once; do not add scan-path
-        # conditionals or alter the IobeamTech scan algorithm.
         if not hasattr(self._config, "IsProduction"):
             self._config.IsProduction = self._config.__dict__.get("IsProduction", True)
         self._allow_external_takeover = bool(
             self._config.__dict__.get("allowExternalTakeover", False))
 
         action = util.GetStateConfigByName(self._config, "streamData")[Consts.ACTION_DATA]
-        # Raw JSON blocks kept for backward compat with existing
-        # display-render code that pulls camelCase keys directly
-        # (lineShiftPerXRow, adcLatency, xResolution, etc.).
         self._raster_defaults = action.get("rasterScan", {}) or {}
         self._vector_defaults = action.get("vectorScan", {}) or {}
         self._simulation_defaults = action.get("simulation", {}) or {}
         self._action_defaults = action or {}
 
-        # Normalized scan params, single source of truth for the macros.
-        # JSON's camelCase keys (frameBlank, latency, drainFloorPixels) are
-        # accepted alongside the snake_case API spellings, so streamData.json
-        # doesn't need to be migrated in lockstep.
         self._raster_params_defaults = RasterParams.from_json(self._raster_defaults)
         self._vector_params_defaults = VectorParams.from_json(self._vector_defaults)
         scan_external_control = self._allow_external_takeover
@@ -1167,40 +1084,23 @@ class DeviceService:
             external_control=scan_external_control)
         try:
             self._conversion_hz = FPGA_CLOCK_HZ / AdcTiming.from_action(action).period
-        except Exception as exc:  # malformed timing block: keep the requested latency
+        except Exception as exc:
             logger.warning("ADC timing unreadable (%s); host-link chunk pacing disabled, "
                            "scans use the requested latency", exc)
             self._conversion_hz = 0.0
 
         self._conn: Optional[GlasgowConnection] = None
         self._adc_conn: Optional[AdcConnection] = None
-        # A connection dropped after a USB error.  It still owns the USB
-        # interface until it is hard-closed, which happens before the next
-        # connect (see _close_stale_conn); opening a new GlasgowDevice
-        # first fails with LIBUSB_ERROR_BUSY.
         self._stale_conn: Optional[GlasgowConnection] = None
-        # Cross-process USB ownership (see device_lock.py): the native desktop
-        # app and this service must not claim the Glasgow at the same time.
-        # Created lazily by the _device_lock property.
         self._active_command = None
         self._abort_requested = False
-        # Who holds `_lock` (kind, transport, start time, owning task) and
-        # whether Stop was requested for that scan. Unlike
-        # `_abort_requested`, `_scan_aborted` survives `_deactivate_command`
-        # so the scan-end bookkeeping can report the run as cancelled.
         self._active_scan: Optional[dict] = None
         self._scan_aborted = False
         self._lock = asyncio.Lock()
-        self._status = ServiceStatus(state=DeviceState.IDLE)  # IDLE = "ready, not yet connected"
+        self._status = ServiceStatus(state=DeviceState.IDLE)
 
-        # In-memory cache of the most recent completed scan. Populated by
-        # both run_raster/run_vector (validated) AND the streaming
-        # generators (live), so the browser can pull a CSV or PNG figure
-        # from /scan/last/* regardless of which path produced the data.
-        # Worst case ~16 MB (2048x2048 vector + 2048x2048 raster).
         self._last: Optional[dict] = None
 
-    # -------- lifecycle ---------------------------------------------------
 
     def _device_lock_owner(self) -> str:
         return "glasgow_service (web UI)"
@@ -1300,7 +1200,7 @@ class DeviceService:
             return False
         self._abort_requested = True
         if not getattr(self, "_scan_aborted", False):
-            self._abort_time = time.monotonic()  # first Stop request of this scan
+            self._abort_time = time.monotonic()
         self._scan_aborted = True
         abort = getattr(self._active_command, "abort", None)
         if abort is not None:
@@ -1359,8 +1259,6 @@ class DeviceService:
         """Update DAC geometry or a gray rule on the current continuous stream."""
         live = getattr(self, "_active_live_request", None)
         if getattr(live, "pattern", None) is VectorPattern.lattice:
-            # The lattice is its own geometry (shape, DAC pitch, dwell, passes). A ROI/Zoom update would
-            # leave the beam on the old lattice while the display moved, so the exposure takes precedence.
             raise ValueError("live geometry updates (Zoom, regions, gray rule) are not allowed during a lattice exposure")
         if set(geometry) == {"gray_rule"}:
             self.update_live_gray_rule(kind, geometry["gray_rule"], owner=owner)
@@ -1488,7 +1386,6 @@ class DeviceService:
         self._active_command = command
         if isinstance(command, (RasterScanCommand, VectorScanCommand)):
             command.selector_observer = self._track_selector
-        # Lets the macros' end-of-scan [link] summary estimate beam time.
         if self._conversion_hz > 0:
             try:
                 command.link_beam_hz = self._conversion_hz
@@ -1497,7 +1394,6 @@ class DeviceService:
         if self._abort_requested:
             command.abort.set()
 
-    # -------- hardware-free simulation --------------------------------------
 
     def _hardware_free(self, req) -> bool:
         simulated = self._uses_simulator(req)
@@ -1537,19 +1433,10 @@ class DeviceService:
 
     def _prepare_simulated_stream_request(self, req, *, pace: bool):
         if pace and (req.parallel_rois or getattr(req, "target_gray_level", None) is None):
-            # Transport packets are not acquisition steps. A small hardware
-            # latency must not add 20 ms of artificial delay per ~500 pixels
-            # across millions of simulation samples. Use the same batching
-            # for sequential ROI passes and parallel acquisition.
-            # A standalone target-gray pass retains its smaller packets: their
-            # cadence drives the feedback steps within that pass.
             req = req.model_copy(update={
                 "latency_bytes": max(req.latency_bytes, req.dwell * 16384),
             })
         if pace and getattr(req, "continuous", False):
-            # Keep the effective request as the live baseline. Otherwise the
-            # first loop iteration sees the original object as a geometry
-            # update and rebuilds thousands of tiny chunks per pass.
             self._active_live_request = req
         return req
 
@@ -1568,7 +1455,7 @@ class DeviceService:
                     _dac_range_for_bounds(x0, x1, req.vector_resolution)
                     _dac_range_for_bounds(y0, y1, req.vector_resolution)
                 except ValueError:
-                    pass  # Hardware also falls back to streamed vector points.
+                    pass
                 else:
                     raster = True
         params = self._raster_params_defaults if raster else self._vector_params_defaults
@@ -1616,7 +1503,6 @@ class DeviceService:
                     break
                 chunk, revision = pending.popleft()
                 t_read = time.perf_counter()
-                # Unlike a plain sleep, Stop also wakes a long simulated chunk.
                 if interval:
                     try:
                         await asyncio.wait_for(command.abort.wait(), timeout=interval)
@@ -1650,8 +1536,6 @@ class DeviceService:
                 raise ValueError("parallel bitmap asset IDs must match parallel ROIs")
             def load_bitmap(asset_id):
                 bitmap = scan_assets.load(asset_id)
-                # Normal acquisition only reads immutable assets. Target-gray
-                # feedback mutates pixels, so only that path needs a private copy.
                 return bitmap.model_copy(deep=True) if kind == "vector" and req.target_gray_level is not None else bitmap
 
             req = req.model_copy(update={
@@ -1667,11 +1551,8 @@ class DeviceService:
         interval = _simulation_chunk_interval(simulation) if pace and not queued else 0.0
         req = self._prepare_simulated_stream_request(req, pace=pace)
         build_bitmap = _bitmap_raster_chunks if kind == "raster" else _bitmap_vector_chunks
-        # Building a bitmap frame is pure Python; keep it off the event loop.
         transforms = self._action_defaults.get("transforms", {}) or {}
         bitmap_chunks = await asyncio.to_thread(build_bitmap, req, transforms)
-        # Live raster (Infinite): repeat frames back to back on the same
-        # stream until Stop, exactly like the hardware continuous command.
         continuous = pace and bool(getattr(req, "continuous", False))
         frames_left = _session_frames(req, continuous)
         while True:
@@ -1698,7 +1579,6 @@ class DeviceService:
             playback_interval = _simulation_chunk_interval(simulation) if queued else 0.0
             async for chunk in source:
                 if kind == "vector" and req.target_gray_level is not None and bitmap_chunks is not None:
-                    # Encoding ahead must not freeze time-based sample feedback.
                     elapsed = max(time.monotonic() - frame_started, encoded_chunks * playback_interval)
                     steps = int(elapsed * 60)
                     yield _target_gray_chunk(chunk, req, sample_offset, steps)
@@ -1717,14 +1597,13 @@ class DeviceService:
                     if req.parallel_rois and req.parallel_simulation_bitmaps:
                         for index, (region, bitmap) in enumerate(zip(req.parallel_rois, req.parallel_simulation_bitmaps)):
                             if index == 0 and len(req.parallel_rois) > 1 and _roi_bounds(region) == (0, 16383, 0, 16383):
-                                continue  # normal full-field background is never processed
+                                continue
                             _target_gray_step_bitmap(bitmap, region, req.target_gray_level, steps, req.gray_level_range, req.gray_level_skipped)
                     elif req.simulation_bitmap is not None:
                         _target_gray_step_bitmap(req.simulation_bitmap, req.roi, req.target_gray_level, steps, req.gray_level_range, req.gray_level_skipped)
                     return None
                 await asyncio.to_thread(advance_target)
                 bitmap_chunks = await asyncio.to_thread(build_bitmap, req, transforms)
-            # Keep the chunk cadence across the frame boundary.
             await asyncio.sleep(interval)
 
     def _simulated_last_scan(self, kind: str, req, chunks: List, source: str) -> dict:
@@ -1785,7 +1664,6 @@ class DeviceService:
                 await source.aclose()
                 self._deactivate_command(command)
                 self._active_live_request = None
-                # Like a real scan: keep whatever was captured, even if stopped.
                 if isinstance(captured, _FrameRing):
                     captured = captured.frame()
                 if capture_image:
@@ -1819,8 +1697,6 @@ class DeviceService:
             client-side translation needed.
         """
         return {
-            # These describe independent instrument feedback. Power-good, sent
-            # blank commands, ADC image counts and a recipe current are not readbacks.
             "simulation_only_guard": True,
             "blanking_config": {
                 "blank_when_released": (self._action_defaults.get("safety") or {}).get("blank_when_released", True),
@@ -1855,8 +1731,6 @@ class DeviceService:
             ),
             "is_production": bool(getattr(self._config, "IsProduction", True)),
             "allow_external_takeover": self._allow_external_takeover,
-            # Relay switch delay at takeover and at hand-back, for the
-            # calculated takeover time shown before Run.
             "takeover": {"ext_switch_delay_ms": self._switch_delay_ms()},
             "adc_test": bool(getattr(
                 self._config, "AdcTest", self._action_defaults.get("AdcTest", True)
@@ -1864,7 +1738,6 @@ class DeviceService:
             "version": str(getattr(self._config, "Version", "")),
         }
 
-    # -------- internal: effective params (JSON defaults ⊕ request override) ---
 
     def _effective_raster_params(self, req: "RasterRequest") -> RasterParams:
         """Merge the JSON defaults with the request, with the request
@@ -1885,7 +1758,6 @@ class DeviceService:
         )
 
     def _effective_vector_params(self, req: "VectorRequest") -> VectorParams:
-        # `pattern` is a Pydantic enum; normalize to str for the dataclass.
         pattern_str = req.pattern.value if hasattr(req.pattern, "value") else str(req.pattern)
         return self._vector_params_defaults.override(
             pattern           = pattern_str,
@@ -1909,11 +1781,6 @@ class DeviceService:
         RasterScanCommand, and then the streamed-vector point cap must not
         apply (the raster generator sends a few bytes per chunk)."""
         dwell = _command_dwell(cmd)
-        # The DAC-ramp diagnostic is itself the waveform under test.  Splitting
-        # the 16,384-code sweep into host-link chunks inserts a USB/flush gap
-        # between ramp segments, which appears on a scope as a staircase or
-        # as a much-too-slow waveform.  Match upstream OBI's RampControl and
-        # keep the complete sweep in one FPGA command stream.
         if kind == "dac_ramp":
             return max(1, int(requested), 16384 * dwell)
 
@@ -1954,7 +1821,6 @@ class DeviceService:
             pipeline_delay_points=pipeline_delay_points,
         )
 
-    # -------- internal: lazy connect / drop-on-error ----------------------
 
     async def _ensure_conn(self) -> GlasgowConnection:
         """Return a live connection, opening one if we don't have it."""
@@ -1969,11 +1835,8 @@ class DeviceService:
             self._status.last_error = str(error)
             raise DeviceNotReady(str(error)) from error
 
-        # A connection dropped after an error still claims the USB interface:
-        # release it first, or the new GlasgowDevice fails with BUSY.
         await self._close_stale_conn()
         if self._conn is not None:
-            # Present but no longer connected: close it before replacing it.
             await self._hard_close_quietly(self._conn, "disconnected connection")
             self._conn = None
         logger.debug("opening Glasgow connection")
@@ -2007,8 +1870,6 @@ class DeviceService:
                         type(exc).__name__, exc)
             stale, self._conn = self._conn, None
             if stale is not None:
-                # Called from synchronous exception paths (some inside async
-                # generators), so the close is deferred to the next connect.
                 previous = getattr(self, "_stale_conn", None)
                 if previous is not None and previous is not stale:
                     logger.warning("a previous stale connection was still open")
@@ -2029,7 +1890,6 @@ class DeviceService:
             logger.warning("closing the %s raised %s: %s",
                            what, type(exc).__name__, exc)
 
-    # -------- streaming (for WebSocket) -----------------------------------
 
     async def raster_scan(self, req: RasterRequest, *, native_samples: bool = False):
         transport = "in_process" if native_samples else "websocket"
@@ -2040,10 +1900,6 @@ class DeviceService:
                 yield wire
             return
 
-        # Buffer chunks for the /scan/last/* download endpoints. We hold
-        # references to the chunks already-yielded; the bytes are still
-        # in memory anyway because the WebSocket frame keeps them until
-        # the network layer flushes.
         captured: List = []
         scan_started = time.monotonic()
         first_sample_logged = False
@@ -2060,8 +1916,6 @@ class DeviceService:
                         req.roi, req.parallel_rois, type(cmd).__name__, getattr(cmd, "_max_pipeline", None),
                         latency, getattr(cmd, "continuous", False))
             if continuous:
-                # Live scan: keep only the most recent frame for /scan/last/*
-                # instead of every chunk of an unbounded stream.
                 captured = _FrameRing(getattr(cmd, "pass_pixels", req.resolution * req.resolution))
                 logger.info("[raster] continuous live scan: %d px/frame, %d chunks/frame",
                             captured.frame_pixels,
@@ -2086,8 +1940,6 @@ class DeviceService:
                         logger.warning("production ADC presence warning: %s", fault)
                         adc_presence_fault = True
                         if getattr(self, "_scan_aborted", False):
-                            # Stop already requested: end as a cancellation,
-                            # not a device fault nobody is waiting for.
                             logger.info("ADC presence fault ignored: scan was stopped")
                             break
                         raise DeviceNotReady(fault)
@@ -2104,9 +1956,6 @@ class DeviceService:
                 summary = adc_monitor.summary()
                 if summary is not None:
                     logger.info("%s", summary)
-                # On normal completion AND on cancellation (Pause/Stop),
-                # snapshot whatever we got. Partial captures are still
-                # downloadable — better than nothing for a paused scan.
                 if not adc_presence_fault:
                     self._set_last_scan(req, {
                         "kind": "raster",
@@ -2154,8 +2003,6 @@ class DeviceService:
                         latency, getattr(cmd, "continuous", False))
             multi_pass_adaptive = getattr(cmd, "_adaptive_passes", 1) > 1
             if getattr(cmd, "continuous", False) or multi_pass_adaptive:
-                # Live scan or Repeat N: keep only the most recent pass for
-                # /scan/last/*, like a single run would leave.
                 pass_pixels = getattr(cmd, "pass_pixels", None) or cmd.frame_pixels
                 captured = _FrameRing(pass_pixels)
                 logger.info("[vector] %s: %d samples/pass (%s), passes=%s",
@@ -2190,8 +2037,6 @@ class DeviceService:
                         logger.warning("production ADC presence warning: %s", fault)
                         adc_presence_fault = True
                         if getattr(self, "_scan_aborted", False):
-                            # Stop already requested: end as a cancellation,
-                            # not a device fault nobody is waiting for.
                             logger.info("ADC presence fault ignored: scan was stopped")
                             break
                         raise DeviceNotReady(fault)
@@ -2210,8 +2055,6 @@ class DeviceService:
                 self._deactivate_command(cmd)
                 self._active_live_request = None
                 try:
-                    # Ensure Stop/disconnect reaches Connection's cleanup
-                    # before the service releases this scan generator.
                     await transfer_iter.aclose()
                 finally:
                     if diagnostics:
@@ -2219,9 +2062,6 @@ class DeviceService:
                     summary = adc_monitor.summary()
                     if summary is not None:
                         logger.info("%s", summary)
-                    # Preserve the previous known-good scan when this frame
-                    # is the disconnected/full-scale signature. Partial
-                    # operator-stopped captures remain downloadable.
                     if not adc_presence_fault and req.pattern is not VectorPattern.lattice:
                         self._set_last_scan(req, {
                             "kind": "vector",
@@ -2253,13 +2093,6 @@ class DeviceService:
             cmd = self._build_dac_ramp_cmd(req)
             latency = self._chunk_latency("dac_ramp", req.latency_bytes, cmd)
             self._activate_command(cmd)
-            # Same disconnected-bus detection raster/vector already run:
-            # a floating revC3 ADC bus reads as full scale forever, which
-            # looks exactly like a flat line pegged at 16383/16384 on the
-            # waveform — indistinguishable from "Complete" without this
-            # check. Surfacing it as an error (instead of silently
-            # finishing) is what actually explains a flat trace to the
-            # operator; the DAC ramp itself may well be fine.
             adc_monitor = _AdcPresenceMonitor(
                 enabled=_production_adc_monitor_enabled(self._config, req.adc_valid))
             try:
@@ -2287,10 +2120,7 @@ class DeviceService:
                         "source": "stream",
                     })
 
-    # -------- beam hold (blank takeover diagnostic) -----------------------
 
-    #: Samples per parked "frame" for a duration-bounded hold (no `match`).
-    #: The frame only bounds how often the gateware re-arms the region.
     BEAM_HOLD_FRAME = 256
     BEAM_HOLD_DEFAULT_DURATION_S = 30.0
     _DAC_AXIS_MAX = 16384
@@ -2335,7 +2165,7 @@ class DeviceService:
             y = -(-pixels // x)
             if y <= self._DAC_AXIS_MAX:
                 break
-            sample_dwell = sample_dwell * 2 + 1      # coarser samples, same time
+            sample_dwell = sample_dwell * 2 + 1
         frame_blank = (plan.frame_blank if plan.frame_blank is not None
                        else bool(self._raster_params_defaults.frame_blank))
         return x, y, sample_dwell, plan.frames, frame_blank
@@ -2409,8 +2239,6 @@ class DeviceService:
                 logger.info("[beam_hold] duration reached; stopping")
                 cmd.abort.set()
 
-            # Matching a scan, the hold ends with its last frame like the
-            # scan does; only a duration-bounded hold needs a timer.
             timer = (asyncio.create_task(stop_after_duration(meta["duration_s"]))
                      if req.match is None else None)
             adc_monitor = _AdcPresenceMonitor(
@@ -2431,14 +2259,11 @@ class DeviceService:
                 if timer is not None:
                     timer.cancel()
                 self._deactivate_command(cmd)
-                # Closing the transfer runs the hand-back to the instrument.
                 await transfer_iter.aclose()
 
-    # -------- blocking wet-run (for REST + pytest) ------------------------
 
     async def run_raster(self, req: RasterRequest) -> ScanResult:
         if getattr(req, "continuous", False):
-            # Blocking REST returns one frame; live streaming is WebSocket-only.
             req = req.model_copy(update={"continuous": False})
         if self._hardware_free(req):
             async with self._acquire("raster"):
@@ -2480,9 +2305,6 @@ class DeviceService:
             logger.info("[raster] scan geometry roi=%s regions=%s command=%s max_pipeline=%s latency=%s continuous=%s",
                         req.roi, req.parallel_rois, type(cmd).__name__, getattr(cmd, "_max_pipeline", None),
                         latency, getattr(cmd, "continuous", False))
-            # Log effective params (post-override) — what actually goes to
-            # the macro — rather than just the raw request. Makes it easy
-            # to confirm a streamData.json default landed where it should.
             eff = self._effective_raster_params(req)
             logger.debug(
                 "[raster] %dx%d dwell=%d latency=%d frame_blank=%s "
@@ -2514,7 +2336,6 @@ class DeviceService:
         expected_chunks  = math.ceil(total_pixels / pixels_per_chunk)
         total_bytes      = sum(len(c) * 2 for c in chunks)
 
-        # Cache for /scan/last/csv and /scan/last/figure.
         if chunks:
             self._set_last_scan(req, {
                 "kind": "raster",
@@ -2588,7 +2409,6 @@ class DeviceService:
 
         total_bytes = sum(len(c) * 2 for c in chunks)
 
-        # Cache for /scan/last/csv and /scan/last/figure, same as raster/vector.
         if chunks:
             self._set_last_scan(req, {
                 "kind": "dac_ramp",
@@ -2611,7 +2431,6 @@ class DeviceService:
 
     async def run_vector(self, req: VectorRequest) -> ScanResult:
         if getattr(req, "continuous", False):
-            # Blocking REST returns one pass; live streaming is WebSocket-only.
             req = req.model_copy(update={"continuous": False})
         if self._hardware_free(req):
             async with self._acquire("vector"):
@@ -2718,7 +2537,6 @@ class DeviceService:
             validation=validation,
         )
 
-    # -------- command construction ---------------------------------------
 
     def _build_raster_cmd(self, req: RasterRequest, *,
                           continuous: bool = False):
@@ -2854,8 +2672,6 @@ class DeviceService:
                 ranges = (_dac_range_for_bounds(x0, x1, params.vector_resolution),
                           _dac_range_for_bounds(y0, y1, params.vector_resolution))
             except ValueError:
-                # Coarser than 256 codes per point: the raster generator's
-                # UQ8.8 step can't express it, so stream the points instead.
                 ranges = None
         if ranges is not None:
             raster = self._raster_params_defaults
@@ -2879,7 +2695,6 @@ class DeviceService:
             )
 
         if req.pattern is VectorPattern.lattice:
-            # Physically spaced exposure: spots are generated lazily here, never as one list.
             points_factory, pass_pixels = lattice_stream(req)
         elif req.pattern is VectorPattern.custom:
             if req.points is None and not (
@@ -2893,10 +2708,6 @@ class DeviceService:
                 points_factory = lambda: iter(req.points)
                 pass_pixels = len(req.points)
             else:
-                # Production compatibility for browser ROI bitmap scans:
-                # simulation_bitmap is ignored by hardware, so fall back to
-                # the regular ROI vector sweep rather than rejecting the
-                # request as custom-without-points.
                 points_factory = lambda: _roi_vector_iter(
                     params.vector_resolution, req.roi, dwell=params.dwell, scan_path=req.scan_path
                 )
@@ -2912,11 +2723,7 @@ class DeviceService:
                 )
                 pass_pixels = params.vector_resolution * params.vector_resolution
         iter_points = points_factory()
-        # Repeat N: a live session of N passes. Adaptive feedback cannot
-        # stream passes blindly (each point is decided on the host), but it
-        # can still run its N passes on one command stream.
         session_passes = _session_frames(req, continuous)
-        # Live passes re-generate their points; adaptive feedback stays per pass.
         continuous = continuous and adaptive_feedback is None
 
         try:
@@ -2963,8 +2770,6 @@ class DeviceService:
             return False
         if req.pattern is VectorPattern.default:
             return True
-        # custom without points = the production ROI-bitmap fallback, which
-        # scans the same ROI sweep (see below)
         return req.pattern is VectorPattern.custom and req.points is None and req.roi is not None
 
     @staticmethod
@@ -2981,11 +2786,8 @@ class DeviceService:
         except KeyError:
             raise ValueError(f"unknown beam_type {name!r}; valid: {[m.name for m in BeamType]}")
 
-    # -------- on-demand download bytes (CSV / PNG figure) -----------------
 
     def _set_last_scan(self, req, last: dict) -> None:
-        # Record the parameters this scan actually ran with, so the DumpData
-        # files can carry them in their header (see last_dump_csv_bytes).
         last.setdefault("scan_params", self._scan_param_header(req, last))
         last.setdefault("parallel_rois", getattr(req, "parallel_rois", None))
         self._last = last
@@ -3113,7 +2915,7 @@ class DeviceService:
         if not self.has_last():
             return
         timestamp = time.strftime("%y%m%d_%H%M%S")
-        snapshot = copy.copy(self)   # shares config; freezes ``_last``
+        snapshot = copy.copy(self)
         snapshot._last = self._last
         _DUMP_EXECUTOR.submit(snapshot._write_dump_files, timestamp)
 
@@ -3213,11 +3015,9 @@ class DeviceService:
         if not self.has_last():
             raise DeviceNotReady("no scan data cached")
 
-        # Imported lazily so the service still boots without matplotlib
-        # installed — only this endpoint will fail.
         import numpy as np
         import matplotlib
-        matplotlib.use("Agg")  # headless backend; required when no display
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
         last = self._last
@@ -3250,8 +3050,6 @@ class DeviceService:
         simulation_bitmap = last.get("simulation_bitmap")
         if simulation_bitmap is not None and getattr(simulation_bitmap, "pixels", None):
             flat = np.asarray([_bitmap_pixel_value(px) for px in simulation_bitmap.pixels], dtype=np.uint16)
-            # 8-bit gray -> OBI-aligned 16-bit (gray * 64 raw 14-bit, << 2), because the
-            # display below takes the high byte with ``>> 8``.
             img = flat.reshape(
                 int(simulation_bitmap.height),
                 int(simulation_bitmap.width),
@@ -3310,10 +3108,6 @@ class DeviceService:
             img = orient_image(img)
 
             fig, ax = plt.subplots(figsize=(6, 6))
-            # Stretch to the data (trimming dropout / hot pixels) in both views.
-            # The old figure view used a fixed 0..255 window on ``img >> 8``,
-            # which squeezed a detector signal living in ~0x8000..0xb000 into a
-            # washed-out gray band.
             vmin, vmax = _percentile_clip_uint16(img, _FIGURE_CLIP_LO_PCT, _FIGURE_CLIP_HI_PCT)
             im = ax.imshow(img, cmap="gray", interpolation="nearest",
                            aspect="equal", vmin=vmin, vmax=vmax)
@@ -3326,7 +3120,6 @@ class DeviceService:
                 ax.set_ylabel("Y (pixels)")
                 fig.colorbar(im, ax=ax, label="ADC sample (14-bit code << 2)")
         else:
-            # ---------- vector ----------------------------------------
             DAC_RANGE = 16384
             DEFAULT_EDGE = 2048
             edge = int(last.get("vector_resolution") or DEFAULT_EDGE)
@@ -3425,7 +3218,6 @@ class DeviceService:
         plt.close(fig)
         return out.getvalue()
 
-    # -------- validation --------------------------------------------------
 
     def _validate_raster(self, chunks: List, pixels_per_chunk: int,
                          expected_chunks: int) -> ScanValidation:
@@ -3466,7 +3258,6 @@ class DeviceService:
                     else f"empty chunk indices: {empties[:5]}")))
         return ScanValidation(passed=all(c.passed for c in checks), checks=checks)
 
-    # -------- state lock --------------------------------------------------
 
     def _acquire(self, kind: str, *, transport: str = "service"):
         svc = self
@@ -3474,9 +3265,6 @@ class DeviceService:
             async def __aenter__(self):
                 acquired = False
                 if svc._lock.locked() or svc._status.state is DeviceState.BUSY:
-                    # The previous scan was told to stop (operator Stop, or
-                    # its browser stream closed) and is only cleaning up:
-                    # wait for it instead of reporting a bare "busy".
                     if not (svc._lock.locked() and getattr(svc, "_scan_aborted", False)):
                         raise DeviceBusy(svc._busy_detail())
                     logger.info("scan start kind=%s waiting up to %.0fs for the stopped "
@@ -3487,8 +3275,6 @@ class DeviceService:
                     except asyncio.TimeoutError:
                         raise DeviceBusy(svc._busy_detail()) from None
                     acquired = True
-                # IDLE, ERROR, DISCONNECTED are all OK to start from — the
-                # _ensure_conn() call inside the scan will (re)open as needed.
                 if svc._status.state is DeviceState.CONNECTING:
                     if acquired:
                         svc._lock.release()
@@ -3509,16 +3295,8 @@ class DeviceService:
                             getattr(svc._config, "IsProduction", None), transport)
                 return svc
             async def __aexit__(self, exc_type, exc, tb):
-                # A streaming client closing its WebSocket causes the async
-                # generator to be closed with GeneratorExit. Treat that (and
-                # task cancellation) as a normal, incomplete capture rather
-                # than a device fault; the generator's finally block still
-                # owns hardware cleanup.
                 cancelled = exc_type is not None and issubclass(
                     exc_type, (GeneratorExit, asyncio.CancelledError))
-                # An operator Stop (/scan/abort or the client closing the
-                # stream) that ended the scan normally is a cancellation too;
-                # without this a stopped live scan logged cancelled=False.
                 aborted = bool(getattr(svc, "_scan_aborted", False))
                 cancelled = cancelled or (aborted and exc is None)
                 if exc is None:
@@ -3527,7 +3305,6 @@ class DeviceService:
                     svc._status.last_error = None
                 else:
                     svc._status.last_error = f"{type(exc).__name__}: {exc}"
-                # If we still have a connection, we're IDLE; otherwise reflect that.
                 if svc._conn is None:
                     svc._status.state = (
                         DeviceState.ERROR if exc and not cancelled else DeviceState.IDLE)

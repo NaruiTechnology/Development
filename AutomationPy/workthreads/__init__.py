@@ -14,5 +14,3 @@
 # license, no part of this software or documentation may be
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
-
-#-------------- -----------------------------------------------------------------

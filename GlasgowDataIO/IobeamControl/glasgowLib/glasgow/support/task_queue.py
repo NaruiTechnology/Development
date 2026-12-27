@@ -24,7 +24,7 @@ class TaskQueue:
         self._wait_count = 0
         self._live = set()
         self._waiters = []
-        self._exception = None  # NEW: Track the hardware error
+        self._exception = None
 
     def set_exception(self, exc):
         """NEW: Called by the Glasgow driver when LIBUSB_ERROR_IO occurs"""
@@ -80,7 +80,6 @@ class TaskQueue:
             await task 
         return had_done """
     async def poll(self):
-        # Standard logic to extract results from the 'done' queue
         if self._done:
             return self._done.popleft().result()
         return None
@@ -101,7 +100,7 @@ class TaskQueue:
                 task.result()
             except Exception as e:
                 logger.warning("USB transfer error during wait_all (may be FX2 FIFO not ready): %s", e)
-                raise   # still raise — caller decides whether to retry
+                raise
 
     def __bool__(self):
         """Check whether there are any tasks in the queue."""

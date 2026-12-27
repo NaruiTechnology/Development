@@ -32,11 +32,6 @@ class VideoWS2812OutputSubtarget(Elaboratable):
         self.out_fifo        = out_fifo
 
     def elaborate(self, platform):
-        # Safe timings:
-        # bit period needs to be > 1250ns and < 7µs
-        # 0 bits should be 100 - 500 ns
-        # 1 bits should be > 750ns and < (period - 200ns)
-        # reset should be >300µs
 
         sys_clk_freq = platform.default_clk_frequency
         t_one = int(1 + sys_clk_freq * 750e-9)
@@ -142,7 +137,6 @@ class VideoWS2812OutputApplet(GlasgowApplet):
     """
 
     pixel_formats = {
-        # in-out      in size  out size  format_func
         'RGB-BRG':   (   3,        3,    lambda r,g,b:   Cat(b,r,g)   ),
         'RGB-xBRG':  (   3,        4,    lambda r,g,b:   Cat(Const(0, unsigned(8)),b,r,g) ),
         'RGBW-WBRG': (   4,        4,    lambda r,g,b,w: Cat(w,b,r,g) ),

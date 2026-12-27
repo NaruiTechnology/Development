@@ -6,10 +6,10 @@ __all__ = ["devices", "devices_by_ids"]
 
 class MSP430Device(namedtuple("MSP430Device", (
     "name", "jtag_id", "device_id", "ext_id",
-    "core", # '430', '430X', '430Xv2'
-    "type", # 'flash', 'fram'
-    "features", # [] of 'quick.{flash,sram,fram}.{r,w}', 'fast_flash', 'enhanced_verify'
-    "pkg_variants", # If ID depends on package, list variant(s)
+    "core",
+    "type",
+    "features",
+    "pkg_variants",
 ))):
     __slots__ = ()
 
@@ -50,10 +50,8 @@ devices = [
     MSP430Device('F13x/F14x/F14x1',          0x89, 0xf149, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('F15x/F16x',                0x89, 0xf169, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('F161x',                    0x89, 0xf16c, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('F20x1',                    0x89, 0xf201, 0x01, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
-#    MSP430Device('F20x2',                    0x89, 0xf201, 0x02, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
-    MSP430Device('F20x1/G2x01/G2x11',        0x89, 0xf201, 0x01, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']), # Merged
-    MSP430Device('F20x2/G2x21/G2x31',        0x89, 0xf201, 0x02, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']), # Merged
+    MSP430Device('F20x1/G2x01/G2x11',        0x89, 0xf201, 0x01, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
+    MSP430Device('F20x2/G2x21/G2x31',        0x89, 0xf201, 0x02, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
     MSP430Device('F20x3',                    0x89, 0xf201, 0x03, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
     MSP430Device('F21x1',                    0x89, 0xf213, 0x01, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'enhanced_verify']),
     MSP430Device('F21x2',                    0x89, 0xf213, 0x02, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
@@ -62,8 +60,7 @@ devices = [
     MSP430Device('F23x0',                    0x89, 0xf237, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
     MSP430Device('F241x/F261x',              0x89, 0xf26f, None, core='430X',   type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
     MSP430Device('F412/F413',                0x89, 0xf413, None, core='430',    type='flash', features=['quick.flash.r']),
-#    MSP430Device('F415/F417',                0x89, 0xf427, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-    MSP430Device('F415/F417/FW42x',          0x89, 0xf427, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']), # Merged
+    MSP430Device('F415/F417/FW42x',          0x89, 0xf427, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('F41x2',                    0x89, 0x4152, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
     MSP430Device('F(E)42x',                  0x89, 0xf427, 0x45, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('F(E)42xA',                 0x89, 0x427a, 0x45, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
@@ -76,12 +73,7 @@ devices = [
     MSP430Device('FG43x',                    0x89, 0xf439, 0x47, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('F(G)461x/F461x1',          0x89, 0xf46f, 0x47, core='430X',   type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
     MSP430Device('F(G)47x',                  0x89, 0xf479, 0x47, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash', 'enhanced_verify']),
-#    MSP430Device('FW428',                    0x89, 0xf429, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('FW429',                    0x89, 0xf429, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-    MSP430Device('FW429/FW428',              0x89, 0xf429, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']), # Merged
-#    MSP430Device('FW42x',                    0x89, 0xf427, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('G2x01/G2x11',              0x89, 0xf201, 0x01, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
-#    MSP430Device('G2x21/G2x31',              0x89, 0xf201, 0x02, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
+    MSP430Device('FW429/FW428',              0x89, 0xf429, 0x57, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
     MSP430Device('G2xx2',                    0x89, 0x2452, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
     MSP430Device('G2xx3',                    0x89, 0x2553, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
     MSP430Device('G2xx5',                    0x89, 0x2955, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r', 'fast_flash']),
@@ -438,13 +430,7 @@ devices = [
     MSP430Device('MSP430FR6987',             0x99, 0xa681, None, core='430Xv2', type='fram',  features=['quick.sram.r', 'quick.sram.w', 'quick.fram.r', 'quick.fram.w']),
     MSP430Device('MSP430FR6988',             0x99, 0xa781, None, core='430Xv2', type='fram',  features=['quick.sram.r', 'quick.sram.w', 'quick.fram.r', 'quick.fram.w']),
     MSP430Device('MSP430FR6989',             0x99, 0xa881, None, core='430Xv2', type='fram',  features=['quick.sram.r', 'quick.sram.w', 'quick.fram.r', 'quick.fram.w']),
-#    MSP430Device('MSP430i2020',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('MSP430i2021',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('MSP430i2030',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('MSP430i2031',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('MSP430i2040',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-#    MSP430Device('MSP430i2041',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
-    MSP430Device('MSP430i20xx',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']), # Merged
+    MSP430Device('MSP430i20xx',              0x89, 0x4020, None, core='430',    type='flash', features=['quick.sram.r', 'quick.sram.w', 'quick.flash.r']),
 ]
 
 

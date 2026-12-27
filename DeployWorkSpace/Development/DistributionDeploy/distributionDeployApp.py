@@ -1,16 +1,3 @@
-#-------------------------------------------------------------------------------
-# distributionDeployApp.py
-#
-# Entry point for the project distribution deploy workflow.
-# Mirrors LoadFPGAImage/loadFPGAImageApp.py: load a JSON config, hand it to a
-# WorkThread, start the thread, and join.
-#
-# May be launched from any directory; the default config is resolved next to
-# this file, and Python puts this file's directory on sys.path so 'workstates'
-# and 'workthreads' import:
-#   python3 distributionDeployApp.py
-#   python3 distributionDeployApp.py -j ./Json/DistributionDeploy.json
-#-------------------------------------------------------------------------------
 import gc
 import os
 import subprocess
@@ -81,7 +68,6 @@ def main():
     jsonpath = args.jsonfile
 
     if not os.path.isfile(jsonpath):
-        # Fallback when invoked from inside the DistributionDeploy folder
         alt = os.path.realpath(r'./Development/DistributionDeploy/Json/DistributionDeploy.json')
         if os.path.isfile(alt):
             jsonpath = alt
@@ -97,12 +83,10 @@ def main():
         if os.name == "posix" and os.stat(seed).st_mode & 0o077:
             print("WARNING: {} is readable by other users; chmod 600 it, and delete it after "
                   "the deployment.".format(seed), file=sys.stderr)
-        # Read by the provisionSecrets action (see workstates/provisionSecrets_state.py).
         os.environ["IOBEAM_SECRETS_SEED"] = seed
 
     config = AutomationConfig(jsonpath)
     if args.deployRoot is not None:
-        # Mutate in place so all states pick up the override
         config.Deployment["DeployRoot"] = args.deployRoot
     if args.production:
         config.Deployment["IsProduction"] = True

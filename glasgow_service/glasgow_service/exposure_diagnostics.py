@@ -119,7 +119,6 @@ class ExposureDiagnostics:
             return
         self.records += 1
         self.last_report = now
-        # Bound statistical work to 2048 samples; endpoints remain exact.
         sample = values[::max(1, (values.size+2047)//2048)].astype(np.float64)
         self.emit("adc", chunk=self.chunks_received, ordinal_start=start, ordinal_end_exclusive=self.received,
                   samples=int(values.size), chunk_gap_ms=round(gap_ms, 3), sent_so_far=self.sent if self.source == "hardware" else None,

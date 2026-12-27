@@ -41,7 +41,7 @@ PAINT_INTERVAL_S = 0.033
 @dataclass
 class Annotation:
     id: str
-    kind: str                 # highlight | comment | rectangle | circle
+    kind: str
     x: float
     y: float
     x2: Optional[float] = None
@@ -149,9 +149,9 @@ def draw_annotations(p: QPainter, anns: list, w: float, h: float, *, ox: float =
 class CanvasView(QWidget):
     """Square image stage with axis overlay, scan-path trail and annotation layer."""
 
-    clicked = pyqtSignal(float, float)            # relative point (highlight / comment tools)
+    clicked = pyqtSignal(float, float)
     shape_drawn = pyqtSignal(str, float, float, float, float)
-    context_requested = pyqtSignal(object, object)  # global pos, annotation id
+    context_requested = pyqtSignal(object, object)
     annotation_clicked = pyqtSignal(str)
 
     def __init__(self, parent=None):
@@ -159,14 +159,14 @@ class CanvasView(QWidget):
         self.setMinimumSize(320, 320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.image: Optional[QImage] = None
-        self.figure: Optional[QImage] = None          # server / merged figure (drawn instead of the canvas)
-        self.axis: Optional[dict] = None              # {x0,x1,y0,y1,unit,grid}
-        self.trail: Optional[tuple] = None            # (edge, cursor, path)
+        self.figure: Optional[QImage] = None
+        self.axis: Optional[dict] = None
+        self.trail: Optional[tuple] = None
         self.annotations: list = []
         self.selected: Optional[str] = None
         self.editor_enabled = False
         self.tool = "highlight"
-        self.draft: Optional[tuple] = None            # (kind, x, y, x2, y2, color, style, width)
+        self.draft: Optional[tuple] = None
         self._press: Optional[QPointF] = None
         self.setMouseTracking(False)
 
@@ -199,7 +199,7 @@ class CanvasView(QWidget):
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             p.drawImage(r, self.figure)
         elif self.image is not None:
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)   # image-rendering: pixelated
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
             p.drawImage(r, self.image)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if self.trail is not None:
@@ -314,7 +314,6 @@ class CanvasView(QWidget):
         p.drawLine(c - QPointF(2.3 * k, 0), c + QPointF(2.3 * k, 0))
         p.drawLine(c - QPointF(0, 2.3 * k), c + QPointF(0, 2.3 * k))
 
-    # ---- editor input ---------------------------------------------------------
     def _hit_annotation(self, pos) -> Optional[str]:
         r = self.image_rect()
         for a in reversed(self.annotations):
@@ -410,13 +409,13 @@ class MergeConfirmDialog(QDialog):
 class ImageCanvasPanel(Panel):
     TOPICS = frozenset({"scan", "frame:raster", "frame:vector", "frame-complete", "roi", "server-figure",
                         "progress", "vector-gray"})
-    rendered_image = pyqtSignal(str, object)      # kind, png bytes | None   (onRenderedImageChange)
-    merged_figure = pyqtSignal(str, object)       # kind, png bytes | None   (onMergedFigureChange)
+    rendered_image = pyqtSignal(str, object)
+    merged_figure = pyqtSignal(str, object)
 
     def __init__(self, ctl, kind: str, parent=None):
         super().__init__(ctl, parent)
         self.kind = kind
-        self.stroke_color = "#7cfc00"            # lawngreen
+        self.stroke_color = "#7cfc00"
         self.line_style = "solid"
         self.line_width = 0.5
         self.tool = "highlight"
@@ -436,7 +435,6 @@ class ImageCanvasPanel(Panel):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        # render-mode row (vector default only)
         self.mode_row = QWidget()
         mr = QHBoxLayout(self.mode_row)
         mr.setContentsMargins(0, 0, 0, 0)
@@ -457,10 +455,8 @@ class ImageCanvasPanel(Panel):
         mr.addWidget(self.identical_note)
         mr.addStretch(1)
         lay.addWidget(self.mode_row)
-        # editor toolbar
         self.toolbar = self._build_toolbar()
         lay.addWidget(self.toolbar)
-        # stage
         stage = QHBoxLayout()
         stage.setSpacing(10)
         self.view = CanvasView(self)
@@ -491,7 +487,6 @@ class ImageCanvasPanel(Panel):
         self.retranslate()
         self.refresh()
 
-    # ------------------------------------------------------------------ toolbar
     def _build_toolbar(self) -> QWidget:
         w = QWidget()
         lay = QHBoxLayout(w)
@@ -544,7 +539,6 @@ class ImageCanvasPanel(Panel):
         self._refresh_toolbar()
         self.view.update()
 
-    # ------------------------------------------------------------------ i18n
     def retranslate(self):
         self.view_label.setText(t("canvas.view"))
         for tool, b in self.tool_btns.items():
@@ -560,7 +554,6 @@ class ImageCanvasPanel(Panel):
         self.merge_btn.setToolTip(t("canvas.editor.merge"))
         self.wedge.retranslate()
 
-    # ------------------------------------------------------------------ helpers
     def _frame(self):
         return self.ctl.engine.raster if self.kind == "raster" else self.ctl.engine.vector
 
@@ -615,7 +608,6 @@ class ImageCanvasPanel(Panel):
     def editor_enabled(self) -> bool:
         return self.ctl.scan.phase == "completed" and (self.stats.populated > 0 or bool(self._displayed_figure()))
 
-    # ------------------------------------------------------------------ painting
     def _paint(self, force: bool = False) -> None:
         now = time.perf_counter()
         frame = self._frame()
@@ -683,7 +675,6 @@ class ImageCanvasPanel(Panel):
         fig = self._displayed_figure()
         self.view.figure = png_to_qimage(fig) if fig else None
 
-    # ------------------------------------------------------------------ refresh
     def refresh(self):
         s = self.ctl.scan
         phase = s.phase
@@ -709,7 +700,6 @@ class ImageCanvasPanel(Panel):
         self.view.update()
         self._refresh_toolbar()
         self._update_meta()
-        # server figure note
         if self._show_server_figure() and not self._server_png() and not self.merged_png:
             state = self.ctl.server_figure.get(self.kind)
             if state == "busy":
@@ -844,7 +834,6 @@ class ImageCanvasPanel(Panel):
         return (lerp(region["x_start"], region["x_end"], pt[0] / d), lerp(region["y_start"], region["y_end"], pt[1] / d),
                 int(v.image[pt[1] * v.edge + pt[0]]))
 
-    # ------------------------------------------------------------------ editor
     def _next_id(self) -> str:
         self._seq += 1
         return f"annotation-{self._seq}"

@@ -1,9 +1,3 @@
-#-------------------------------------------------------------------------------
-# setupVirtualEnv_state.py
-#
-# Create the project virtualenv at <DeployRoot>/.venv and bootstrap pip.
-# Pure template state.
-#-------------------------------------------------------------------------------
 from buildingblocks.decorators import overrides
 from buildingblocks.definitions import Consts
 

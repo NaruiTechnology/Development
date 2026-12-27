@@ -1,11 +1,8 @@
-# Ref: IEEE Std 1149.1-2001
-# Accession: G00018
 
 from ..support.bitstruct import *
 
 
 __all__ = [
-    # DR
     "DR_IDCODE",
 ]
 

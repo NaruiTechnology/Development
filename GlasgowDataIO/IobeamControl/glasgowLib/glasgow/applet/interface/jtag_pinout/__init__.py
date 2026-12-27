@@ -1,5 +1,3 @@
-# Ref: IEEE Std 1149.1-2001
-# Accession: G00018
 
 import logging
 import random
@@ -241,18 +239,14 @@ class JTAGPinoutApplet(GlasgowAppletV2):
         await self.jtag_iface.set_o (tck|tms|tdi|trst)
         await self.jtag_iface.set_oe(tck|tms|tdi|trst)
         await self.jtag_iface.wait()
-        # Pulse or assert TRST
         await self.jtag_iface.set_o_0(trst); await self.jtag_iface.wait()
         if not assert_trst:
             await self.jtag_iface.set_o_1(trst); await self.jtag_iface.wait()
-        # Enter Test-Logic-Reset
         await self.jtag_iface.set_o_1(tms)
         for _ in range(5):
             await self._strobe_tck(tck)
-        # Enter Run-Test/Idle
         await self.jtag_iface.set_o_0(tms)
         await self._strobe_tck(tck)
-        # Enter Shift-IR
         await self.jtag_iface.set_o_1(tms); await self._strobe_tck(tck)
         await self.jtag_iface.set_o_1(tms); await self._strobe_tck(tck)
         await self.jtag_iface.set_o_0(tms); await self._strobe_tck(tck)
@@ -262,10 +256,8 @@ class JTAGPinoutApplet(GlasgowAppletV2):
         await self._enter_shift_ir(tck=tck, tms=tms, tdi=0, trst=trst,
                                    assert_trst=assert_trst)
 
-        # Shift IR
         ir_0 = await self._strobe_tck_input(tck)
         ir_1 = await self._strobe_tck_input(tck)
-        # Release the bus
         await self.jtag_iface.set_oe(0)
 
         tdo_bits = self._from_word(ir_0 & ~ir_1)
@@ -279,7 +271,6 @@ class JTAGPinoutApplet(GlasgowAppletV2):
         pattern    = random.getrandbits(pat_bits)
         result     = []
 
-        # Shift IR
         for bit in range(pat_bits):
             if pattern & (1 << bit):
                 await self.jtag_iface.set_o_1(tdi)
@@ -289,7 +280,6 @@ class JTAGPinoutApplet(GlasgowAppletV2):
         await self.jtag_iface.set_o_1(tdi)
         for bit in range(flush_bits):
             result.append(await self._strobe_tck_input(tck))
-        # Release the bus
         await self.jtag_iface.set_oe(0)
 
         for ir_len in range(flush_bits):
@@ -314,15 +304,10 @@ class JTAGPinoutApplet(GlasgowAppletV2):
         trst_l_bits = []
         trst_h_bits = []
         if len(self.bits) > 4:
-            # Try possible TRST# pins from most to least likely. This changes based on whether we
-            # expect TRST# to be low (i.e. if we can't detect the TAP without TRST) or to be high
-            # (i.e. if we found a TAP without TRST).
             trst_l_bits += pull_down_bits
             trst_h_bits += pull_up_bits
             trst_l_bits += high_z_bits
             trst_h_bits += high_z_bits
-            # Try inconsistent (neither pull-up nor pull-down nor high-Z) pins and pins pulled to
-            # the wrong direction after exhausting every reasonable attempt.
             trst_l_bits += self.bits - set(trst_l_bits)
             trst_h_bits += self.bits - set(trst_h_bits)
 
@@ -336,7 +321,6 @@ class JTAGPinoutApplet(GlasgowAppletV2):
                                  self.names[bit_trst])
                 data_bits = self.bits - {bit_trst}
 
-            # Try every TCK, TMS pin combination to detect possible TDO pins in parallel.
             tck_tms_tdo = []
             for bit_tck in data_bits:
                 for bit_tms in data_bits - {bit_tck}:
@@ -355,7 +339,6 @@ class JTAGPinoutApplet(GlasgowAppletV2):
 
             self.logger.info("detecting TDI")
 
-            # Try every TDI pin for every potential TCK, TMS, TDO combination.
             tck_tms_tdi_tdo = []
             for (bit_tck, bit_tms, bit_tdo) in tck_tms_tdo:
                 for bit_tdi in data_bits - {bit_tck, bit_tms, bit_tdo}:
@@ -377,20 +360,12 @@ class JTAGPinoutApplet(GlasgowAppletV2):
                 continue
 
             if bit_trst is not None or len(self.bits) == 4:
-                # TRST# is either already known, or can't be present.
                 for bits in tck_tms_tdi_tdo:
                     results.append((*bits, bit_trst))
                 break
 
             self.logger.info("detecting TRST#")
 
-            # Although we have discovered a JTAG interface without TRST#, if it is still possible
-            # that a TRST# pin is connected and pulled up (or worse, floating), try to detect it.
-            # Otherwise, if the pull-up is weak or the pin is floating, interference may cause it
-            # to become spuriously active, especially with high volume of JTAG traffic on nearby
-            # pins, and disrupt operation of the probe.
-            #
-            # Try every TRST# pin for every potential TCK, TMS, TDI, TDO combination.
             for (bit_tck, bit_tms, bit_tdi, bit_tdo) in tck_tms_tdi_tdo:
                 for bit_trst in trst_h_bits:
                     if bit_trst in {bit_tck, bit_tms, bit_tdi, bit_tdo}:
@@ -414,7 +389,6 @@ class JTAGPinoutApplet(GlasgowAppletV2):
                         results.append((bit_tck, bit_tms, bit_tdi, bit_tdo, bit_trst))
 
             if not results:
-                # TRST# is not found.
                 for bits in tck_tms_tdi_tdo:
                     results.append((*bits, None))
             break

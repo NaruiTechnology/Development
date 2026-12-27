@@ -10,12 +10,12 @@ import unittest
 
 from GlasgowDataIO.IobeamControl.macros.vector import AdaptiveGrayFeedbackConfig, VectorScanCommand
 
-LO, HI = 100 * 64, 200 * 64            # the service's thresholds for a UI window of 100..200
+LO, HI = 100 * 64, 200 * 64
 
 
 def decide(gray, *, blank_when_inside=True):
     cfg = AdaptiveGrayFeedbackConfig(gray_min=LO, gray_max=HI, blank_when_inside=blank_when_inside)
-    hardware_sample = (gray * 64) << 2                    # what the gateware sends for that pixel
+    hardware_sample = (gray * 64) << 2
     command = SimpleNamespace(_adaptive_gray_feedback=cfg,
                               _feedback_sample_value=VectorScanCommand._feedback_sample_value)
     return VectorScanCommand._feedback_blank_decision(command, [hardware_sample])

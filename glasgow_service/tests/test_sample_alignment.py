@@ -53,7 +53,7 @@ def test_bitmap_vector_simulator_is_obi_aligned():
 
 def test_configured_simulators_are_obi_aligned():
     for kind in ("raster", "vector"):
-        samples = configured_samples(kind, "loopback")          # echoes the X DAC code
+        samples = configured_samples(kind, "loopback")
         assert not (samples & 3).any(), f"{kind}: low two bits must be zero"
         assert samples.max() > 0x3FFF, f"{kind}: values must exceed the raw 14-bit range"
         assert samples.max() <= 0xFFFC

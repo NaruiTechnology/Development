@@ -51,7 +51,6 @@ class ControlStepperInterface:
             *int(steps).to_bytes(4, "little")
         ])
         await self.lower.flush()
-        # enable is forced inside the gateware for this command
 
     async def run_continuous(self, is_running: bool = True):
         """Start/stop continuous stepping."""
@@ -61,4 +60,3 @@ class ControlStepperInterface:
             1 if is_running else 0
         ])
         await self.lower.flush()
-        # enable is forced inside the gateware for this command

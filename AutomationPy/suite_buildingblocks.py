@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 import sys, os
 sys.path.append(os.path.split(os.path.dirname(os.getcwd()))[0])
 import unittest

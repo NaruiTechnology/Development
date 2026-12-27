@@ -1,6 +1,3 @@
-# Ref: MIPS® EJTAG Specification
-# Document Number: MD00047 Revision 6.10
-# Accession: G00007
 
 import struct
 import logging
@@ -49,7 +46,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         self._log("set state %s", state)
         self._state = state
 
-    # Low-level register manipulation
 
     async def _read_impcode(self):
         await self.lower.write_ir(IR_IMPCODE)
@@ -61,9 +57,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         control = self._control.copy()
         control.PrAcc = 1
         if self._impcode.EJTAGver > 0:
-            # Some (but not all) EJTAG 1.x/2.0 cores implement Rocc handshaking. We ignore it,
-            # since there's no easy way to tell which one it is (on some Lexra cores, Rocc appears
-            # to be R/W, which breaks the handshaking mechanism.)
             control.Rocc = 1
         for field, value in fields.items():
             setattr(control, field, value)
@@ -105,7 +98,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         return address
 
     async def _write_address(self, address):
-        # See _read_address. NB: ADDRESS is only writable in EJTAG v1.x/2.0 with DMAAcc.
         self._log("write ADDRESS %#0.*x", self._prec, address)
         address_bits = bits(address, self._address_length)
         await self.lower.write_ir(IR_ADDRESS)
@@ -124,11 +116,9 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         data_bits = bits(data, self.bits)
         await self.lower.write_dr(data_bits)
 
-    # DMAAcc memory read/write
 
     async def _dmaacc_read(self, address, size):
         self._log("DMAAcc: read address=%#0.*x size=%d", self._prec, address, size)
-        # Make sure DMAAcc is set, or ADDRESS DR is not writable.
         await self._exchange_control(DMAAcc=1)
         await self._write_address(address)
         await self._exchange_control(DMAAcc=1, DRWn=1, Dsz=size, DStrt=1)
@@ -148,7 +138,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
     async def _dmaacc_write(self, address, size, data):
         self._log("DMAAcc: write address=%#0.*x size=%d data=%#0.*x",
                   self._prec, address, size, self._prec, data)
-        # Make sure DMAAcc is set, or ADDRESS DR is not writable.
         await self._exchange_control(DMAAcc=1)
         await self._write_address(address)
         await self._write_data(data)
@@ -163,7 +152,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
                              (self._prec, address, size))
         await self._exchange_control(DMAAcc=0)
 
-    # PrAcc state management
 
     async def _probe(self):
         self._check_state("probe", "Probe")
@@ -203,7 +191,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
             self._DRSEG_DBMn_addr = DRSEG_DBMn_addr
             self._DRSEG_DBVn_addr = DRSEG_DBVn_addr
 
-        # Start by acknowledging any reset.
         control = await self._exchange_control(Rocc=0)
         if control.DM:
             raise EJTAGError("target already in debug mode")
@@ -211,9 +198,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         if self._impcode.EJTAGver == 0:
             self._logger.warning("found cursed EJTAG 1.x/2.0 CPU, using undocumented "
                                  "DCR.MP bit to enable PrAcc")
-            # Undocumented sequence to disable memory protection for dmseg. The bit 2 is
-            # documented as NMIpend, but on EJTAG 1.x/2.0 it is actually MP. It is only possible
-            # to clear it via DMAAcc because PrAcc requires debug mode to already work.
             dcr  = await self._dmaacc_read(DRSEG_DCR_addr, 2)
             dcr &= ~(1<<2)
             await self._dmaacc_write(DRSEG_DCR_addr, 2, dcr)
@@ -310,7 +294,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         ]
         return await self._exec_pracc_bare(code=code, *args, **kwargs)
 
-    # PrAcc control flow management
 
     async def _pracc_debug_enter(self):
         self._log("PrAcc: debug enter")
@@ -322,8 +305,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
             ORI  (Rdata, Rdata, 0x1200),
         ], entry_state="Interrupted")
 
-        # We can't probe some target capabilities before we stop for the first time,
-        # so do it now, if necessary.
         await self._pracc_probe()
 
     async def _pracc_debug_return(self):
@@ -344,7 +325,7 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         Racc, *_ = range(1, 32)
         await self._exec_pracc_bare(code=[
             MFC0 (Racc, *CP0_Debug_addr),
-            ORI  (Racc, Racc, 0x0100), # set SSt
+            ORI  (Racc, Racc, 0x0100),
             MTC0 (Racc, *CP0_Debug_addr),
             MFC0 (Racc, *CP0_DESAVE_addr),
             DERET(),
@@ -356,7 +337,7 @@ class EJTAGDebugInterface(aobject, GDBRemote):
             MTC0 (Racc, *CP0_DESAVE_addr),
             MFC0 (Racc, *CP0_Debug_addr),
             ORI  (Racc, Racc, 0x0100),
-            XORI (Racc, Racc, 0x0100), # clear SSt
+            XORI (Racc, Racc, 0x0100),
             MTC0 (Racc, *CP0_Debug_addr),
             LUI  (Racc, 0xff20),
             ORI  (Racc, Racc, 0x1200),
@@ -524,7 +505,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
                 NOP  ()
             ], data=[value])
 
-    # PrAcc memory read/write
 
     async def _pracc_copy_word(self, address, value, is_read):
         Rdata, Raddr, Racc, *_ = range(1, 32)
@@ -552,10 +532,6 @@ class EJTAGDebugInterface(aobject, GDBRemote):
     async def _pracc_copy_memory(self, address, length, data, is_read):
         assert length <= 0x200
 
-        # This really isn't efficient at all, but unaligned accesses to dmseg are currently
-        # not handled correctly, and endianness is a nightmare. This should instead use
-        # word-size transfers, and ideally also the FASTDATA channel, but the implementation
-        # below works as a proof of concept.
         Rdata, Rdst, Rsrc, Rlen, Racc, *_ = range(1, 32)
         return await self._exec_pracc(code=[
             SW   (Rdst, self._ws * -1, Rdata),
@@ -588,15 +564,14 @@ class EJTAGDebugInterface(aobject, GDBRemote):
     async def _pracc_write_memory(self, address, data):
         await self._pracc_copy_memory(address, len(data), [*data], is_read=False)
 
-    # PrAcc cache operations
 
     async def _pracc_sync_icache_r1(self, address):
         Rdata, Raddr, *_ = range(1, 32)
         return (await self._exec_pracc(code=[
             SW   (Raddr, self._ws * -1, Rdata),
             LUI  (Raddr, address >> 16),
-            CACHE(0b110_01, address, Raddr), # D_HIT_WRITEBACK
-            CACHE(0b100_00, address, Raddr), # I_HIT_INVALIDATE
+            CACHE(0b110_01, address, Raddr),
+            CACHE(0b100_00, address, Raddr),
             SYNC (),
             LW   (Raddr, self._ws * -1, Rdata),
             NOP  (),
@@ -621,7 +596,7 @@ class EJTAGDebugInterface(aobject, GDBRemote):
         elif (address & KSEGx_mask) == KSEG0_addr & self._mask:
             policy = self._cp0_config.K0
         elif (address & KSEGx_mask) == KSEG1_addr & self._mask:
-            policy = 2 # uncached
+            policy = 2
         elif (address & KSEGx_mask) in (KSEG2_addr & self._mask,
                                         KSEG3_addr & self._mask):
             policy = self._cp0_config.K23
@@ -636,18 +611,17 @@ class EJTAGDebugInterface(aobject, GDBRemote):
             assert False
 
         if policy == 2:
-            return # Uncached, we're fine.
+            return
 
-        if self._cp0_config.AR == 0: # R1
+        if self._cp0_config.AR == 0:
             self._log("PrAcc: MIPS R1 I-cache sync")
             await self._pracc_sync_icache_r1(address)
-        elif self._cp0_config.AR == 1: # R2
+        elif self._cp0_config.AR == 1:
             self._log("PrAcc: MIPS R2 I-cache sync")
             await self._pracc_sync_icache_r2(address)
         else:
             raise EJTAGError("cannot sync I-cache on unknown architecture release")
 
-    # Public API / GDB remote implementation
 
     def gdb_log(self, level, message, *args):
         self._logger.log(level, "GDB: " + message, *args)
@@ -867,15 +841,11 @@ class DebugMIPSApplet(JTAGProbeApplet):
             while True:
                 await ejtag_iface.gdb_run(endpoint)
 
-                # Unless we detach from the target here, we might not be able to re-enter
-                # the debug mode, because EJTAG TAP reset appears to irreversibly destroy
-                # some state necessary for PrAcc to continue working.
                 if ejtag_iface.target_attached():
                     await ejtag_iface.target_detach()
 
     async def repl(self, device, args, ejtag_iface):
         await super().repl(device, args, ejtag_iface)
 
-        # Same reason as above.
         if ejtag_iface.target_attached():
             await ejtag_iface.target_detach()

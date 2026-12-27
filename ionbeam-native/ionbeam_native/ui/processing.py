@@ -41,8 +41,8 @@ def tr(key: str, fallback: str) -> str:
 class PatternCard(Card):
     """Collapsible card bound to one pattern model. Starts collapsed."""
 
-    collapse_toggled = pyqtSignal(str, bool)        # (pattern key, collapsed) - user-driven only
-    _silent = True                                  # Card.__init__ calls set_collapsed before we exist
+    collapse_toggled = pyqtSignal(str, bool)
+    _silent = True
 
     def __init__(self, model, unit_provider, field_provider=None):
         super().__init__("", collapsible=True, collapsed=True)
@@ -55,7 +55,6 @@ class PatternCard(Card):
         model.subscribe(self._on_model)
         self.retranslate()
 
-    # ---- collapse handling
     def set_collapsed(self, collapsed: bool) -> None:
         super().set_collapsed(collapsed)
         if self.collapse_btn is not None:
@@ -74,7 +73,6 @@ class PatternCard(Card):
     def collapsed(self) -> bool:
         return self._collapsed
 
-    # ---- body
     def _build(self) -> None:
         m = self.model
         self.hint = label("", "dim", wrap=True)
@@ -126,7 +124,6 @@ class PatternCard(Card):
     def _on_model(self, _model) -> None:
         self.refresh()
 
-    # ---- text / state
     def retranslate(self) -> None:
         m = self.model
         self.set_title(tr(f"processing.pattern.{m.key}", m.caption))
@@ -138,7 +135,7 @@ class PatternCard(Card):
             if isinstance(w, QComboBox):
                 for i, c in enumerate(m.param_specs[name].choices):
                     w.setItemText(i, tr(f"processing.choice.{c}", str(c)))
-        self.set_collapsed_silently(self._collapsed)        # refresh the chevron tooltip
+        self.set_collapsed_silently(self._collapsed)
         self.refresh()
 
     def refresh(self) -> None:
@@ -188,7 +185,7 @@ class ProcessingPanel(Panel):
     """Content of the Processing tab."""
 
     TOPICS = frozenset({"theme", "roi"})
-    canvas_dirty = pyqtSignal()                     # a model changed: repaint the ROI canvas
+    canvas_dirty = pyqtSignal()
 
     def __init__(self, ctl, config_path=None, parent=None):
         super().__init__(ctl, parent)
@@ -199,7 +196,7 @@ class ProcessingPanel(Panel):
         self.config_error: Optional[str] = None
         self.entry_errors: list = []
         try:
-            cfg, self.models = load_models(config_path) if config_path is not None else load_database_models()
+            cfg, self.models = load_models(config_path) if config_path is not None else load_database_models(ctl.backend)
             self.entry_errors = list(cfg.errors)
         except PatternConfigError as e:
             log.error("processing patterns: %s", e)
@@ -209,7 +206,6 @@ class ProcessingPanel(Panel):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
-        # "Patterns" card: not collapsible, holds the icon strip
         self.patterns_card = Card("")
         self.patterns_card.header.show()
         strip_frame = QFrame()
@@ -231,7 +227,6 @@ class ProcessingPanel(Panel):
         self.status = label("", "dim", wrap=True)
         self.patterns_card.body.addWidget(self.status)
         lay.addWidget(self.patterns_card)
-        # one card per pattern, created from the configuration
         for key, model in self.models.items():
             card = PatternCard(model, self._unit, lambda: image_world_bounds(self.ctl.scan.roi))
             card.collapse_toggled.connect(self._card_toggled)
@@ -241,7 +236,6 @@ class ProcessingPanel(Panel):
         lay.addStretch(1)
         self.retranslate()
 
-    # ---- canvas tool contract
     def active_model(self):
         return self.models.get(self.active_key) if self.active_key else None
 
@@ -254,7 +248,6 @@ class ProcessingPanel(Panel):
             self.tool.set_enabled(on)
             self.canvas_dirty.emit()
 
-    # ---- selection
     def _icon_clicked(self, key: str) -> None:
         self.select(None if key == self.active_key else key)
 
@@ -279,7 +272,6 @@ class ProcessingPanel(Panel):
             card.set_active(k == key, ACTIVE_COLOR if k == key else None)
         self.canvas_dirty.emit()
 
-    # ---- text / theme
     def retranslate(self) -> None:
         self.patterns_card.set_title(t("processing.patterns"))
         for key, b in self.buttons.items():

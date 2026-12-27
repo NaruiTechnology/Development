@@ -21,8 +21,6 @@ from fx2.format import input_data
 from GlasgowDataIO.IobeamControl.glasgowLib.glasgow.hardware import device as dev
 
 REV_C3 = 0x33
-# MOV DPTR,#EP0BUF ; MOV A,#<API level> ... MOVX @DPTR,A -- how the FX2 firmware
-# answers the "API level" request (firmware/main.c).
 API_STORE = bytes([0x90, 0xE7, 0x40, 0x74])
 
 
@@ -70,7 +68,7 @@ class FakeHandle:
         if value == REG_CPUCS:
             if list(data) == [1]:
                 device.ram.clear()
-            else:                                    # released from reset: firmware boots
+            else:
                 device.uploads += 1
                 if not device.reappears:
                     device.gone = True

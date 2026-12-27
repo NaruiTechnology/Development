@@ -30,10 +30,10 @@ def test_dump_does_not_block_the_caller(monkeypatch, tmp_path):
     monkeypatch.setattr(service_module.DeviceService, "last_dump_png_bytes", lambda self: b"png")
 
     t0 = time.monotonic()
-    _prime(svc)                       # returns while the dump is still blocked
+    _prime(svc)
     assert time.monotonic() - t0 < 1.0
     release.set()
-    service_module._DUMP_EXECUTOR.submit(lambda: None).result(5)   # drain the worker
+    service_module._DUMP_EXECUTOR.submit(lambda: None).result(5)
     assert seen["thread"].startswith("dumpdata")
     assert (tmp_path / "Output").exists()
     assert len(list((tmp_path / "Output").iterdir())) == 2
@@ -52,8 +52,8 @@ def test_dump_uses_a_frozen_snapshot(monkeypatch, tmp_path):
 
     monkeypatch.setattr(service_module.DeviceService, "last_dump_csv_bytes", csv_bytes)
     monkeypatch.setattr(service_module.DeviceService, "last_dump_png_bytes", lambda self: b"p")
-    _prime(svc)                                                   # vector
-    svc._last = {"kind": "raster", "chunks": [[1]], "resolution": 1}   # a newer scan ends
+    _prime(svc)
+    svc._last = {"kind": "raster", "chunks": [[1]], "resolution": 1}
     gate.set()
     service_module._DUMP_EXECUTOR.submit(lambda: None).result(5)
     assert kinds == ["vector"]

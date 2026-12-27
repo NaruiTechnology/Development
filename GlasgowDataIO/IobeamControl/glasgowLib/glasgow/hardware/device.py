@@ -23,18 +23,8 @@ logger = logging.getLogger(__name__)
 VID_QIHW         = 0x20b7
 PID_GLASGOW      = 0x9db1
 
-# Must match the API level compiled into firmware.ihex (see firmware/glasgow.h, CUR_API_LEVEL).
-# The firmware.ihex shipped here is the one installed by Open-Beam-Interface (Glasgow rev 8b02130),
-# which is API level 4. This is the firmware that is loaded into a device that has none.
 CUR_API_LEVEL    = 0x04
 
-# API levels this host can use without reloading firmware. A device is only found if its level is
-# in this set, so being too strict makes a present, working device "not found": a level mismatch
-# sends it down the reload path, which claims every interface (skipped as busy if another process
-# holds one) and makes the device re-enumerate on the bus (which may not complete in a VM with USB
-# passthrough). Upstream's only change from API 4 to 5 is REQ_TEST_PULLS, a revC self-test request
-# that this host never issues, so a device already running API 5 firmware (for example one flashed
-# with the previous firmware.ihex) is used as it is.
 COMPATIBLE_API_LEVELS = frozenset({CUR_API_LEVEL, 0x05})
 
 REQ_EEPROM       = 0x10
@@ -66,14 +56,6 @@ class _PollerThread(threading.Thread):
         self.context = context
 
     def run(self):
-        # The poller thread spends most of its life in blocking `handleEvents()` calls and this can
-        # cause issues during interpreter shutdown. If it were a daemon thread (it isn't) then it
-        # would be instantly killed on interpreter shutdown and any locks it took could block some
-        # libusb1 objects being destroyed as their Python counterparts are garbage collected. Since
-        # it is not a daemon thread, `threading._shutdown()` (that is called by e.g. `exit()`) will
-        # join it, and so it must terminate during threading shutdown. Note that `atexit.register`
-        # is not enough as those callbacks are called after threading shutdown, and past the point
-        # where a deadlock would happen.
         threading._register_atexit(self.stop)
         while not self.done:
             self.context.handleEvents()
@@ -101,8 +83,6 @@ def _safe_ascii_string_descriptor(handle, device, descriptor, fallback_label):
 class GlasgowDevice:
     @classmethod
     def firmware_file(cls):
-        # Prefer the firmware installed in the Operations virtualenv exactly as the
-        # reference IobeamTech checkout does; its API level must equal CUR_API_LEVEL above.
         installed = (Path(sys.prefix) / "lib" / "python3.13" /
                      "site-packages" / "glasgow" / "hardware" / "firmware.ihex")
         if installed.is_file():
@@ -166,7 +146,7 @@ class GlasgowDevice:
                                  revision, api_level)
                     handle.close()
                     continue
-            else: # api_level in COMPATIBLE_API_LEVELS
+            else:
                 serial = _safe_ascii_string_descriptor(
                     handle, device, device.getSerialNumberDescriptor(), "glasgow")
                 if serial not in devices_by_serial:
@@ -176,8 +156,6 @@ class GlasgowDevice:
                 handle.close()
                 continue
 
-            # If the device has no firmware or the firmware is too old (or, potentially, too new),
-            # load the firmware that we know will work.
             logger.debug("loading firmware from %r to rev%s device",
                          str(cls.firmware_file()), revision)
             handle.controlWrite(usb1.REQUEST_TYPE_VENDOR, REQ_RAM, REG_CPUCS, 0, [1])
@@ -193,28 +171,18 @@ class GlasgowDevice:
             RE_ENUMERATION_TIMEOUT = 10.0
 
             if usb_context.hasCapability(usb1.CAP_HAS_HOTPLUG):
-                # Hotplug is available; process hotplug events for a while looking for the device
-                # that re-enumerates after firmware upload. We expect two events (one detach and
-                # one attach event), but allow for a bit more than that. (It is not possible to
-                # wait for re-enumeration without some guesswork because USB lacks geographical
-                # addressing.)
                 logger.debug(f"waiting for re-enumeration (hotplug event)")
                 devices_len = len(devices)
                 deadline = time.time() + RE_ENUMERATION_TIMEOUT
                 while deadline > time.time():
                     usb_context.handleEventsTimeout(0.5)
                     if devices_len < len(devices):
-                        break # Found it!
+                        break
                 else:
                     logger.warning("device %03d/%03d did not re-enumerate after firmware upload",
                                    device.getBusNumber(), device.getDeviceAddress())
 
             else:
-                # No hotplug capability (most likely because we're running on Windows with an older
-                # version of libusb); give the device a bit of time to re-enumerate. The device
-                # disconnects from the bus for ~1 second, so we should wait a few times that
-                # to allow for the variable OS and platform delays. Windows seems particularly slow
-                # with a 5-second timeout being insufficient.
                 logger.debug(f"waiting for re-enumeration (fixed delay)")
                 time.sleep(RE_ENUMERATION_TIMEOUT)
 
@@ -266,7 +234,7 @@ class GlasgowDevice:
         self._modified_design = not device_product.startswith("Glasgow Interface Explorer")
         if (device_manufacturer == "1BitSquared" and
                 device_serial in quirks.modified_design_1b2_mar2024):
-            self._modified_design = False # see quirks.py
+            self._modified_design = False
         if self._modified_design:
             logger.info("device with serial number %s was manufactured from modified design files",
                         self._serial)
@@ -287,9 +255,6 @@ class GlasgowDevice:
         self.usb_context.close()
 
     async def _do_transfer(self, is_read, setup):
-        # libusb transfer cancellation is asynchronous, and moreover, it is necessary to wait for
-        # all transfers to finish cancelling before closing the event loop. To do this, use
-        # separate futures for result and cancel.
         cancel_future = asyncio.Future()
         result_future = asyncio.Future()
 
@@ -298,9 +263,9 @@ class GlasgowDevice:
 
         def usb_callback(transfer):
             if self.usb_poller.done:
-                return # shutting down
+                return
             if transfer.isSubmitted():
-                return # transfer not completed
+                return
 
             status = transfer.getStatus()
             if status == usb1.TRANSFER_CANCELLED:
@@ -316,8 +281,6 @@ class GlasgowDevice:
                     endpoint_dir = "OUT"
                 logger.info("USB: %s EP%d %s (cancelled)",
                              transfer_type, endpoint & 0x7f, endpoint_dir)
-                # libusb may deliver a late or duplicate cancellation
-                # callback while shutdown is already resolving this transfer.
                 if not cancel_future.done():
                     cancel_future.set_result(None)
             elif result_future.cancelled():
@@ -347,7 +310,7 @@ class GlasgowDevice:
             except usb1.USBErrorNoDevice:
                 raise GlasgowDeviceError("device disconnected") from None
 
-        loop = asyncio.get_running_loop() #--get_event_loop()
+        loop = asyncio.get_running_loop()
         transfer.setCallback(lambda transfer: loop.call_soon_threadsafe(usb_callback, transfer))
         handle_usb_error(lambda: transfer.submit())
         try:
@@ -358,7 +321,7 @@ class GlasgowDevice:
                     handle_usb_error(lambda: transfer.cancel())
                     await cancel_future
                 except usb1.USBErrorNotFound:
-                    pass # already finished, one way or another
+                    pass
 
     async def control_read(self, request_type, request, value, index, length):
         logger.info("USB: CONTROL IN type=%#04x request=%#04x "
@@ -478,8 +441,6 @@ class GlasgowDevice:
         """
         status_word = await self._status()
         status_set  = set()
-        # Status should be queried and ST_ERROR cleared after every operation that may set it,
-        # so we ignore it here.
         if status_word & ST_FPGA_RDY:
             status_set.add("fpga-ready")
         if status_word & ST_ALERT:
@@ -505,7 +466,6 @@ class GlasgowDevice:
                                         0, index, bitstream[index * 4096:(index + 1) * 4096])
                 index += 1
                 
-            # Complete configuration by setting bitstream ID. This starts the FPGA.
             try:
                 await asyncio.sleep(1.5)
                 await self.control_write(usb1.REQUEST_TYPE_VENDOR, REQ_BITSTREAM_ID,
@@ -514,29 +474,26 @@ class GlasgowDevice:
                 status = await self._status()
                 if not (status & ST_FPGA_RDY):
                     raise GlasgowDeviceError("FPGA did not become ready after configuration")
-            #except usb1.USBErrorPipe as e:
             except Exception as e:
                 print(f"Error during FPGA configuration: {e}")
                 raise GlasgowDeviceError("FPGA configuration failed")
             
-            #return
 
             MAX_HANDSHAKE_RETRIES = 3
             magic = 0
             
             for attempt in range(MAX_HANDSHAKE_RETRIES):
                 try:
-                    # Attempt to read the magic register with a dedicated timeout
                     magic_data = await asyncio.wait_for(
                         self.control_read(usb1.REQUEST_TYPE_VENDOR, REQ_REGISTER, 0x00, 0, 1), 
                         timeout=2.0
                     )
                     magic = magic_data[0]
                     if magic == 0xa5:
-                        break # Success!
+                        break
                 except (asyncio.TimeoutError, usb1.USBErrorPipe):
                     logger.warning(f"FPGA handshake attempt {attempt + 1} failed, retrying...")
-                    await asyncio.sleep(0.2) # Wait before retry
+                    await asyncio.sleep(0.2)
                     
             if magic != 0xa5:
                 raise GlasgowDeviceError(
@@ -551,7 +508,6 @@ class GlasgowDevice:
             return False
         logger.info("generating bitstream ID %s", plan.bitstream_id.hex())
         
-        # await self.download_bitstream(plan.get_bitstream(), plan.bitstream_id)    #TODO     
         bitstream = await plan.get_bitstream()
         if bitstream:
             await self.download_bitstream(bitstream, plan.bitstream_id)
@@ -582,8 +538,6 @@ class GlasgowDevice:
         await self.download_bitstream(bitstream_file.read(), plan.bitstream_id)
 
     async def _iobuf_enable(self, on):
-        # control the IO-buffers (FXMA108) on revAB, they are on by default
-        # no effect on other revisions
         await self.control_write(usb1.REQUEST_TYPE_VENDOR, REQ_IOBUF_ENABLE, on, 0, [])
 
     @staticmethod
@@ -617,7 +571,6 @@ class GlasgowDevice:
 
     async def set_voltage(self, spec, volts):
         await self._write_voltage(REQ_IO_VOLT, spec, volts)
-        # Check if we've succeeded
         if await self._status() & ST_ERROR:
             causes = []
             for port in spec:
@@ -632,7 +585,6 @@ class GlasgowDevice:
 
     async def set_voltage_limit(self, spec, volts):
         await self._write_voltage(REQ_LIMIT_VOLT, spec, volts)
-        # Check if we've succeeded
         if await self._status() & ST_ERROR:
             raise GlasgowDeviceError("cannot set I/O port(s) {} voltage limit to {:.2} V"
                                      .format(spec or "(none)", float(volts)))
@@ -641,7 +593,7 @@ class GlasgowDevice:
         millivolts, = struct.unpack("<H",
             await self.control_read(usb1.REQUEST_TYPE_VENDOR, req,
                 0, self._iobuf_spec_to_mask(spec, one=True), 2))
-        volts = round(millivolts / 1000, 2) # we only have 8 bits of precision
+        volts = round(millivolts / 1000, 2)
         return volts
 
     async def get_voltage(self, spec):
@@ -668,7 +620,6 @@ class GlasgowDevice:
         await self.control_write(usb1.REQUEST_TYPE_VENDOR, REQ_ALERT_VOLT,
             0, self._iobuf_spec_to_mask(spec, one=False),
             struct.pack("<HH", low_millivolts, high_millivolts))
-        # Check if we've succeeded
         if await self._status() & ST_ERROR:
             raise GlasgowDeviceError("cannot set I/O port(s) {} voltage alert to {:.2}-{:.2} V"
                                      .format(spec or "(none)",
@@ -701,7 +652,7 @@ class GlasgowDevice:
             low_millivolts, high_millivolts = struct.unpack("<HH",
                 await self.control_read(usb1.REQUEST_TYPE_VENDOR, REQ_ALERT_VOLT,
                     0, self._iobuf_spec_to_mask(spec, one=True), 4))
-            low_volts  = round(low_millivolts / 1000, 2) # we only have 8 bits of precision
+            low_volts  = round(low_millivolts / 1000, 2)
             high_volts = round(high_millivolts / 1000, 2)
             return low_volts, high_volts
         except usb1.USBErrorPipe:
@@ -733,7 +684,6 @@ class GlasgowDevice:
             await self.control_write(usb1.REQUEST_TYPE_VENDOR, REQ_PULL,
                 0, self._iobuf_spec_to_mask(port, one=True),
                 struct.pack("BB", port_enable, port_value))
-            # Check if we've succeeded
             if await self._status() & ST_ERROR:
                 raise GlasgowDeviceError("cannot set I/O port(s) {} pull resistors to "
                                          "low={} high={}"

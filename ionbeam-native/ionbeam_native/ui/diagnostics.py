@@ -453,7 +453,6 @@ class _DacWave(QWidget):
         n = samples.size
         idx = np.flatnonzero(~np.isnan(samples))
         if idx.size:
-            # decimate to the pixel width for drawing (visually identical polyline)
             step = max(1, idx.size // max(1, int(pw * 2)))
             sel = idx[::step]
             if sel[-1] != idx[-1]:

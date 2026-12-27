@@ -4,8 +4,6 @@ Everything here is *derived from the vendor files' own comments* unless marked `
 """
 from __future__ import annotations
 
-# ---------------------------------------------------------------- groups: (code, label)
-# The parent is implied by the dotted code ('FIB.SRC.EXTR' -> parent 'FIB.SRC').
 _G = {
     "FIB": [
         ("FIB.SYS", "Platform & hardware configuration"), ("FIB.SYS.IDENT", "Identity & firmware"),
@@ -59,8 +57,7 @@ _G = {
 }
 GROUPS = [(et, code, label) for et, lst in _G.items() for code, label in lst]
 
-# ------------------------------------------------------------- table layouts
-def _cols(spec):  # [(key,label,unit)]
+def _cols(spec):
     return [dict(key=k, label=l, unit=u) for k, l, u in spec]
 
 AP_COLS = _cols([
@@ -96,7 +93,6 @@ AXES6, AXES5 = ["X", "Y", "Z", "T", "R", "LL"], ["X", "Y", "Z", "T", "R"]
 AP_ROLES = {**{n: "preset" for n in range(1, 12)}, 12: "alignment", 13: "low_ht_low_mag"}
 SLOTS20 = [f"{n:02d}" for n in range(20)]
 
-# code -> spec.  kind: 'matrix' | 'list'
 TABLES = [
     dict(et="FIB", code="FIB_APERTURES", group="FIB.APT.PRESETS", label="Aperture presets (AVA strip)",
          kind="matrix", row_header="Aperture #", col_header="Parameter",
@@ -140,7 +136,6 @@ TABLES.append(dict(et="SEM", code="SEM_AVA_PRESET", group="SEM.AVA", label="SEM 
                    cols=_cols([("NAME", "Name", None), ("STAT", "Status", None)]),
                    note="Registry: Preferences\\SemAva. Factory names come from SemAvaFactoryPresets."))
 
-# ---------------------------------------------------- curated enumerations (from vendor comments)
 _GIS = {0: "None", 1: "PT (GIS I)", 2: "EE (GIS I)", 3: "PT (GIS II)", 4: "EE (GIS II)", 5: "MVD",
         6: "INS", 7: "User-edit", 99: "CIV", 111: "Unknown name"}
 _CAD = {1: "Knights RS232", 2: "Kinetek RS232", 3: "Knights Net", 4: "Knights Net (debug)"}
@@ -172,8 +167,6 @@ ENUMS = {
 }
 ENUMS = {k: v for k, v in ENUMS.items() if v}
 
-# ------------------------------------------------------------------ unit rules
-# (regex on symbol, unit, source)   source: 'name' = encoded in the symbol, 'inferred' = domain knowledge
 UNIT_RULES = [
     (r"_PICO_AMP$", "pA", "name"), (r"UAMP_HRS$", "uA*h", "name"),
     (r"^IONF_GIS\d_LIFE$", "s", "vendor"), (r"(_SEC|_SECONDS)$", "s", "name"),
@@ -196,5 +189,4 @@ UNIT_RULES = [
 VENDOR_UNIT_NORMALISE = {"nm": "nm", "raw": "raw", "uDeg": "udeg", "inc": "inc", "um": "um", "mm": "mm",
                          "off": "raw"}
 
-# ints that are jumpers / options: shown as toggles when every observed value is 0/1
 TOGGLE_INT_RANGES_SEM = [(10, 41), (70, 93)]

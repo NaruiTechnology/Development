@@ -81,8 +81,8 @@ def main() -> int:
     args = ap.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="ionbeam-bench-"))
-    os.chdir(tmp)                                   # service logs go here
-    os.environ["HOME"] = str(tmp)                   # DumpData writes ~/Output
+    os.chdir(tmp)
+    os.environ["HOME"] = str(tmp)
     os.environ["IONBEAM_DEVICE_LOCK"] = str(tmp / "device.lock")
     config = build_config(tmp, args.dump)
 
@@ -121,7 +121,7 @@ def main() -> int:
 
     async def desktop():
         svc = DesktopFakeService(config, dump_sink=(worker.dump if worker else None))
-        await svc.open_session()          # the app opens the session at start-up
+        await svc.open_session()
         walls = await run_frames(svc, req, args.frames)
         await svc.stop()
         return walls

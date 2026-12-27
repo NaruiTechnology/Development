@@ -41,7 +41,6 @@ class LinkStats:
         self.consumer_s = 0.0
         self.consumer_max_s = 0.0
 
-    # -- recording ---------------------------------------------------------
     def sent(self, flush_s: float) -> None:
         self.chunks_sent += 1
         self.flush_s += flush_s
@@ -57,7 +56,6 @@ class LinkStats:
         self.consumer_s += consumer_s
         self.consumer_max_s = max(self.consumer_max_s, consumer_s)
 
-    # -- reporting ---------------------------------------------------------
     def beam_s(self) -> Optional[float]:
         """Beam time of the received pixels: dwell + 1 conversions each."""
         if not self.beam_hz or self.dwell is None:

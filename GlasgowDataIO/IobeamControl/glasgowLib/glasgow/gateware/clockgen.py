@@ -51,8 +51,6 @@ class ClockGen(Elaboratable):
         m = Module()
 
         if self.cyc == 0:
-            # Special case: output frequency equal to input frequency.
-            # Implementation: wire.
             m.d.comb += [
                 self.clk.eq(ClockSignal()),
                 self.stb_r.eq(1),
@@ -60,8 +58,6 @@ class ClockGen(Elaboratable):
             ]
 
         if self.cyc == 1:
-            # Special case: output frequency half of input frequency.
-            # Implementation: flip-flop.
             m.d.sync += [
                 self.clk.eq(~self.clk),
             ]
@@ -71,8 +67,6 @@ class ClockGen(Elaboratable):
             ]
 
         if self.cyc >= 2:
-            # General case.
-            # Implementation: counter.
             counter = Signal(range(self.cyc))
             clk_r   = Signal()
 

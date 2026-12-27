@@ -15,8 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
-
 from threading import Lock
 
 
@@ -77,5 +75,3 @@ class EventHandler(object):
     @classmethod
     def callback(cls, *args, **kvargs):
         cls._event(*args, **kvargs)
-
-

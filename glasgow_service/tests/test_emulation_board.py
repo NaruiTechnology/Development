@@ -22,7 +22,6 @@ def release_reset_and_drive(rig, olat_a=0x00):
 
 
 def test_i2cdetect_matches_wiring_guide_after_reset_release(rig):
-    # GPIO22 low after boot: R10 holds both expanders in reset.
     assert rig.pi.i2c1.scan() == [0x48, 0x49]
     rig.gpio_hal().setup_output(22, True)
     assert rig.pi.i2c1.scan() == [0x20, 0x21, 0x48, 0x49]
@@ -33,8 +32,8 @@ def test_outputs_are_off_while_pi_boots_or_service_is_down():
     rig.pi.power_on()
     rig.advance(5)
     assert not any(rig.board.relay_closed(n) for n in range(1, 9))
-    assert not rig.board.safe_rail_live          # no heartbeat yet
-    assert rig.board.estop_rail_live             # E-stop loop closed
+    assert not rig.board.safe_rail_live
+    assert rig.board.estop_rail_live
 
 
 def test_k1_runs_from_estop_rail_and_k2_needs_the_watchdog_rail(rig):
@@ -51,13 +50,13 @@ def test_watchdog_drops_about_100ms_after_heartbeat_stops(rig):
     hal.pwm(19, 1000, 50)
     rig.advance(0.1)
     assert rig.board.safe_rail_live
-    hal.pwm(19, 0, 0)                            # stuck low
+    hal.pwm(19, 0, 0)
     t0 = rig.clock.now()
     while rig.board.safe_rail_live:
         rig.advance(0.001)
     dropout = rig.clock.now() - t0
     assert 0.07 < dropout < 0.13
-    rig.advance(0.01)                            # G5LE release time (5 ms)
+    rig.advance(0.01)
     assert not rig.board.relay_closed(2)
 
 
@@ -65,7 +64,7 @@ def test_heartbeat_stuck_high_also_trips(rig):
     hal, _bus = release_reset_and_drive(rig)
     hal.pwm(19, 1000, 50)
     rig.advance(0.1)
-    hal.write(19, True)                          # static high: C4 blocks DC
+    hal.write(19, True)
     rig.advance(0.2)
     assert not rig.board.safe_rail_live
 
@@ -76,7 +75,7 @@ def test_estop_removes_both_rails_and_reports_on_gpio5_6(rig):
     hal.setup_input(5)
     hal.setup_input(6)
     rig.advance(0.05)
-    assert hal.read(5) is False and hal.read(6) is False   # low = OK
+    assert hal.read(5) is False and hal.read(6) is False
     rig.set_estop(True)
     rig.advance(0.05)
     assert hal.read(5) is True and hal.read(6) is True
@@ -101,7 +100,7 @@ def test_inputs_are_active_low_at_the_expander(rig):
 
 def test_analog_divider_and_filter(rig):
     rig.board.set_ai(2, 5.0)
-    rig.advance(0.02)                            # >> 1.66 ms time constant
+    rig.advance(0.02)
     assert rig.board._ai_nodes[1] == pytest.approx(5.0 * DIVIDER_RATIO, rel=1e-3)
 
 

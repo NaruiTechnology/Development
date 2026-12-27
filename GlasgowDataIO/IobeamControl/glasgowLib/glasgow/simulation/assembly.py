@@ -90,15 +90,14 @@ class SimulationRWRegister(SimulationRORegister, AbstractRWRegister):
 class SimulationAssembly(AbstractAssembly):
     def __init__(self):
         self._logger   = logger
-        self._pins     = {} # {name: io.PortLike}
-        self._modules  = [] # (elaboratable, name)
-        self._benches  = [] # (constructor, background)
-        self._jumpers  = [] # (pin_name...)
+        self._pins     = {}
+        self._modules  = []
+        self._benches  = []
+        self._jumpers  = []
         self.__context = None
 
     @property
     def sys_clk_period(self) -> 'Period':
-        # Reduced from 36 or 48 MHz to 1 MHz to improve test performance.
         return 1/1000000
 
     @contextmanager
@@ -191,7 +190,7 @@ class SimulationAssembly(AbstractAssembly):
             port = GlasgowPort(port)
             if isinstance(vio, float):
                 vio = GlasgowVio(vio)
-            pass # TODO: log?
+            pass
 
     def use_pulls(self, pulls: Mapping[GlasgowPin | tuple[GlasgowPin], PullState | str]):
         for pins, state in pulls.items():
@@ -206,10 +205,10 @@ class SimulationAssembly(AbstractAssembly):
             for pin in pins:
                 if pin.invert:
                     state = ~state
-                pass # TODO: record?
+                pass
 
     async def configure_ports(self):
-        pass # TODO: log and use pull state for default pin state?
+        pass
 
     @property
     def _context(self):
@@ -221,7 +220,7 @@ class SimulationAssembly(AbstractAssembly):
         m = Module()
 
         dummy = Signal()
-        m.d.sync += dummy.eq(0) # make sure the domain exists
+        m.d.sync += dummy.eq(0)
 
         for jumper in self._jumpers:
             net = Signal(name=f"jumper_{'_'.join(jumper)}")
@@ -251,7 +250,6 @@ class SimulationAssembly(AbstractAssembly):
             await fn(ctx)
         sim.add_testbench(wrap_fn)
 
-        # Add other testbenches second, so that they can depend on the context being available.
         for constructor, background in self._benches:
             sim.add_testbench(constructor, background=background)
 

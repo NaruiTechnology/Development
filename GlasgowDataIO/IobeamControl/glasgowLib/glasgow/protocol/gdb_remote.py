@@ -212,35 +212,12 @@ class GDBRemote(metaclass=ABCMeta):
         word_size, byteorder = self.target_word_size(), self.target_endianness()
 
         if self.__quirk_byteorder:
-            # The GDB server protocol commands `gGpP` are specified as:
-            #
-            #    [...] Each byte of register data is described by two hex digits. The bytes with
-            #    the register are transmitted in target byte order.
-            #
-            # Leaving aside that you must be doing some really good (or bad) drugs for this
-            # way of defining the protocol that mostly uses big-endian hex numbers to look sensible
-            # for you, this is an unambiguous way to do it.
-            #
-            # Unfortunately, LLDB then implements it as (see e.g. the function
-            # `GDBRemoteCommunicationClient::WriteAllRegisters`):
-            #
-            #     StreamString payload;
-            #     payload.PutChar('G');
-            #     payload.PutBytesAsRawHex8(data.data(), data.size(),
-            #                                 endian::InlHostByteOrder(),
-            #                                 endian::InlHostByteOrder());
-            #
-            # So we have to detect LLDB somehow (`qHostInfo` is not used by GDB nor is it likely
-            # to ever be used by GDB) and change the byte order to the one LLDB itself probably
-            # (we can't know for sure) uses. We assume we run on the same host as LLDB.
             byteorder = sys.byteorder
 
-        # (lldb) "Send me human-readable error messages."
         if command == b"QEnableErrorStrings":
             self.__error_strings = "lldb"
             return b"OK"
 
-        # (lldb) "What are the properties of machine the target is running on?"
         if command == b"qHostInfo":
             if byteorder != sys.byteorder:
                 self.__quirk_byteorder = True
@@ -257,7 +234,6 @@ class GDBRemote(metaclass=ABCMeta):
             return b"".join(b"%b:%b;" % (key, str(value).encode("ascii"))
                             for key, value in info)
 
-        # "I support these protocol features. Which protocol features are supported by the stub?"
         if command.startswith(b"qSupported"):
             gdb_features = command[11:].split(b";")
             if b"error-message+" in gdb_features:
@@ -265,22 +241,12 @@ class GDBRemote(metaclass=ABCMeta):
             stub_features = [b"vContSupported+", b"qXfer:features:read+"]
             return b";".join(stub_features)
 
-        # "Which resume actions do you support?"
         if command == b"vCont?":
-            # Even though we don't actually support `C`, without it, GDB will refuse to use `vCont`.
-            # And if it doesn't use `vCont`, it doesn't use single-stepping either, even though we
-            # make it available under `s`. Something similar happens with `S`, where GDB will use
-            # `vCont`, but will not use single-stepping unless both `s` and `S` are declared to be
-            # available. (Instead, it will attempt to write a software breakpoint to memory without
-            # even checking if the write succeeded.)
             return b"vCont;c;C;s;S"
 
-        # "Please use a vCont action you don't actually support but have to declare in order for me
-        # to actually do single-stepping."
         if command.startswith((b"vCont;C", b"vCont;S")):
             return (97, "unsupported vCont command")
 
-        # "Tell me everything you know about the target features (architecture, registers, etc.)"
         if command.startswith(b"qXfer:features:read:"):
             annex, offset_length = command[20:].decode("ascii").split(":")
             offset, length = map(lambda x: int(x, 16), offset_length.split(","))
@@ -294,29 +260,15 @@ class GDBRemote(metaclass=ABCMeta):
             else:
                 return (1, f"unsupported annex {annex!r}")
 
-        # "Am I attached to a new process, or to an existing one?"
         if command == b"qAttached":
-            # "Attached to an existing process"
-            # Not actually a process, but we want the debugger to detach when it quits,
-            # not kill the target.
             return b"1"
 
-        # "Why is the target stopped?"
         if command == b"?":
-            # This is a bit tricky. The debugger expects that the target is already stopped
-            # when it connects, and so there's no "target isn't stopped yet" response [other
-            # than the "non-stop" mode, which doesn't work for unrelated reasons], but we
-            # don't stop targets upon connection because protocols like JTAG and SWD do not
-            # require that and we want debugging to be as seamless as possible.
-            #
-            # So, we only stop the target when we positively have to have it stopped.
             if self.target_running():
                 await self.target_stop()
 
-            # "Target caught signal SIGTRAP."
             return b"T05thread:0;"
 
-        # "Resume target."
         if command in (b"c", b"vCont;c"):
             continue_task = asyncio.create_task(self.target_continue())
             interrupt_fut = asyncio.ensure_future(make_recv_fut())
@@ -324,41 +276,33 @@ class GDBRemote(metaclass=ABCMeta):
             if interrupt_fut.done():
                 continue_task.cancel()
                 await interrupt_fut
-                await asyncio.wait([continue_task]) # wait for the cancellation to finish
+                await asyncio.wait([continue_task])
                 assert continue_task.cancelled()
-                # If we ever implement non-stop mode, then instead of blocking the entire GDB
-                # remote server on continue, we'd wait on the continue future in the background
-                # and notify GDB on completion.
                 await self.target_stop()
             else:
                 interrupt_fut.cancel()
                 await continue_task
             return b"T05thread:0;"
 
-        # "Single-step target [but first jump to this address]."
         if command == b"s" or command.startswith(b"vCont;s"):
             await self.target_single_step()
             return b"T05thread:0;"
 
-        # "Detach from target."
         if command == b"D":
             await self.target_detach()
             return b"OK"
 
-        # "Get all registers of the target."
         if command == b"g":
             response = bytearray()
             for value in await self.target_get_registers():
                 response += value.to_bytes(word_size, byteorder)
             return response.hex().encode("ascii")
 
-        # "Get specific register of the target."
         if command.startswith(b"p"):
             number = int(command[1:], 16)
             value  = await self.target_get_register(number)
             return value.to_bytes(word_size, byteorder).hex().encode("ascii")
 
-        # "Set all registers of the target."
         if command.startswith(b"G"):
             values = []
             for start in range(len(command[1::word_size * 2])):
@@ -366,7 +310,6 @@ class GDBRemote(metaclass=ABCMeta):
                 values.append(int.from_bytes(value, byteorder))
             await self.target_set_registers(values)
 
-        # "Set specific register of the target."
         if command.startswith(b"P"):
             number, value = command[1:].split(b"=")
             number = int(number, 16)
@@ -374,20 +317,17 @@ class GDBRemote(metaclass=ABCMeta):
             await self.target_set_register(number, value)
             return b"OK"
 
-        # "Read specified memory range of the target."
         if command.startswith(b"m"):
             address, length = map(lambda x: int(x, 16), command[1:].split(b","))
             data = await self.target_read_memory(address, length)
             return data.hex().encode("ascii")
 
-        # "Write specified memory range of the target."
         if command.startswith(b"M"):
             location, data = command[1:].split(b":")
             address, _length = map(lambda x: int(x, 16), location.split(b","))
             await self.target_write_memory(address, bytes.fromhex(data.decode("ascii")))
             return b"OK"
 
-        # "Set software breakpoint."
         if command.startswith(b"Z0"):
             address, kind = map(lambda x: int(x, 16), command[3:].split(b","))
             try:
@@ -396,7 +336,6 @@ class GDBRemote(metaclass=ABCMeta):
             except NotImplementedError:
                 return b""
 
-        # "Clear software breakpoint."
         if command.startswith(b"z0"):
             address, kind = map(lambda x: int(x, 16), command[3:].split(b","))
             try:
@@ -405,7 +344,6 @@ class GDBRemote(metaclass=ABCMeta):
             except NotImplementedError:
                 return b""
 
-        # "Set hardware breakpoint."
         if command.startswith(b"Z1"):
             address, kind = map(lambda x: int(x, 16), command[3:].split(b","))
             try:
@@ -414,7 +352,6 @@ class GDBRemote(metaclass=ABCMeta):
             except NotImplementedError:
                 return b""
 
-        # "Clear hardware breakpoint."
         if command.startswith(b"z1"):
             address, kind = map(lambda x: int(x, 16), command[3:].split(b","))
             try:
@@ -423,7 +360,6 @@ class GDBRemote(metaclass=ABCMeta):
             except NotImplementedError:
                 return b""
 
-        # "Execute this code."
         if command.startswith(b"qRcmd,"):
             enable_env_var, enable_env_value = "GLASGOW_GDB_MONITOR", "unsafe"
             if os.environ.get(enable_env_var) != enable_env_value:
@@ -434,7 +370,7 @@ class GDBRemote(metaclass=ABCMeta):
 
             code = bytes.fromhex(command[6:].decode("ascii")).decode("ascii")
             try:
-                try: # As far as I can tell, there's no better way to do this.
+                try:
                     code = compile(code, "<gdb monitor command>", "eval",
                         flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
                 except SyntaxError:

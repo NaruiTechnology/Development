@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 import sys, os
 sys.path.append(os.path.split(os.path.dirname(os.getcwd()))[0])
 import pyipmi
@@ -23,8 +15,8 @@ class InvokePyipmiTool(Invoke):
                 host,
                 user,
                 password,
-                bridge = None,#0x06,
-                target = None,#0x2c,
+                bridge = None,
+                target = None,
                 port = 623,
                 toolname = 'ipmitool',
                 interfacetype = 'lanplus',
@@ -64,8 +56,8 @@ class InvokePyipmiTool(Invoke):
 
         rawbytes = util.FormatRawbytes(manuID, split, params)
         data, rc = self._connection.session._interface.send_and_receive_raw(self._target,
-                                                                        0, # lun
-                                                                        int(split[0], 16),#netfn
+                                                                        0,
+                                                                        int(split[0], 16),
                                                                         rawbytes)
         sleep(1)
 

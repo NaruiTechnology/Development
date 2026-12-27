@@ -77,7 +77,6 @@ app = FastAPI(
 )
 
 
-# ---------- status ---------------------------------------------------------
 
 @app.get("/status", response_model=ServiceStatus, tags=["status"],
          summary="Current device state")
@@ -94,7 +93,6 @@ async def get_defaults():
 app.include_router(processing_reference_router)
 
 
-# ---------- raster ---------------------------------------------------------
 
 @app.post("/scan/assets/prepare", dependencies=[Depends(require_token)], tags=["scan"])
 async def prepare_scan_asset(body: dict):
@@ -190,7 +188,6 @@ async def stream_raster(ws: WebSocket):
     await _stream_scan(ws, lambda p: svc.raster_scan(RasterRequest(**p)), kind="raster")
 
 
-# ---------- vector ---------------------------------------------------------
 
 @app.post(
     "/scan/vector/run",
@@ -251,7 +248,7 @@ async def stream_beam_hold(ws: WebSocket):
     shape as /scan/dac_ramp/stream."""
     def start(p):
         req = BeamHoldRequest(**p)
-        svc.check_beam_hold_allowed(req)   # hardware only: refuse before metadata
+        svc.check_beam_hold_allowed(req)
         return svc.beam_hold_scan(req), svc.beam_hold_metadata(req)
     await _stream_scan(ws, start)
 
@@ -311,7 +308,6 @@ async def abort_scan():
     return {"aborted": True}
 
 
-# ---------- admin ----------------------------------------------------------
 
 @app.post("/admin/reconnect", tags=["admin"],
           summary="Drop and re-establish the USB connection",
@@ -321,7 +317,6 @@ async def reconnect():
     return svc.status()
 
 
-# ---------- last-scan downloads -------------------------------------------
 
 from fastapi import Response
 
@@ -389,7 +384,6 @@ async def get_last_figure(
     )
 
 
-# ---------- shared WS plumbing --------------------------------------------
 
 async def _watch_client_disconnect(ws: WebSocket, owner, kind: str | None = None) -> None:
     """Stop this stream's scan as soon as its client goes away.
@@ -445,7 +439,6 @@ async def _stream_scan(ws: WebSocket, make_gen, *, kind: str | None = None):
             _watch_client_disconnect(ws, asyncio.current_task(), kind))
         gen = make_gen(payload)
         if isinstance(gen, tuple):
-            # (generator, metadata): a stream that announces its timing first.
             gen, metadata = gen
             await ws.send_json(metadata)
         async for chunk in gen:

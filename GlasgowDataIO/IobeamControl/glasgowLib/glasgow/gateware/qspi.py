@@ -17,7 +17,7 @@ class Mode(enum.Enum, shape=3):
     GetX2 = 4
     PutX4 = 5
     GetX4 = 6
-    Swap  = 7 # normal SPI
+    Swap  = 7
 
 
 class Sample(data.Struct):
@@ -47,7 +47,7 @@ class Enframer(wiring.Component):
             m.d.comb += self.frames.p.port.cs.o[n].eq((1 << self.octets.p.chip)[1:])
         m.d.comb += self.frames.p.port.cs.oe.eq(1)
 
-        rev_data = self.octets.p.data[::-1] # MSB first
+        rev_data = self.octets.p.data[::-1]
         with m.Switch(self.octets.p.mode):
             with m.Case(Mode.PutX1, Mode.Swap):
                 for n in range(2):
@@ -72,9 +72,6 @@ class Enframer(wiring.Component):
                                 self.frames.p.port.io1.oe,
                                 self.frames.p.port.io0.oe).eq(0b1111)
 
-        # When no chip is selected, keep clock in the idle state. The only supported `mode`
-        # in this case is `QSPIMode.Dummy`, which should be used to deassert CS# at the end of
-        # a transfer.
         with m.If(self.octets.p.chip):
             m.d.comb += self.frames.p.port.sck.o[0].eq(timer * 2 >  self.divisor)
             m.d.comb += self.frames.p.port.sck.o[1].eq(timer * 2 >= self.divisor)
@@ -106,7 +103,7 @@ class Enframer(wiring.Component):
         return m
 
 
-class Deframer(wiring.Component): # meow :3
+class Deframer(wiring.Component):
     def __init__(self, ports):
         super().__init__({
             "frames": In(IOStreamer.o_signature(ports, ratio=2, meta_layout=Sample)),
@@ -121,7 +118,7 @@ class Deframer(wiring.Component): # meow :3
         shreg = Signal(8)
         with m.Switch(self.frames.p.meta.mode):
             half = self.frames.p.meta.half
-            with m.Case(Mode.GetX1, Mode.Swap): # note: samples IO1
+            with m.Case(Mode.GetX1, Mode.Swap):
                 m.d.comb += self.octets.p.data.eq(Cat(self.frames.p.port.io1.i[half], shreg))
             with m.Case(Mode.GetX2):
                 m.d.comb += self.octets.p.data.eq(Cat(self.frames.p.port.io0.i[half],
@@ -189,8 +186,8 @@ class Controller(wiring.Component):
 
         m.submodules.io_streamer = io_streamer = \
             IOStreamer(self._ports, ratio=2, offset=self._offset, meta_layout=Sample, init={
-                "cs":  {"o": 0, "oe": 1}, # deselected
-                "sck": {"o": 1, "oe": 1}, # Motorola "Mode 3" with clock idling high
+                "cs":  {"o": 0, "oe": 1},
+                "sck": {"o": 1, "oe": 1},
             })
         connect(m, io_streamer=io_streamer.i, enframer=enframer.frames)
 

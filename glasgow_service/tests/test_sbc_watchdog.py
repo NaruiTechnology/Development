@@ -69,7 +69,7 @@ def test_watchdog_interval_is_half_of_watchdog_usec(monkeypatch):
 
 def test_service_reports_ready_and_pings_while_the_loop_runs(tmp_path, monkeypatch, systemd_socket):
     simulation_profile(tmp_path, monkeypatch)
-    monkeypatch.setenv("WATCHDOG_USEC", "200000")          # ping every 0.1 s
+    monkeypatch.setenv("WATCHDOG_USEC", "200000")
     monkeypatch.setenv("WATCHDOG_PID", str(os.getpid()))
     with TestClient(create_app(config_loader=load_vacuum_config)) as client:
         assert client.get("/health/live").status_code == 200
@@ -91,7 +91,7 @@ def test_a_stalled_control_loop_stops_the_pings(tmp_path, monkeypatch, systemd_s
         time.sleep(0.3)
         assert "WATCHDOG=1" in drain(systemd_socket)
         state["alive"] = False
-        time.sleep(0.15)                  # let an in-flight ping land
+        time.sleep(0.15)
         drain(systemd_socket)
         time.sleep(0.4)
         assert "WATCHDOG=1" not in drain(systemd_socket)
@@ -112,19 +112,19 @@ def test_control_loop_alive_tracks_the_poll_task():
 
     async def scenario():
         controller = VacuumController(make_config(simulate=True))
-        assert controller.control_loop_alive(10.0)       # stopped on purpose
+        assert controller.control_loop_alive(10.0)
         await controller.start()
         try:
             await asyncio.sleep(0)
             assert controller.control_loop_alive(10.0)
             controller._last_iteration_monotonic = time.monotonic() - 60
-            assert not controller.control_loop_alive(10.0)  # stuck iteration
+            assert not controller.control_loop_alive(10.0)
             controller._task.cancel()
             try:
                 await controller._task
             except asyncio.CancelledError:
                 pass
-            assert not controller.control_loop_alive(10.0)  # dead poll task
+            assert not controller.control_loop_alive(10.0)
         finally:
             await controller.close()
         assert controller.control_loop_alive(10.0)

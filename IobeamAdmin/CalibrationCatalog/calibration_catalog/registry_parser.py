@@ -14,9 +14,9 @@ _HEX = re.compile(r'^\s+(0x[0-9a-fA-F]+\s*)+$')
 @dataclass
 class RegLeaf:
     line: int
-    path: str      # key path relative to the export root, '\\'-separated
-    name: str      # value name ('' for the default/unnamed value)
-    raw: str       # value as written
+    path: str
+    name: str
+    raw: str
     is_binary: bool = False
 
     @property
@@ -46,7 +46,7 @@ def parse_registry_text(text: str) -> tuple[str, list[RegLeaf]]:
 
 
 def parse_registry_file(path: str) -> tuple[str, list[RegLeaf]]:
-    with open(path, encoding="latin-1") as fh:   # export is ISO-8859-1 (contains 'µ')
+    with open(path, encoding="latin-1") as fh:
         return parse_registry_text(fh.read())
 
 

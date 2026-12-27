@@ -145,7 +145,6 @@ def test_finer_sampling_recovers_a_shift_in_fine_texture(monkeypatch):
         await asyncio.wait_for(verify_registration(), timeout=15)
 
     asyncio.run(verify_with_timeout())
-    # The coarser raster misses the corresponding samples for this texture.
     assert register_milling_frames(MillingRegistrationRequest(**request(512))).offset is None
     with pytest.raises(ValidationError, match="Detector image length"):
         MillingRegistrationRequest(**{**fine, "current": request(512)["current"]})

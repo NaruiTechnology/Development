@@ -125,7 +125,7 @@ def test_websocket_sends_metadata_then_samples_then_done(monkeypatch):
     service = make_service(conn)
     service._conversion_hz = 8_000_000.0
     monkeypatch.setattr(api, "svc", service)
-    app = FastAPI()  # route only: no lifespan, no device
+    app = FastAPI()
     app.add_api_websocket_route("/scan/beam_hold/stream", api.stream_beam_hold)
 
     with TestClient(app).websocket_connect("/scan/beam_hold/stream") as ws:
@@ -145,7 +145,6 @@ def test_websocket_sends_metadata_then_samples_then_done(monkeypatch):
     assert conn.closed
 
 
-# ---- matching a scan: same frames, frame time and Frame blank, no timer ----
 
 from glasgow_service.models import BeamHoldScanPlan
 
@@ -209,8 +208,6 @@ def test_a_matched_hold_ends_with_its_last_frame_not_a_timer():
         async for _ in gen:
             received += 1
             if received == 5:
-                # The command (not a timer) ends the session: simulate the
-                # last frame completing by stopping the fake stream.
                 service._active_command.abort.set()
         finished.append(received)
 
@@ -221,24 +218,22 @@ def test_a_matched_hold_ends_with_its_last_frame_not_a_timer():
 
 
 @pytest.mark.parametrize("production, sim_default, session, allowed", [
-    (True,  True,  None,               True),   # production always uses the hardware
-    (True,  True,  {"enabled": True},  True),   # ...even with a session override
-    (False, True,  None,               False),  # simulation (default): no takeover
-    (False, False, None,               True),   # bench: IsProduction=false, simulation off
-    (False, False, {"enabled": True},  False),  # session switched simulation back on
-    (False, True,  {"enabled": False}, True),   # session switched simulation off
+    (True,  True,  None,               True),
+    (True,  True,  {"enabled": True},  True),
+    (False, True,  None,               False),
+    (False, False, None,               True),
+    (False, False, {"enabled": True},  False),
+    (False, True,  {"enabled": False}, True),
 ])
 def test_beam_hold_runs_exactly_when_a_scan_would_use_the_hardware(
         production, sim_default, session, allowed):
     from glasgow_service.models import RasterRequest
     service = DeviceService(str(CONFIG_PATH))
     service._config.IsProduction = production
-    # Exercise the ordinary simulator policy independently of the SMH hardware override.
     service._action_defaults = {key: value for key, value in service._action_defaults.items() if key != "smhDeflection"}
     service._simulation_defaults = {**service._simulation_defaults, "enabled": sim_default}
     hold = BeamHoldRequest(simulation=session)
     scan = RasterRequest(simulation=session)
-    # Same decision as a scan with the same settings.
     assert (not service._hardware_free(scan)) is allowed
     if allowed:
         service.check_beam_hold_allowed(hold)

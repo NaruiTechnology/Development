@@ -12,7 +12,6 @@ import numpy as np
 
 from .jsmath import is_finite, js_round, trunc
 
-# ---- grayScaleSelection.ts ----------------------------------------------------
 
 GrayScaleSelection = Optional[Tuple[int, int]]
 
@@ -48,7 +47,6 @@ def format_gray_scale_selection(selection: GrayScaleSelection) -> str:
     return str(selection[0]) if selection[0] == selection[1] else f"{selection[0]}-{selection[1]}"
 
 
-# ---- vectorScanPath.ts --------------------------------------------------------
 
 VECTOR_SCAN_PATHS = ("horizontal_sawtooth", "horizontal_triangle", "vertical_raster", "vertical_serpentine")
 
@@ -116,7 +114,6 @@ def bitmap_scan_coordinate_arrays(width: int, height: int, scan_path: str) -> Tu
     return x, y
 
 
-# ---- scanSamples.ts -----------------------------------------------------------
 
 OBI_SCAN_FULL_SCALE = 0xFFFC
 
@@ -143,7 +140,6 @@ def decode_eight_bit(samples: np.ndarray) -> np.ndarray:
     return (f + ((x - f) >= 0.5)).astype(np.uint16)
 
 
-# ---- scanType.ts / scanRepeat.ts ---------------------------------------------
 
 class ScanType:
     RASTER = "RASTER"
@@ -177,7 +173,6 @@ def should_retain_roi_feedback_on_complete(scan_type: str, cycles_remaining: int
     return scan_type != ScanType.CUSTOM_GRAY_FEEDBACK_BLANK or cycles_remaining <= 1
 
 
-# ---- grayScaleUI.ts -----------------------------------------------------------
 
 def resolve_roi_action_kind(kind: str, last_scan_kind: str) -> Optional[str]:
     if kind in ("raster", "vector"):
@@ -224,7 +219,6 @@ def gray_scale_scope_note_for_kind(source_kind: Optional[str], is_production: bo
     return None
 
 
-# ---- scanError.ts / vacuumPolicy.ts -----------------------------------------
 
 def display_scan_error(message: Optional[str], device_not_found_message: str) -> Optional[str]:
     if not message:
@@ -240,7 +234,6 @@ def should_show_vacuum_controller(vacuum_enabled: bool) -> bool:
     return bool(vacuum_enabled)
 
 
-# ---- sites.ts -----------------------------------------------------------------
 
 SITE_OPTIONS = (
     ("Beijing(北京)", "site.beijing"),

@@ -367,8 +367,6 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
                 self._shellQuote("SELECT current_user || ':' || current_database();"),
             )
         )
-        # The password travels in the child's environment only; a
-        # PGPASSWORD=... prefix in the command string is visible in `ps`.
         env = dict(os.environ, PGPASSWORD=dbPassword)
         if sslMode:
             env["PGSSLMODE"] = sslMode
@@ -423,8 +421,6 @@ class setupIobeamAdminDb_state(distributionDeploy_state):
             or deployment.get("DatabaseCommandTimeoutMs")
             or 30000
         )
-        # Credentials go to the owner-only secrets file; the JSON keeps
-        # ${VAR} references (the backend's existing IOBEAM_ADMIN_DB_* names).
         store = self.secretStore()
         try:
             store.write({

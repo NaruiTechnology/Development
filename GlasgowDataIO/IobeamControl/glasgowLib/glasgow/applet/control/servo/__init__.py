@@ -21,19 +21,14 @@ class ServoChannel(wiring.Component):
         super().__init__()
 
     def elaborate(self, platform):
-        # Cycles per microsecond. The position is specified in integer microseconds.
         resolution = int(platform.default_clk_frequency / 1_000_000)
         assert resolution * 1_000_000 == platform.default_clk_frequency, "Inexact µs duration"
 
         m = Module()
 
-        # The modulation parameters are latched at the beginning of the cycle, avoiding glitches.
         en_r  = Signal.like(self.en)
         pos_r = Signal.like(self.pos)
 
-        # This timer governs the overall modulation period. In a single period of operation (20 ms),
-        # the first millisecond is always high (whenever the channel is enabled), the second is
-        # an encoding of the position and the rest is always low.
         period_timer = Signal(range(self.period_us * resolution),
                               init=self.period_us * resolution - 1)
         with m.If(period_timer == period_timer.init):
@@ -43,8 +38,6 @@ class ServoChannel(wiring.Component):
         with m.Else():
             m.d.sync += period_timer.eq(period_timer + 1)
 
-        # This timer is controlled by the previous timer and governs pulse width within one
-        # modulation period.
         pulse_en    = Signal()
         pulse_timer = Signal(range(resolution))
         pulse_count = Signal.like(self.pos)
@@ -189,7 +182,6 @@ class ControlServoApplet(GlasgowAppletV2):
     maximum rpm. For bidirectional ESCs, a pulse of 1000 us corresponds to maximum rpm backwards,
     and 2000 µs to maximum rpm forwards.
     """
-    # The FPGA on revA/revB is too slow for a wide counter we are using.
     required_revision = "C0"
 
     @classmethod

@@ -31,9 +31,6 @@ class RasterScanTest(unittest.TestCase):
     PARAM_OVERRIDES below.
     """
 
-    # Override individual params here without touching streamData.json.
-    # An empty dict means "use exactly what streamData.json says";
-    # anything in here wins over the JSON.
     PARAM_OVERRIDES: dict = {}
 
     def setUp(self):
@@ -48,7 +45,6 @@ class RasterScanTest(unittest.TestCase):
             self._config = None
             raster_block = None
 
-        # Single source of truth: JSON → RasterParams → override.
         self.params: RasterParams = RasterParams.from_json(raster_block).override(
             **self.PARAM_OVERRIDES,
         )
@@ -57,13 +53,7 @@ class RasterScanTest(unittest.TestCase):
         except KeyError:
             self.beam_type = BeamType.Ion
 
-    # ------------------------------------------------------------------ #
-    # Mock / simulation test (no hardware).                              #
-    # ------------------------------------------------------------------ #
     async def scan(self):
-        # Mock scan uses a fixed resolution because MockConnection doesn't
-        # exercise the streamData.json path. The point is to drive the
-        # state machine, not validate config wiring.
         test_range = DACCodeRange.from_resolution(2048)
         test_cmd = RasterScanCommand(
             cookie=self.params.cookie,
@@ -82,10 +72,6 @@ class RasterScanTest(unittest.TestCase):
         asyncio.run(self.scan())
         self.assertTrue(True)
 
-    # ------------------------------------------------------------------ #
-    # Wet-run test: real Glasgow hardware. Every macro input is read     #
-    # from `self.params` — no more "what does CHUNK_BYTES mean again?".  #
-    # ------------------------------------------------------------------ #
     async def scan_wet_run(self):
         self.chunks = []
         self.chunks_received = 0
@@ -103,9 +89,6 @@ class RasterScanTest(unittest.TestCase):
             beam_type=self.beam_type,
             external_control=self.params.external_control,
             frame_blank=self.params.frame_blank,
-            # Macro-tuning params flow through too — if streamData.json
-            # ever sets max_pipeline / padding_*, this test picks them up
-            # automatically.
             max_pipeline=self.params.max_pipeline,
             padding_min_pixels=self.params.padding_min_pixels,
             padding_ratio_denominator=self.params.padding_ratio_denominator,
@@ -127,8 +110,6 @@ class RasterScanTest(unittest.TestCase):
                     test_cmd, latency=self.params.latency_bytes):
                 self.chunks.append(chunk)
                 self.chunks_received += 1
-                # Sparse preview so the log doesn't drown at large resolutions:
-                # first 3 chunks, then every 128th, plus the last.
                 total_expected = (
                     (self.params.resolution * self.params.resolution * 2)
                     // self.params.latency_bytes
@@ -164,14 +145,12 @@ class RasterScanTest(unittest.TestCase):
             f"got {self.chunks_received}",
         )
 
-        # All but the last chunk should be full-sized.
         full_bytes = pixels_per_chunk * 2
         for i, chunk in enumerate(self.chunks[:-1]):
             self.assertEqual(
                 len(chunk) * 2, full_bytes,
                 f"chunk {i} wrong size: {len(chunk) * 2} bytes (expected {full_bytes})",
             )
-        # Last chunk may be a short tail — just assert it's non-empty and ≤ full.
         if self.chunks:
             tail = len(self.chunks[-1]) * 2
             self.assertTrue(0 < tail <= full_bytes,
@@ -187,10 +166,6 @@ class RasterScanTest(unittest.TestCase):
             res = self.params.resolution
             csv_path = downloads_dir / f"raster_{res}x{res}.csv"
 
-            # Flatten every chunk into one sequence of 16-bit pixel values,
-            # then slice into RESOLUTION-pixel rows. Each chunk is already a
-            # sequence of uint16 values (len(chunk) == latency_bytes // 2), so
-            # extend() works directly.
             all_pixels = []
             for chunk in self.chunks:
                 all_pixels.extend(chunk)
@@ -201,7 +176,7 @@ class RasterScanTest(unittest.TestCase):
                     start = row_idx * res
                     row = all_pixels[start:start + res]
                     if not row:
-                        break  # short scan — stop writing empty rows
+                        break
                     writer.writerow(row)
 
             print(f"[test] wrote CSV: {csv_path} "

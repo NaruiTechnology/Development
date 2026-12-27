@@ -42,7 +42,6 @@ def main():
     text = args.catalogue.read_text()
     document = json.loads(text)
     if "LensLookup" in document:
-        # Replace exactly the lookup object, preserving the rest of the operator's catalogue.
         start = text.index('"LensLookup":') + len('"LensLookup":')
         start += len(text[start:]) - len(text[start:].lstrip())
         _, length = json.JSONDecoder().raw_decode(text[start:])

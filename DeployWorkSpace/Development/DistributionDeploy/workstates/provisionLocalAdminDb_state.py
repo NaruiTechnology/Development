@@ -14,8 +14,6 @@ class provisionLocalAdminDb_state(setupIobeamAdminDb_state):
     """Create the local fallback database without blocking the deployment."""
 
     def deploymentConfig(self):
-        # Reuse the provisioning implementation, but pin its target to the
-        # local PostgreSQL service even when the primary admin DB is remote.
         deployment = dict(super(provisionLocalAdminDb_state, self).deploymentConfig())
         stateConfig = self.ParentWorkThread.GetStateConfig(self) or {}
         actionData = stateConfig.get(Consts.ACTION_DATA, {}) or {}

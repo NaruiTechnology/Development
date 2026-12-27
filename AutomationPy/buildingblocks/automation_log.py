@@ -14,7 +14,7 @@
 # license, no part of this software or documentation may be
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
-#-------------------------------------------------------------------------------
+
 """Per-name singleton wrapper around Python's :mod:`logging` module.
 
 Each distinct *name* maps to exactly one ``AutomationLog`` instance, kept
@@ -60,7 +60,6 @@ import os
 from AutomationPy.buildingblocks.utils import InvalidArgumentException
 
 
-# ---- internal: hybrid (class-or-instance) method descriptor --------------
 
 class _hybridmethod:
     """Descriptor: the wrapped function works whether called on the
@@ -97,8 +96,6 @@ class _hybridmethod:
             def bound(*args, **kwargs):
                 return self.func(target, *args, **kwargs)
         else:
-            # Defer target resolution until we see the call args, so
-            # we can pass a name hint to _default_instance().
             def bound(*args, **kwargs):
                 hint = self._extract_name_hint(args, kwargs)
                 resolved = owner._default_instance(name_hint=hint)
@@ -109,7 +106,6 @@ class _hybridmethod:
         return bound
 
 
-# ---- AutomationLog -------------------------------------------------------
 
 class AutomationLog(object):
     """Per-name singleton log container.
@@ -123,14 +119,10 @@ class AutomationLog(object):
         (so :meth:`TryAddConsole` is idempotent).
     """
 
-    # name -> AutomationLog instance.  Lookup-or-create lives in __new__.
     _instances: dict = {}
 
-    # Most recently constructed instance.  Backs the legacy classmethod
-    # API: AutomationLog.GetLogger(...), AutomationLog.GetFileName().
     _last_created: "AutomationLog | None" = None
 
-    # ---- lifecycle -------------------------------------------------------
 
     def __new__(cls, name: str = None, *args, **kwargs):
         key = name or 'automation'
@@ -144,11 +136,6 @@ class AutomationLog(object):
         return instance
 
     def __init__(self, name: str = None, console: bool = False):
-        # __new__ may have handed back an already-initialised instance;
-        # __init__ still fires in that case.  We guard the heavy setup
-        # with a flag, but still honour a late ``console=True`` upgrade
-        # so re-constructing with the kwarg attaches the console even
-        # if it wasn't requested the first time.
         if getattr(self, '_initialized', False):
             if console:
                 self._attach_console()
@@ -161,14 +148,12 @@ class AutomationLog(object):
         self._file_handler = logging.FileHandler(self._logfile, mode='a')
         self._file_handler.setLevel(logging.DEBUG)
         self._file_handler.setFormatter(logging.Formatter(
-            # Seconds and milliseconds: minute resolution cannot show where a
-            # multi-second Stop / Zoom / Parallel delay is spent.
             '%(asctime)s.%(msecs)03d %(name)-12s %(levelname)-8s %(message)s',
             datefmt='%m-%d %H:%M:%S',
         ))
 
-        self._loggers: dict = {}             # logger-name -> logging.Logger
-        self._console_attached: set = set()  # logger-names with a console handler
+        self._loggers: dict = {}
+        self._console_attached: set = set()
 
         if console:
             self._attach_console()
@@ -207,7 +192,6 @@ class AutomationLog(object):
             return next(iter(cls._instances.values()))
         return cls(name_hint) if name_hint else cls()
 
-    # ---- accessors (work as classmethod OR instance method) -------------
 
     @_hybridmethod
     def GetFileName(self) -> str:
@@ -215,7 +199,6 @@ class AutomationLog(object):
 
     @staticmethod
     def GetFormater() -> logging.Formatter:
-        # Spelling preserved from the original API ("Formater", one 't').
         return logging.Formatter('%(name)-12s: %(levelname)-8s %(message)s')
 
     @_hybridmethod
@@ -229,15 +212,11 @@ class AutomationLog(object):
         if logger is None:
             logger = logging.getLogger(name)
             logger.setLevel(logging.DEBUG)
-            # Guard against re-adding the same handler if the same
-            # underlying logging.Logger is shared between AutomationLog
-            # instances (logging.getLogger is itself a global singleton).
             if self._file_handler not in logger.handlers:
                 logger.addHandler(self._file_handler)
             self._loggers[name] = logger
         return logger
 
-    # ---- console handler -------------------------------------------------
 
     @classmethod
     def TryAddConsole(cls, logname: str) -> None:
@@ -255,7 +234,7 @@ class AutomationLog(object):
                     'Cannot find the log from dictionary.'
                 )
             if logname in owner._console_attached:
-                return  # already wired up; nothing to do
+                return
 
             console = logging.StreamHandler()
             console.setLevel(logging.INFO)
@@ -270,9 +249,6 @@ class AutomationLog(object):
     def _find_owner(cls, logger_name: str):
         """Locate the :class:`AutomationLog` instance whose registry
         contains *logger_name*, or ``None`` if no instance owns it."""
-        # Fast path: by convention, an instance keyed by its own name
-        # also registers a logger under that same name (see the
-        # instance-style usage example in the module docstring).
         candidate = cls._instances.get(logger_name)
         if candidate is not None and logger_name in candidate._loggers:
             return candidate
@@ -281,7 +257,6 @@ class AutomationLog(object):
                 return instance
         return None
 
-    # ---- shutdown --------------------------------------------------------
 
     @classmethod
     def Close(cls) -> None:

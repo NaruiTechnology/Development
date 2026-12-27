@@ -36,33 +36,6 @@ class Stream(metaclass=ABCMeta):
         ...
 
 
-# ---------------------------------------------------------------------------- #
-# Auto-save hook for transfer_multiple
-#
-# Why this lives here instead of in the FastAPI handler:
-# --------------------------------------------------------------------
-# The display-save logic was previously written as a top-level helper
-# (`save_scan_from_config`) that the FastAPI handler / pytest runner /
-# any other call site had to invoke explicitly. In practice nobody
-# wires it up, because it's easy to drop the helper file into the tree
-# and forget the one-line invocation. Result: scans complete, return
-# 200 OK, and no PNG appears.
-#
-# Hooking the save into Connection.transfer_multiple removes the
-# requirement entirely. The connection ALREADY has self._config (an
-# AutomationConfig) from when the caller constructed it, and it
-# ALREADY sees every chunk go past on its way to the caller. So we
-# accumulate chunks, yield them transparently to the caller, and once
-# the generator exhausts we read display.* from streamData.json and
-# save the PNG. Zero changes anywhere else.
-#
-# Failure is always silent: if matplotlib isn't installed, if the
-# JSON has no `display` block, if `display.enabled` is false, if
-# `saveAs` is empty -- the scan still succeeds, the caller still
-# gets every chunk, and a single WARNING line is logged at most.
-# A scan succeeding without producing a PNG is annoying; a scan
-# FAILING because the PNG save raised would be much worse.
-# --------------------------------------------------------------------
 
 def _kind_for_command(command):
     """Map a command instance to a kind string for save_scan_from_config().
@@ -90,8 +63,6 @@ def _scan_config_for_kind(connection_config, kind):
     if connection_config is None:
         return None
     try:
-        # Imported lazily so this module still imports on machines that
-        # don't have AutomationPy on the path (e.g. simulation-only sims).
         import AutomationPy.buildingblocks.utils as util
         from AutomationPy.buildingblocks.definitions import Consts
     except ImportError:
@@ -142,9 +113,6 @@ async def _auto_save_scan(command, chunks, connection_config):
     if not scan_config:
         return
 
-    # Cheap pre-check: if display.enabled is false we don't even need
-    # to import scan_display. The scan_display helper does the same
-    # check internally, but skipping the import keeps the hot path free.
     display_cfg = scan_config.get("display") or {}
     if not display_cfg.get("enabled"):
         return
@@ -157,9 +125,6 @@ async def _auto_save_scan(command, chunks, connection_config):
 
     try:
         if kind == "raster":
-            # Resolution comes from the command itself, not the JSON,
-            # so an out-of-date `rasterScan.resolution` in the JSON
-            # doesn't desync the imshow grid from the real scan.
             x_res = getattr(command._x_range, "count", None) if hasattr(command, "_x_range") else None
             y_res = getattr(command._y_range, "count", None) if hasattr(command, "_y_range") else None
             saved = save_scan_from_config(
@@ -183,10 +148,6 @@ class Connection(metaclass=ABCMeta):
         self._stream = None
         self._synchronized = False
         self._next_cookie = random.randrange(0, 0x10000, 2)
-        # Stash the config so transfer_multiple's auto-save hook can
-        # find it. Subclasses (GlasgowConnection, MockConnection) also
-        # store this themselves; we keep our own reference here to
-        # avoid relying on subclass behaviour.
         self._config = config
 
     @property
@@ -243,9 +204,6 @@ class Connection(metaclass=ABCMeta):
         self._synchronized = True
         self._logger.debug("synchronization complete")
 
-    #: Upper bound for the hand-back handshake. It covers the relay switch
-    #: delay (20 ms by default) plus draining pixels still queued in the
-    #: FPGA after a Stop, which the host has stopped reading.
     RELEASE_TIMEOUT_S = 5.0
 
     async def _release_external_control(self, command) -> None:
@@ -289,18 +247,12 @@ class Connection(metaclass=ABCMeta):
                 await self._stream.write(cmd)
                 await self._stream.flush()
 
-            # Queued pixels can fill the input FIFO and prevent the FPGA
-            # from consuming more commands. Drain while writing/flushing,
-            # otherwise the release itself can deadlock behind those pixels.
-            # Only the sender flushes: readuntil must not flush first either.
             sender = asyncio.create_task(send_release())
             reader = asyncio.create_task(self._stream.readuntil(res, flush=False))
             try:
                 _, data = await asyncio.gather(sender, reader)
                 return data
             finally:
-                # gather does not cancel its sibling when one task fails.
-                # Settle both before the caller closes the USB interface.
                 for task in (sender, reader):
                     if not task.done():
                         task.cancel()
@@ -371,15 +323,8 @@ class Connection(metaclass=ABCMeta):
         """
         self._logger.debug(f"transfer multiple {command!r}")
 
-        # Accumulator for the auto-save hook. We append a reference to
-        # each yielded value (typically array.array('H')) -- no copies,
-        # cheap. If the caller iterates with `async for ch in ...:`
-        # the same `ch` object is both yielded and stored.
         captured_chunks = []
         command_iter = None
-        # A continuous (live) command streams until aborted: accumulating
-        # every chunk would grow without bound, and the auto-save hook is a
-        # single-frame feature. The service keeps its own last-frame copy.
         retain_chunks = not getattr(command, "continuous", False)
 
         try:
@@ -395,27 +340,16 @@ class Connection(metaclass=ABCMeta):
         except asyncio.IncompleteReadError as e:
             self._handle_incomplete_read(e)
         else:
-            # Success path only: save the assembled frame. We swallow
-            # everything inside _auto_save_scan, but wrap defensively
-            # here too so a freak issue can never poison the cleanup
-            # in the finally block below.
             try:
                 await _auto_save_scan(command, captured_chunks, self._config)
             except Exception as exc:
                 self._logger.warning(f"auto-save unexpected failure: {exc}")
         finally:
             try:
-                # Async-for does not guarantee that a nested async generator
-                # is closed when this generator is closed at one of its yield
-                # points. Propagate WebSocket Stop/cancellation explicitly so
-                # command-owned sender tasks exit before USB teardown.
                 if command_iter is not None:
                     await command_iter.aclose()
             finally:
                 try:
-                    # Scan end, Stop (/scan/abort), WebSocket close and
-                    # errors all pass here: hand the instrument back
-                    # before USB is closed.
                     await self._release_external_control(command)
                 finally:
                     await self._post_transfer_cleanup()

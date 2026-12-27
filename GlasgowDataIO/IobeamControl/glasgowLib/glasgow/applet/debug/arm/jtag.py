@@ -1,6 +1,3 @@
-# Ref: https://static.docs.arm.com/ihi0031/c/IHI0031C_debug_interface_as.pdf
-# Document Number: IHI0031C
-# Accession: G00027
 
 import logging
 import argparse
@@ -14,7 +11,6 @@ from . import *
 
 
 class ARMJTAGDPInterface(ARMDPInterface, aobject):
-    # Mask with all data link independent fields in the CTRL/STAT DP register.
     _DP_CTRL_STAT_mask = DP_CTRL_STAT(
         TRNMODE=0b11, TRNCNT=0xFFF, MASKLANE=0b1111,
         CDBGRSTREQ=0b1, CDBGRSTACK=0b1,
@@ -32,13 +28,11 @@ class ARMJTAGDPInterface(ARMDPInterface, aobject):
     def _log(self, message, *args):
         self._logger.log(self._level, "JTAG-DP: " + message, *args)
 
-    # Low-level xPACC operations
 
     async def _write_dpacc(self, addr, value):
         await self.lower.write_ir(IR_DPACC)
 
         dr_update = DR_xPACC_update(RnW=0, A=(addr & 0xf) >> 2, DATAIN=value)
-        # TODO: use JTAG masked compare when implemented
         dr_capture = DR_xPACC_capture.from_bits(await self.lower.exchange_dr(dr_update.to_bits()))
         assert dr_capture.ACK == DR_xPACC_ACK.OK_FAULT
 
@@ -46,11 +40,9 @@ class ARMJTAGDPInterface(ARMDPInterface, aobject):
         await self.lower.write_ir(IR_DPACC)
 
         dr_update = DR_xPACC_update(RnW=1, A=(addr & 0xf) >> 2)
-        # TODO: use JTAG masked compare when implemented
         dr_capture = DR_xPACC_capture.from_bits(await self.lower.exchange_dr(dr_update.to_bits()))
         assert dr_capture.ACK == DR_xPACC_ACK.OK_FAULT
 
-        # TODO: pick a better nop than repeated read?
         dr_capture = DR_xPACC_capture.from_bits(await self.lower.exchange_dr(dr_update.to_bits()))
         assert dr_capture.ACK == DR_xPACC_ACK.OK_FAULT
 
@@ -86,7 +78,6 @@ class ARMJTAGDPInterface(ARMDPInterface, aobject):
         await self.lower.write_ir(IR_APACC)
 
         dr_update = DR_xPACC_update(RnW=0, A=(addr & 0xf) >> 2, DATAIN=value)
-        # TODO: use JTAG masked compare when implemented
         dr_capture = DR_xPACC_capture.from_bits(await self.lower.exchange_dr(dr_update.to_bits()))
         assert dr_capture.ACK == DR_xPACC_ACK.OK_FAULT
 
@@ -96,28 +87,24 @@ class ARMJTAGDPInterface(ARMDPInterface, aobject):
         await self.lower.write_ir(IR_APACC)
 
         dr_update = DR_xPACC_update(RnW=1, A=(addr & 0xf) >> 2)
-        # TODO: use JTAG masked compare when implemented
         dr_capture = DR_xPACC_capture.from_bits(await self.lower.exchange_dr(dr_update.to_bits()))
         assert dr_capture.ACK == DR_xPACC_ACK.OK_FAULT
 
         return await self._poll_apacc()
 
-    # High-level DP and AP register operations
 
     async def reset(self):
         self._log("reset")
         await self.lower.test_reset()
-        # DP registers are not reset by Debug-Logic-Reset (or anything else except power-on reset);
-        # make sure our cached state matches DP's actual state.
         await self._write_dpacc(DP_SELECT_addr, self._select.to_int())
 
     async def _prepare_dp_reg(self, addr):
         assert addr in range(0x00, 0x100, 4)
         if addr & 0xf != 0x4:
-            pass # DP accessible from any bank
+            pass
         elif self._select.DPBANKSEL == addr >> 4:
             self._log("dp select (elided)")
-            pass # DP bank matches cached SELECT register
+            pass
         else:
             self._log("dp select bank=%#3x", addr >> 4)
             self._select.DPBANKSEL = addr >> 4
@@ -149,7 +136,7 @@ class ARMJTAGDPInterface(ARMDPInterface, aobject):
         assert id in range(256) and addr in range(0x00, 0x100, 4)
         if self._select.APSEL == id and self._select.APBANKSEL == addr >> 4:
             self._log("ap select (elided)")
-            pass # AP ID/bank matches cached SELECT register
+            pass
         else:
             self._log("ap select id=%d bank=%#3x", id, addr >> 4)
             self._select.APSEL = id

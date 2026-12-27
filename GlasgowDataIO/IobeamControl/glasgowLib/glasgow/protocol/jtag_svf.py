@@ -1,7 +1,3 @@
-# Ref: https://www.asset-intertech.com/eresources/svf-serial-vector-format-specification-jtag-boundary-scan
-# Accession: G00022
-# Ref: http://www.jtagtest.com/pdf/svf_specification.pdf
-# Accession: G00023
 
 import re
 from abc import ABCMeta, abstractmethod
@@ -104,7 +100,6 @@ class SVFLexer:
         while True:
             for token_re, action in self._scanner:
                 match = token_re.match(self.buffer, self.position)
-                # print(token_re, match)
                 if match:
                     if action is None:
                         self.position = match.end()
@@ -173,7 +168,6 @@ class SVFParser:
     def _parse_token(self):
         self._position = self._lexer.position
         self._token    = self._lexer.next()
-        # print("token %s @ %d" % (self._token, self._position))
         return self._token
 
     def _parse_error(self, error):
@@ -353,8 +347,6 @@ class SVFParser:
                                   "the length changed")
 
             if param_tdo is None:
-                # Make it a bit easier for downstream; set MASK (but not remembered MASK)
-                # to "all don't care" if there's no TDO specified.
                 param_mask = bits(0, len(param_mask))
 
             if command == "HIR":

@@ -16,7 +16,7 @@ ensure_import_paths()
 @pytest.fixture
 def stream_config(tmp_path, monkeypatch):
     """Production-mode stream config (hardware path) with dumps off."""
-    monkeypatch.chdir(tmp_path)  # service loggers write *.log into cwd
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("IONBEAM_DEVICE_LOCK", str(tmp_path / "device.lock"))
     cfg = json.load(open(stream_config_path()))
     cfg["IsProduction"] = True

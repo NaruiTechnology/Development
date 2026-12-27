@@ -6,15 +6,12 @@ from . import *
 from .busController import limit_dac_code
 
 class FastBusController(wiring.Component):
-    # FPGA-side interface
     dac_stream: In(StreamSignature(SuperDACStream)) # type: ignore
 
 
-    # IO-side interface
     bus: Out(BusSignature) # type: ignore
     inline_blank: Out(BlankRequest) # type: ignore
 
-    # Ignored
     ADC_STREAM_SIGNATURE = StreamSignature(data.StructLayout({
         "adc_code": 16,
         "last":     1,
@@ -75,10 +72,9 @@ class FastBusController(wiring.Component):
                 with m.Else():
                     m.d.sync += self.bus.dac_clk.eq(1)
                     with m.If(self.dac_stream.valid):
-                        # Latch DAC codes from input stream.
                         m.d.comb += self.dac_stream.ready.eq(1)
                         m.d.sync += dac_stream_data.eq(self.dac_stream.payload)
-                        with m.If(dac_stream_data.last): #latch delay from the previous stream
+                        with m.If(dac_stream_data.last):
                             m.d.sync +=  delay_cycles.eq(dac_stream_data.delay)
                     m.next = "X_DAC_Write"  
                 

@@ -1,18 +1,3 @@
-#-------------------------------------------------------------------------------
-# executeShellCommand_state.py
-#
-# Generic shell-command runner. Analog of LoadFPGAImage's asyncioCommand_state.
-#
-# Behavior:
-#   - Pulls this state's action node from config.Actions via
-#     ParentWorkThread.GetStateConfig(self).
-#   - Builds a single shell command from actionData['commandFormat'] using the
-#     remaining actionData entries as positional values (the framework's
-#     standard formatCommand contract).
-#   - Runs it via WorkState.commandAsyncio (asyncio.create_subprocess_shell)
-#     from the deploy root directory.
-#   - Honors the action's 'timeout' field; timeout <= 0 means "no timeout".
-#-------------------------------------------------------------------------------
 import asyncio
 
 from buildingblocks.decorators import overrides

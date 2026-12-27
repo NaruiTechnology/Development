@@ -26,39 +26,38 @@ from glasgow_service.models import (
 
 CONFIG_PATH = os.environ.get(
     "GLASGOW_CONFIG",
-    "/home/vboxuser/Project/IobeamTech/Development/GlasgowDataIO/Json/streamData.json",
+    str(Path(__file__).resolve().parents[2] / "GlasgowDataIO" / "Json" / "streamData.json"),
 )
 
 
-def _service_available() -> bool:
-    return Path(CONFIG_PATH).is_file()
+def _simulated_service() -> DeviceService:
+    """Keep scan defaults but exclude SMH selector control, which requires an FPGA."""
+    service = DeviceService(CONFIG_PATH)
+    service._config.IsProduction = False
+    service._config.DumpData = False
+    service._action_defaults.pop("smhDeflection", None)
+    service._simulation_defaults["enabled"] = True
+    return service
 
 
-@unittest.skipUnless(_service_available(), f"no config at {CONFIG_PATH}")
 class WetRunRasterTest(unittest.TestCase):
     """Runs one raster scan with values from streamData.json overridden by
     PARAM_OVERRIDES, asserts the validation report passes, and confirms
     the in-memory cache for /scan/last/csv was populated."""
 
-    # Anything in here wins over streamData.json. The Pydantic model
-    # supplies its own defaults for anything missing from both sides.
     PARAM_OVERRIDES: dict = {
         "do_validate": True,
+        "simulation_only": True,
     }
 
     def setUp(self):
-        self.svc = DeviceService(CONFIG_PATH)
-        self.svc._config.IsProduction = False
-        self.svc._simulation_defaults["enabled"] = True
+        self.svc = _simulated_service()
         asyncio.run(self.svc.start())
 
     def tearDown(self):
         asyncio.run(self.svc.stop())
 
     def _build_request(self) -> RasterRequest:
-        # Pull normalized snake_case defaults from the service. The raw
-        # camelCase JSON block is also under defaults()["raster"] for any
-        # caller that needs it, but this test wants the API shape.
         params = self.svc.defaults().get("raster_params", {}) or {}
         payload = {
             "resolution":    params.get("resolution", 512),
@@ -77,9 +76,6 @@ class WetRunRasterTest(unittest.TestCase):
 
         result = asyncio.run(self.svc.run_raster(req))
 
-        # csv_path was removed from ScanResult; CSV is on-demand from
-        # /scan/last/csv and the in-memory cache. has_data tells us
-        # the cache is populated.
         print(f"[test] result chunks={result.chunks} "
               f"expected={result.expected_chunks} "
               f"pixels_per_chunk={result.pixels_per_chunk} "
@@ -101,7 +97,6 @@ class WetRunRasterTest(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(_service_available(), f"no config at {CONFIG_PATH}")
 class WetRunVectorTest(unittest.TestCase):
     """Runs one default-pattern vector scan with pre-processing on,
     asserts validation passes."""
@@ -110,12 +105,11 @@ class WetRunVectorTest(unittest.TestCase):
         "pattern":     VectorPattern.default,
         "pre_process": True,
         "do_validate": True,
+        "simulation_only": True,
     }
 
     def setUp(self):
-        self.svc = DeviceService(CONFIG_PATH)
-        self.svc._config.IsProduction = False
-        self.svc._simulation_defaults["enabled"] = True
+        self.svc = _simulated_service()
         asyncio.run(self.svc.start())
 
     def tearDown(self):

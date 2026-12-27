@@ -1,12 +1,3 @@
-#-------------------------------------------------------------------------------
-# installPipRequirements_state.py
-#
-# Install deployed Python requirements inside the project venv.
-# The distribution requirements can contain an editable dependency pointing back
-# to the private NaruiTechnology/Development repository. In a deploy zip that
-# source is already present locally, so cloning it again over HTTPS is both
-# unnecessary and likely to fail without a token.
-#-------------------------------------------------------------------------------
 import asyncio
 import os
 import shlex

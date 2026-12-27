@@ -10,8 +10,6 @@ import numpy as np
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
 REGISTRATION_RESOLUTIONS = (512, 1024)
-# The padded ROI occupies at least 4 µm on both axes. A 2 µm shift can
-# therefore span up to half the raster, plus room to fit the peak.
 MAX_SEARCH_RADIUS = max(REGISTRATION_RESOLUTIONS) // 2 + 2
 
 
@@ -21,8 +19,6 @@ def _encoded_length(size: int) -> int:
 
 MATCH_UPPER_PERCENT = 98
 MATCH_LOWER_PERCENT = 75
-# Require a distinct correlation peak before the snapshot qualifies as a
-# reliable registration reference. Qualification compares the frame to itself.
 MIN_UNIQUE_PEAK_MARGIN = 0.035
 
 
@@ -129,8 +125,6 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
         return MillingMatch(None, None, None, 0, "insufficient_unmasked_area")
 
     rx, ry = request.radius_x, request.radius_y
-    # Six zero-padded cross-correlations provide masked normalized correlation
-    # at every integer shift without scaling with the area of each search window.
     edge = resolution * 2
     window = np.ix_(np.arange(-ry, ry + 1) % edge, np.arange(-rx, rx + 1) % edge)
     m = mask.astype(np.float64)
@@ -142,7 +136,6 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
     def corr(left: np.ndarray, right: np.ndarray) -> np.ndarray:
         spectrum = np.conj(left)
         spectrum *= right
-        # Keep only the requested shifts, especially for 1024 px rasters.
         return np.fft.irfft2(spectrum, s=(edge, edge), axes=(0, 1))[window]
 
     fm = fft(m)
@@ -157,9 +150,6 @@ def register_milling_frames(request: MillingRegistrationRequest) -> MillingMatch
     covariance = corr(frm, fcm) - sum_a * sum_b / n
     denominator = np.sqrt(np.maximum(0, var_a) * np.maximum(0, var_b))
     scores = np.full(count.shape, -1.0)
-    # Manual reference selections intentionally cover a local image feature,
-    # not a fifth of the full field. Keep enough selected pixels in common
-    # in common and enforce a small absolute floor against tiny accidental masks.
     min_overlap = max(256, selected_pixels * 0.35)
     valid = (count >= min_overlap) & (denominator > 0)
     np.divide(covariance, denominator, out=scores, where=valid)

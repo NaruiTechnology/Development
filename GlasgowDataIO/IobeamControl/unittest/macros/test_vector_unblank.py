@@ -38,7 +38,7 @@ class VectorUnblankTest(unittest.TestCase):
         writes = asyncio.run(_run(BeamType.Ion))
         unblank = bytes(BlankCommand(enable=False, inline=True))
         self.assertEqual(writes[:4], [b"\x42", b"\x51", b"\x31", unblank])
-        self.assertEqual(writes[4][:1], b"\x00")     # synchronize (raster=False)
+        self.assertEqual(writes[4][:1], b"\x00")
 
     def test_no_beam_is_not_unblanked(self):
         writes = asyncio.run(_run(BeamType.NoBeam))

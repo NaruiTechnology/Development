@@ -1,24 +1,3 @@
-#-------------------------------------------------------------------------------
-# installNodeJS_state.py
-#
-# Install Node.js via nvm. The canonical one-liner -- 
-#   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-# -- only writes nvm config into ~/.bashrc; it does NOT install Node itself.
-# So this state runs a 3-stage bash script:
-#
-#   1. Download + run the nvm installer.
-#   2. Source ~/.bashrc (or the nvm.sh stub directly) inside the same bash
-#      process so `nvm` is on PATH.
-#   3. nvm install <nodeVersion> (default --lts) and `nvm alias default ...`.
-#
-# Reading nvm.sh directly is the more reliable path -- ~/.bashrc on a fresh
-# Ubuntu shell early-exits for non-interactive shells, which would silently
-# drop the nvm export.
-#
-# Action data fields recognised:
-#   nvmInstaller     URL of the nvm install.sh
-#   nodeVersion      version arg passed to `nvm install` (default '--lts')
-#-------------------------------------------------------------------------------
 import asyncio
 import os
 import stat
@@ -32,10 +11,6 @@ from .distributionDeploy_state import distributionDeploy_state
 
 _DEFAULT_NVM_URL = "https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh"
 
-# Standard system PATH guaranteed to contain curl, bash, etc.
-# asyncio.create_subprocess_shell inherits the Python process env, which on
-# some systems (systemd services, minimal containers) strips PATH down to
-# nothing useful.  We re-export a sane default before running anything.
 _SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
@@ -53,15 +28,9 @@ class installNodeJS_state(distributionDeploy_state):
             nodeVer = actionData.get("nodeVersion", "--lts")
             timeout = float((stateConfig or {}).get(Consts.TIMEOUT, 0.0) or 0.0)
 
-            # Write the install logic to a temp file so there are zero quoting
-            # issues and PATH is explicitly bootstrapped before curl/nvm run.
-            # nvm alias needs a concrete version (e.g. v22.1.0), not the flag
-            # "--lts", so we resolve it with `nvm current` after install.
             script_lines = [
                 "#!/usr/bin/env bash",
                 "set -e",
-                # Bootstrap PATH so standard tools are reachable even when this
-                # process was spawned with a stripped environment (systemd, etc.)
                 "export PATH={safe}:$PATH".format(safe=_SAFE_PATH),
                 "if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then",
                 "  echo 'Using existing Node.js/npm from PATH'",
@@ -69,8 +38,6 @@ class installNodeJS_state(distributionDeploy_state):
                 "  npm --version",
                 "  exit 0",
                 "fi",
-                # curl may not be present on a fresh/minimal system -- install it
-                # before attempting to fetch the nvm installer.
                 "command -v curl >/dev/null 2>&1 || { "
                     "sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && "
                     "sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq curl; "
@@ -90,9 +57,6 @@ class installNodeJS_state(distributionDeploy_state):
                 "    exit \"$install_status\"",
                 "  fi",
                 "fi",
-                # $(nvm current) gives the concrete version string (e.g. v22.1.0)
-                # that nvm alias requires -- passing {ver} directly fails when
-                # nodeVer is a flag like --lts.
                 "nvm alias default $(nvm current)",
                 "node --version",
                 "npm --version",

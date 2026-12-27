@@ -29,7 +29,7 @@ class QSPIAnalyzerFrontend(wiring.Component):
                 "data":  8,
                 "epoch": 1
             }))),
-            "complete": Out(1), # FIFO empty and CS# deasserted
+            "complete": Out(1),
             "overflow": Out(1),
         })
 
@@ -41,33 +41,18 @@ class QSPIAnalyzerFrontend(wiring.Component):
         m.submodules.io_buffer  = io_buffer  = io.Buffer("i", self._ports.io)
 
         if platform is not None:
-            # Above 96 MHz, the CDC FIFO can't be read out quickly enough to transfer the data
-            # to the USB FIFO. Although the CDC FIFO depth could be increased, the amount of
-            # memory on an iCE40HX8K is very limited, so in a practical QSPI application this
-            # would only allow for a few more transactions to be read before an inevitable
-            # overflow. Also, adding more logic (widening the FIFO counters) in the SCK domain
-            # will make any potential timing hazards worse.
             platform.add_clock_constraint(sck_buffer.i, 96e6)
 
-        # The analyzer frontend is clocked by QSPI clock and resynchronized whenever CS# is
-        # asserted by using CS# as an active-high reset. This means that frequency of SCK is
-        # only limited by the FPGA fabric performance (compared to an approach that uses
-        # a sampling clock), but introduces timing hazards.
         m.domains.qspi = cd_qspi = ClockDomain(async_reset=True, local=True)
         m.d.comb += cd_qspi.rst.eq(cs_buffer.i)
         m.d.comb += cd_qspi.clk.eq(sck_buffer.i)
 
-        # The FIFO contents must not be reset even if the FIFO writer is reset. This creates
-        # an unsynchronized CDC path between the FIFO writer and the FIFO, the practical effect
-        # of which is that there is a (difficult to specify) hold time constraint between CS#
-        # deassertion and preceding SCK edge. This timing hazard is an inherent feature of
-        # the approach taken in this component.
         m.domains.fifo = cd_fifo = ClockDomain(reset_less=True, local=True)
         m.d.comb += cd_fifo.clk.eq(sck_buffer.i)
 
         m.submodules.fifo = fifo = AsyncQueue(
             shape=self.stream.p.shape(),
-            depth=4, # CDC only, no buffering
+            depth=4,
             i_domain="fifo",
             o_domain="sync"
         )
@@ -103,11 +88,6 @@ class QSPIAnalyzerFrontend(wiring.Component):
         wiring.connect(m, wiring.flipped(self.stream), fifo.o)
 
         cs_sync = Signal()
-        # Note that the async FIFO write-to-read latency, and the latency of this synchronizer,
-        # are the same (2 cycles). This synchronizer isn't critical to the operation of
-        # the frontend; it is only used to avoid the last transfer being stuck in the encoder
-        # indefinitely because there is no end marker. Back-to-back transfers may not ever cause
-        # the `complete` output to be asserted.
         m.submodules.cs_sync = cdc.FFSynchronizer(cs_buffer.i, cs_sync)
         with m.If(cs_sync & ~fifo.o.valid):
             m.d.comb += self.complete.eq(1)
@@ -156,8 +136,6 @@ class QSPIAnalyzerComponent(wiring.Component):
                 m.d.comb += frontend.stream.ready.eq(encoder.i.ready)
                 with m.If(encoder.i.ready):
                     m.d.sync += idle.eq(0)
-                    # FIXME: not the most elegant approach to make the timeout shorter
-                    # during simulation
                     m.d.sync += timer.eq(1000 if platform is None else ~0)
         with m.Elif(frontend.complete & ~idle):
             m.d.comb += encoder.i.p.end.eq(1)
@@ -166,7 +144,6 @@ class QSPIAnalyzerComponent(wiring.Component):
                 m.d.sync += idle.eq(1)
                 m.d.sync += epoch.eq(~epoch)
 
-        # FIXME: this timeout should be a part of the common FX2 logic
         with m.Else():
             with m.If(timer == 0):
                 m.d.comb += self.o_flush.eq(1)
@@ -186,7 +163,6 @@ class QSPIAnalyzerInterface:
 
         ports = assembly.add_port_group(cs=cs, sck=sck, io=io)
         component = assembly.add_submodule(QSPIAnalyzerComponent(ports, buffer_size))
-        # Don't use an interface FIFO; the input buffering is done in the COBS encoder.
         self._pipe = assembly.add_in_pipe(
             component.o_stream, in_flush=component.o_flush, fifo_depth=0)
         self._overflow = assembly.add_ro_register(component.overflow)
@@ -231,7 +207,6 @@ class QSPIAnalyzerApplet(GlasgowAppletV2):
     from capture files. If quad-IO commands are not in use, the `spi-analyzer` applet can
     reduce the likelihood of an overflow.
     """
-    # May work on revA/B with a looser clock constraint on SCK and less RAM.
     required_revision = "C0"
 
     @classmethod
@@ -263,7 +238,7 @@ class QSPIAnalyzerApplet(GlasgowAppletV2):
         try:
             args.file.truncate()
         except OSError:
-            pass # pipe, tty/pty, etc
+            pass
 
         while True:
             data = await self.qspi_analyzer_iface.capture()

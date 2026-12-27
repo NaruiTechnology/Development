@@ -36,10 +36,6 @@ log = logging.getLogger("glasgow_service.config")
 ENV_VAR = "GLASGOW_CONFIG"
 ENV_FILE_VAR = "GLASGOW_ENV_FILE"
 
-# deploy/ lives next to the package directory in the source tree:
-#     <repo>/glasgow_service/config.py   <-- this file
-#     <repo>/deploy/glasgow-svc.service
-#     <repo>/deploy/glasgow-svc.env       (gitignored, optional)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEPLOY_DIR = _REPO_ROOT / "deploy"
 _DEFAULT_ENV_FILE = _DEPLOY_DIR / "glasgow-svc.env"
@@ -56,7 +52,6 @@ _UNIT_ENV_RE = re.compile(
 )
 
 
-# ---- low-level parsers ----------------------------------------------------
 
 def _parse_env_file(path: Path) -> dict[str, str]:
     """Parse a ``KEY=value`` env file the way systemd's ``EnvironmentFile``
@@ -90,7 +85,6 @@ def _parse_systemd_unit(path: Path) -> dict[str, str]:
     return out
 
 
-# ---- candidate sources ----------------------------------------------------
 
 def _resolve_env_file_path() -> Path:
     """The env file we'll consult after the live environment.
@@ -113,7 +107,6 @@ def _candidate_values() -> list[tuple[str, Optional[str]]]:
     ]
 
 
-# ---- public API -----------------------------------------------------------
 
 def find_config_path(required: bool = True) -> Optional[Path]:
     """Locate ``streamData.json`` for the current environment.

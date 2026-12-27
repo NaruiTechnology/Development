@@ -41,8 +41,6 @@ class QSPIControllerComponent(wiring.Component):
         m = Module()
 
         m.submodules.ctrl = ctrl = qspi.Controller(self._ports,
-            # Offset sampling by ~10 ns to compensate for 10..15 ns of roundtrip delay caused by
-            # the level shifters (5 ns each) and FPGA clock-to-out (5 ns).
             offset=1 if self._offset is None else self._offset)
         m.d.comb += ctrl.divisor.eq(self.divisor)
 
@@ -52,7 +50,7 @@ class QSPIControllerComponent(wiring.Component):
         is_put  = mode.as_value().matches(qspi.Mode.PutX1, qspi.Mode.PutX2, qspi.Mode.PutX4,
                                           qspi.Mode.Swap)
         is_get  = mode.as_value().matches(qspi.Mode.GetX1, qspi.Mode.GetX2, qspi.Mode.GetX4,
-                                          qspi.Mode.Swap) # FIXME: amaranth-lang/amaranth#1462
+                                          qspi.Mode.Swap)
         o_count = Signal(16)
         i_count = Signal(16)
         timer   = Signal(range(self._us_cycles))
@@ -139,7 +137,7 @@ class QSPIControllerInterface:
         self._level  = logging.DEBUG if self._logger.name == __name__ else logging.DEBUG
 
         ports = assembly.add_port_group(cs=cs, sck=sck, io=io)
-        assembly.use_pulls({io: "high"}) # pull WP#/HOLD# high
+        assembly.use_pulls({io: "high"})
         component = assembly.add_submodule(QSPIControllerComponent(ports,
             us_cycles=int(1 / (assembly.sys_clk_period * 1_000_000))))
         self._pipe = assembly.add_inout_pipe(
@@ -213,7 +211,6 @@ class QSPIControllerInterface:
         return octets
 
     async def dummy(self, count: int):
-        # We intentionally allow sending dummy cycles with no chip selected.
         self._log("dummy=%d", count)
         for chunk in self._chunked(range(count)):
             await self._pipe.send(struct.pack("<BH",
@@ -261,7 +258,6 @@ class QSPIControllerApplet(GlasgowAppletV2):
 
     The command line interface only initiates SPI mode transfers. Use the REPL for other modes.
     """
-    # The FPGA on revA/revB is (marginally) too slow for the QSPI contrller core.
     required_revision = "C0"
 
     @classmethod
@@ -280,7 +276,6 @@ class QSPIControllerApplet(GlasgowAppletV2):
 
     @classmethod
     def add_setup_arguments(cls, parser):
-        # Most devices that advertise QSPI support should work at 1 MHz.
         parser.add_argument(
             "-f", "--frequency", metavar="FREQ", type=int, default=1000,
             help="set SCK frequency to FREQ kHz (default: %(default)s)")

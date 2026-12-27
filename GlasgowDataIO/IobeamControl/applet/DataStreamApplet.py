@@ -41,12 +41,6 @@ from GlasgowDataIO.IobeamControl.scanConfiguration import (
 )
 
 
-# Sentinel object used by _resolve_simulation() to tell the subtarget
-# "you're in zero-fill mode": loopback = True, no BRAM, data_i tied to
-# constant 0. Distinct from `None` (which means "no image, fall back
-# to coord-loopback") and from a real image list. We import the same
-# sentinel from iobeamDataSubtarget so identity comparison works
-# across modules.
 from GlasgowDataIO.IobeamControl.applet.iobeamDataSubtarget import _ZERO_FILL
 import AutomationPy.buildingblocks.utils as util
 
@@ -95,10 +89,6 @@ class DataStreamApplet(GlasgowApplet):
                             help="time for external control switch to "
                                  "actuate, in ms")
 
-    # ------------------------------------------------------------------ #
-    # Helper: pull (pin_config, sim_image, sim_image_resolution, loopback)
-    # out of the streamData.json action block, with sensible defaults.
-    # ------------------------------------------------------------------ #
     def _resolve_simulation(self):
         """
         Decide what fills `bus.data_i` for this build.
@@ -152,18 +142,11 @@ class DataStreamApplet(GlasgowApplet):
 
         is_production = is_production_config(self._config)
 
-        # Production: real PCB. No simulation, no loopback.
         if is_production:
             return pin_config, None, 0, False
 
-        # Non-production: figure out what fills data_i.
-        # `mode` is the new knob; fall back sensibly when it's absent
-        # so older configs keep working.
         sim_enabled = bool(sim_config.get("enabled", True))
         if not sim_enabled:
-            # Explicit "no simulation" with no PCB - degenerate case.
-            # Fall through to coord-loopback so the path still moves
-            # bytes, but log so it's obvious in the build output.
             mode = "loopback"
         else:
             mode = sim_config.get("mode", "image")
@@ -172,18 +155,10 @@ class DataStreamApplet(GlasgowApplet):
         sim_res = int(sim_config.get("imageResolution", 64))
 
         if mode == "image":
-            # Existing behavior: bake an image into BRAM.
             sim_image, sim_res = get_image_data(sim_config)
         elif mode == "zeros":
-            # New behavior: no BRAM, no image. The subtarget will see
-            # sim_image=None AND a marker telling it to tie data_i
-            # to 0 instead of falling through to coord-loopback. We
-            # carry that marker by passing sim_image as the special
-            # sentinel object `_ZERO_FILL`. The subtarget recognizes
-            # it and emits one comb assignment instead of a BRAM.
             sim_image = _ZERO_FILL
         elif mode == "loopback":
-            # Coord-loopback diagnostic.
             sim_image = None
         else:
             if self.logger is not None:
@@ -236,13 +211,7 @@ class DataStreamApplet(GlasgowApplet):
         self.mux_interface = iface = target.multiplexer.claim_interface(
             self, args)
 
-        # Claim FIFOs ONCE here.
         out_fifo = iface.get_out_fifo()
-        # auto_flush=False: `flush` is driven by IobeamDataSubtarget (executor
-        # flush + idle timeout).  With Glasgow's default (auto_flush=True) every
-        # FIFO drain commits a few-byte USB packet, which throttles a scan to
-        # one host transfer per FIFO-full and shows up as a DAC staircase.
-        # Depth 2048 (4 BRAM) rides out host-side scheduling jitter.
         in_fifo  = iface.get_in_fifo(depth=IN_FIFO_DEPTH, auto_flush=False)
 
         ports = iface.get_port_group(**{name: getattr(args, name) for name in BEAM_PORTS})
@@ -301,7 +270,6 @@ class DataStreamApplet(GlasgowApplet):
             self.logger.info("Synchronizing with Glasgow hardware...")
 
         cookie_val = 0x1234
-        # Format: [ID=0 (Sync), Cookie_High, Cookie_Low, Mode]
         sync_cmd = struct.pack('>BHB', 0, cookie_val, 1)
 
         await iface.write(sync_cmd)

@@ -1,16 +1,3 @@
-#-------------------------------------------------------------------------------
-# distributionDeploy_state.py
-#
-# Abstract base class for all DistributionDeploy work-states.
-# Mirrors LoadFPGAImage/workstates/loadFpgaImage_state.py.
-#
-# Concrete states either:
-#   1. Subclass executeShellCommand_state (which itself derives from this) and
-#      drive the action purely off the JSON 'commandFormat' template, OR
-#   2. Subclass this base directly and override DoWork() when the step
-#      requires custom branching, iteration, or in-process logic that can't
-#      be captured by a single shell template.
-#-------------------------------------------------------------------------------
 from abc import abstractmethod
 import copy
 import os
@@ -27,11 +14,9 @@ class distributionDeploy_state(WorkState):
 
     def __init__(self, parent):
         super(distributionDeploy_state, self).__init__(parent)
-        # populated by the thread's IntialWork() right after construction
         self._config = None
         self._logger = None
 
-    # ---- attributes assigned by the parent thread ------------------------
     @property
     def Config(self):
         return self._config
@@ -48,7 +33,6 @@ class distributionDeploy_state(WorkState):
     def Logger(self, val):
         self._logger = val
 
-    # ---- helpers used by every concrete state ----------------------------
     def aptInstallCommand(self, packages, verify):
         """Build a noninteractive, labelled package repair/install sequence."""
         apt = ("sudo -n DEBIAN_FRONTEND=noninteractive apt-get "
@@ -63,8 +47,6 @@ class distributionDeploy_state(WorkState):
             "echo \"Deployment package step failed: $label (exit $result)\" >&2; fi; "
             "return $result; }}; "
             "deploy_step sudo-credential sudo -n true && "
-            # Interrupted dpkg must be configured before apt can run. Missing
-            # dependencies may make this fail; apt repair must still get a turn.
             "{{ deploy_step dpkg-configure {configure} || "
             "echo 'dpkg configuration incomplete; attempting apt dependency repair' >&2; }} && "
             "deploy_step apt-update {apt} update && "
@@ -133,9 +115,6 @@ class distributionDeploy_state(WorkState):
         if not isinstance(stateConfig, dict):
             return stateConfig
 
-        # ${VAR} secrets stay unresolved here: they are expanded only where
-        # used (deploymentConfig, resolveEnvValue) so a credential is never
-        # copied into a command line or a log message by accident.
         resolved = copy.deepcopy(stateConfig)
         actionData = resolved.get("actionData", {})
         if not isinstance(actionData, dict):

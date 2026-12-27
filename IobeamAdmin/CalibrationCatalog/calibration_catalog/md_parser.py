@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 _ROW = re.compile(r'^(int|float)\s+(\d+)\s+(\S+)\s*(?:/\*(.*?)\*/)?\s*$')
 _AXIS = re.compile(r'^(X|Y|Z|T|R|LL):\s+(\S+)\s*(.*)$')
-_SYMBOL = re.compile(r'^[A-Z][A-Z0-9]*_[A-Za-z0-9_]+$|^[A-Z][A-Z0-9_]{2,}$')  # allow vendor mixed case, e.g. MD_8I_spare_6
+_SYMBOL = re.compile(r'^[A-Z][A-Z0-9]*_[A-Za-z0-9_]+$|^[A-Z][A-Z0-9_]{2,}$')
 _UNIT_BRACKET = re.compile(r'\[\s*([^\]]*?)\s*\]')
 _UNIT_PAREN = re.compile(r'\(\s*(um|uDeg|mm|nm)\s*\)')
 _FLAG_TOKENS = {"F", "A", "CS", "DB", "611", "ACB", "A--", "*", "NotUsed"}
@@ -29,16 +29,16 @@ _UNNAMED = {"new", "not", "out", "obsolete", "IMD"}
 class MdRow:
     file: str
     line: int
-    kind: str            # 'int' | 'float'
+    kind: str
     slot: int
-    raw: str             # value exactly as written
-    symbol: str | None   # vendor symbol (None when unnamed)
-    axis: str | None     # stage axis prefix for MD_8I_* rows
+    raw: str
+    symbol: str | None
+    axis: str | None
     description: str
-    unit: str | None     # only when the vendor wrote one
+    unit: str | None
     flags: list[str] = field(default_factory=list)
     adjustment_no: str | None = None
-    comment: str = ""    # full original comment text (for traceability)
+    comment: str = ""
 
     @property
     def value(self) -> float:
@@ -73,7 +73,7 @@ def parse_comment(comment: str) -> dict:
     if toks and toks[0] not in _UNNAMED and _SYMBOL.match(toks[0]):
         symbol = toks.pop(0)
     elif toks and toks[0] in _UNNAMED and toks[0] != "IMD":
-        pass  # keep the words as description ('new', 'not used', 'obsolete', 'out of use')
+        pass
     adj = next((f[1:] for f in flags if re.fullmatch(r"A\d+", f)), None)
     return dict(symbol=symbol, axis=axis, description=" ".join(toks).strip(),
                 unit=unit, flags=flags, adjustment_no=adj)

@@ -13,9 +13,6 @@ from glasgow_service.vacuum import (
 from glasgow_service.vacuum_device import SimulatedVacuumDevice, VacuumDevice
 
 
-# A pinned 4-pump profile (vacuumSystem.json as of 8e3d1e3): these tests check
-# controller behaviour, not the live equipment list, which changes with the
-# installation.  test_live_vacuum_profiles_are_valid covers the live files.
 CONFIG_PATH = Path(__file__).parent / "fixtures" / "vacuumSystem.4pump.json"
 LIVE_PROFILES = sorted(
     (Path(__file__).parents[2] / "GlasgowDataIO" / "Json").glob("vacuumSystem*.json"))
@@ -130,8 +127,6 @@ def test_group_name_rules_define_an_unambiguous_cascade():
     with pytest.raises(ValueError, match="first groupName must contain only"):
         VacuumConfig.model_validate(single)
 
-    # The cascade no longer depends on equipment names beyond the backing
-    # pump: a renamed turbo works as long as its groupName says where it runs.
     renamed = json.loads(CONFIG_PATH.read_text())
     renamed["VacuumPumps"][1]["name"] = "HiPaceTurbo"
     config = VacuumConfig.model_validate(renamed)
@@ -148,7 +143,7 @@ def test_sbc_gpio_uses_raspberry_pi_line_names():
     assert all(str(v).startswith("GPIO") for v in payload["SBC"]["GPIO"].values())
 
     legacy = json.loads(CONFIG_PATH.read_text())
-    legacy["SBC"]["GPIO"]["A0"] = 17          # bare BCM number still accepted
+    legacy["SBC"]["GPIO"]["A0"] = 17
     assert VacuumConfig.model_validate(legacy).sbc.gpio["A0"] == 17
 
     for value, message in [
@@ -156,7 +151,7 @@ def test_sbc_gpio_uses_raspberry_pi_line_names():
         ("GPIO1", "reserved for the HAT ID EEPROM"),
         ("GPIO28", "26 header GPIO lines"),
         ("pin 11", "Raspberry Pi GPIO name"),
-        ("GPIO27", "both use GPIO27"),          # already used by B0
+        ("GPIO27", "both use GPIO27"),
     ]:
         bad = json.loads(CONFIG_PATH.read_text())
         bad["SBC"]["GPIO"]["A0"] = value
@@ -373,14 +368,13 @@ def test_cascade_stages_follow_group_name_not_equipment_names():
             await controller.set_simulated_read("TurboVacuumPump", True)
             states = {pump.name: pump for pump in controller.status().pumps}
             assert states["UHVacuumPump_1"].power is True
-            assert states["UHVacuumPump_2"].power is False      # waits for stage 1
+            assert states["UHVacuumPump_2"].power is False
             assert states["UHVacuumPump_1"].group == "UltraHighVacuumStage1"
 
             await controller.set_simulated_read("UHVacuumPump_1", True)
             states = {pump.name: pump for pump in controller.status().pumps}
             assert states["UHVacuumPump_2"].power is True
 
-            # Losing stage 1 drops stage 2 only; turbo keeps running.
             await controller.set_simulated_read("UHVacuumPump_1", False)
             states = {pump.name: pump for pump in controller.status().pumps}
             assert states["TurboVacuumPump"].power is True
@@ -415,8 +409,6 @@ def test_manual_power_on_resumes_downstream_cascade_progression():
             states = {pump.name: pump for pump in controller.status().pumps}
             assert states["TurboVacuumPump"].power is True
 
-            # Reproduce an operator-stopped controller whose upstream pump is
-            # already powered. Re-engaging it must clear the latch.
             controller._cascade_stopped = True
             await controller.set_power("TurboVacuumPump", True)
             assert controller.status().cascade_stopped is False
@@ -492,7 +484,6 @@ def test_vacuum_system_ready_requires_every_configured_port_b_pin_high():
     assert controller.status().isVacuumSystemReady is False
     for state in controller._states.values():
         state.port_b_value = controller.config.device.voltage
-    # Fabricated or previous readings cannot make an unstarted controller ready.
     assert controller.isVacuumSystemReady is False
 
     async def scenario():
@@ -628,13 +619,13 @@ def test_direct_gpio_pump_is_ready_only_when_its_reading_reaches_threshold():
     async def scenario():
         await controller.start()
         mechanical = next(p for p in config.pumps if p.name == MECHANICAL_PUMP)
-        readings[mechanical.read] = mechanical.threshold * 5       # not reached
+        readings[mechanical.read] = mechanical.threshold * 5
         await controller.poll_once()
         state = controller.status().pumps[0]
         assert state.ready is False and state.border == "waiting"
         assert controller.status().pumps[1].power is False
 
-        readings[mechanical.read] = mechanical.threshold * 0.2     # reached
+        readings[mechanical.read] = mechanical.threshold * 0.2
         await controller.poll_once()
         state = controller.status().pumps[0]
         assert state.ready is True and state.border == "ready"
@@ -645,9 +636,9 @@ def test_direct_gpio_pump_is_ready_only_when_its_reading_reaches_threshold():
 
 
 @pytest.mark.parametrize(("factor", "ready"), [
-    (1.0, True),        # exact match
-    (0.5, True),        # lower (better vacuum)
-    (1.005, False),     # above, even though within errorRange
+    (1.0, True),
+    (0.5, True),
+    (1.005, False),
     (1.01, False),
 ])
 def test_pump_turns_green_only_on_exact_match_or_lower(factor, ready):

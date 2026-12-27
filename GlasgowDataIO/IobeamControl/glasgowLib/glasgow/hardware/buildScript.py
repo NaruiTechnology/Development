@@ -58,7 +58,6 @@ class BuildScriptUtil:
         set_io fx2_flaga  106
         set_io fx2_flagb  107
         """
-        # Validate the constraints format
         if "set_io" not in constraints:
             raise ValueError("Generated constraints are invalid - no set_io directives")
         return constraints

@@ -180,7 +180,7 @@ def test_simulated_raster_is_the_fake_adc_image_row_major():
 
     rng = DACCodeRange.from_resolution(128)
     codes = codes_of(rng)
-    expected = expected_image_samples(codes, codes)      # X is the fast axis
+    expected = expected_image_samples(codes, codes)
     assert np.array_equal(got, expected)
     assert not np.array_equal(
         got.reshape(128, 128), got.reshape(128, 128).T), "frame must not be symmetric"
@@ -245,7 +245,7 @@ def test_dac_codes_are_the_ones_the_fpga_counter_visits(resolution, bounds):
 
 def test_stop_ends_a_simulated_scan_and_keeps_the_partial_frame():
     svc = make_service()
-    req = RasterRequest(resolution=256, dwell=2, latency_bytes=512)   # many chunks
+    req = RasterRequest(resolution=256, dwell=2, latency_bytes=512)
 
     async def run():
         seen = 0
@@ -341,7 +341,7 @@ def test_zeros_and_loopback_modes(mode):
 
     if mode == "zeros":
         assert not got.any()
-    else:                                            # echoes the X DAC code
+    else:
         expected = np.asarray(codes_of(DACCodeRange.from_resolution(128)), dtype=np.uint32) << 2
         assert np.array_equal(got[0], expected.astype(np.uint16))
         assert np.array_equal(got[0], got[5])
@@ -399,9 +399,6 @@ def test_smh_profile_uses_browser_bitmap_for_simulated_reference_scans():
     req = RasterRequest(resolution=128, dwell=2, latency_bytes=4096,
                         simulation={"enabled": False}, simulation_bitmap=bitmap)
 
-    # A browser-provided bitmap is an explicit simulation source and must win
-    # over the SMH-profile rule that otherwise routes non-production scans to
-    # the FPGA for selector-control testing.
     assert svc._hardware_free(req) is True
 
 

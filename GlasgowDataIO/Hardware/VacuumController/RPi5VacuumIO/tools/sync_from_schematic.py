@@ -85,7 +85,6 @@ def fix_board(text: str, sch_nets: list[str], fields: dict,
                       lambda m: f'(net "{rename.get(m.group(1), m.group(1))}")', text)
         notes.append(f"{len(rename)} nets renamed to the schematic names (/NAME)")
 
-    # MPN / Description on footprints
     added = 0
     out, pos = [], 0
     for m in re.finditer(r'\n\t\(footprint "', text):

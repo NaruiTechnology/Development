@@ -1,27 +1,3 @@
-#-------------------------------------------------------------------------------
-# installToolchain_state.py
-#
-# Iterates over three lists in actionData and runs each as its own command:
-#
-#   aptPackages  -> sudo apt install <aptOptions> <pkg>
-#   pipxBootstrap -> bare commands run as-is (e.g. "pipx ensurepath")
-#   pipPackages  -> python3 -m pip install <pkg> [--break-system-packages]
-#
-# pip installs run inside the project venv when 'useVenv' is true and the
-# venv activate script exists, otherwise against the system Python (with
-# --break-system-packages on Ubuntu 24.04 unless explicitly disabled).
-#
-# Action data fields recognised:
-#   aptOptions               default '-y --no-install-recommends'
-#   aptPackages              list of package names
-#   pipxBootstrap            list of literal shell commands
-#   pipPackages              list of pip package specs
-#   useVenv                  bool, default True
-#   venvActivate             absolute path to <venv>/bin/activate
-#   useBreakSystemPackages   bool, default True (used only when useVenv=False
-#                            or activate script missing)
-#   stopOnError              bool, abort on first failure (default False)
-#-------------------------------------------------------------------------------
 import asyncio
 import os
 import re
@@ -55,14 +31,12 @@ class installToolchain_state(distributionDeploy_state):
             breakSys     = bool(actionData.get("useBreakSystemPackages", True))
             stopOnError  = bool(actionData.get("stopOnError", False))
 
-            # ---- decide whether the venv path is actually usable ----------
             venvOk = useVenv and venvActivate and os.path.isfile(venvActivate)
             if useVenv and not venvOk:
                 self.warn("[{}] venv activate '{}' not found; falling back to "
                           "system python."
                           .format(type(self).__name__, venvActivate))
 
-            # ---- assemble command list -----------------------------------
             commands = []
 
             invalidApt = [

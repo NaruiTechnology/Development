@@ -103,8 +103,6 @@ class Header(Panel):
         self.reconnect = QToolButton()
         self.reconnect.setAutoRaise(True)
         self.reconnect.clicked.connect(ctl.reconnect_device)
-        # native-only: the desktop app keeps the Glasgow open between scans, so
-        # the operator needs a way to hand the device back to the web stack.
         self.device_menu = QMenu(self.reconnect)
         self.act_reconnect = self.device_menu.addAction("")
         self.act_reconnect.triggered.connect(ctl.reconnect_device)
@@ -164,7 +162,6 @@ class Header(Panel):
         self.lang.setToolTip(i18n.LOCALE_NAMES[i18n.locale()])
         self.theme_sel.setCurrentIndex(max(0, self.theme_sel.findData(theme.current_name())))
         self.theme_sel.setToolTip(t(f"header.theme.{theme.current_name()}.title"))
-        # beam pill
         beam = ctl.selected_beam
         if beam in ("ebeam", "ion"):
             active = ctl.scan.phase == "running"
@@ -177,7 +174,6 @@ class Header(Panel):
             self.beam.show()
         else:
             self.beam.hide()
-        # status pill
         state = (ctl.service_status or {}).get("state", "disconnected")
         key = "header.state.adcConnecting" if ctl.adc_active else STATE_KEYS.get(state)
         self.status.setText("● " + (t(key) if key else state))
@@ -254,7 +250,6 @@ class Footer(Panel):
         self.right.setText(t("app.footer.build") + " · native desktop")
 
 
-# ---------------------------------------------------------------------------- auth dialog
 
 def user_id_value(user: Optional[dict]) -> str:
     if not user:
@@ -368,7 +363,6 @@ class AuthDialog(QDialog):
         lay.addWidget(self.form)
         self._load()
 
-    # ------------------------------------------------------------------ flow
     def _load(self):
         self.mode, self.busy, self.error = "loading", True, None
         self._render()
@@ -542,7 +536,6 @@ class AuthDialog(QDialog):
             self._render()
         run_bg(call, on_ok=ok, on_err=err)
 
-    # ------------------------------------------------------------------ view
     def _can_register(self) -> bool:
         vals = [e.text().strip() for _, e in self.reg.values()]
         return bool(self.os_login.strip() and self.site.strip() and all(vals))

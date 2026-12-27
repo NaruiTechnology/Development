@@ -28,7 +28,6 @@ def secrets_file(tmp_path, monkeypatch):
     return path
 
 
-# -- shared cases (the TypeScript implementation runs the same file) ---------
 @pytest.mark.parametrize("case", CASES["parse"])
 def test_parse_cases(case):
     assert secretstore.parse_env(case["text"]) == case["values"]
@@ -62,7 +61,6 @@ def test_bash_sources_the_file_to_the_same_values(secrets_file):
     assert output.decode("utf-8").split("\0")[:-1] == list(values.values())
 
 
-# -- resolution order ------------------------------------------------------
 def test_environment_beats_file_reference_beats_secrets_file(secrets_file, tmp_path, monkeypatch):
     secretstore.write({"T_PW": "from-file"})
     assert secretstore.get("T_PW") == "from-file"
@@ -88,7 +86,6 @@ def test_lenient_modes(secrets_file):
     assert secretstore.missing({"a": "${T_NONE}", "b": "${T_OPT:-}"}) == ["T_NONE"]
 
 
-# -- file safety -----------------------------------------------------------
 def test_permissions_and_comment_preservation(secrets_file):
     secretstore.write({"A": "1"})
     with open(secrets_file, "a", encoding="utf-8") as handle:
@@ -121,7 +118,6 @@ def test_default_location_is_outside_any_checkout(monkeypatch, tmp_path):
     assert secretstore.default_secrets_path() == str(tmp_path / "iobeam" / "secrets.env")
 
 
-# -- migration ---------------------------------------------------------------
 def old_tree(root):
     ftp = {"enabled": True, "host": "203.0.113.5", "username": "ftp-user",
            "password": "ftp-pass", "folder": "/upload"}
@@ -148,7 +144,7 @@ def test_harvest_maps_every_credential_to_its_variable(tmp_path):
         "IOBEAM_ADMIN_CONFIG_DB_HOST": "203.0.113.9", "IOBEAM_ADMIN_CONFIG_DB_USER": "cfg-user",
         "IOBEAM_ADMIN_CONFIG_DB_PASSWORD": "cfg-pass",
         "IOBEAM_ADMIN_DB_HOST": "localhost", "IOBEAM_ADMIN_DB_USER": "app",
-        "IOBEAM_ADMIN_DB_PASSWORD": "app-pass",  # the JSON wins over the old .env
+        "IOBEAM_ADMIN_DB_PASSWORD": "app-pass",
         "GLASGOW_TOKEN": "tok",
     }
 
@@ -174,7 +170,7 @@ def test_cli_harvest_from_an_older_installation(tmp_path, secrets_file):
     old_tree(tmp_path)
     result = run_cli("harvest", "--root", str(tmp_path))
     assert result.returncode == 0, result.stderr
-    assert "ftp-pass" not in result.stdout  # values are masked
+    assert "ftp-pass" not in result.stdout
     assert secretstore.read_file()["IOBEAM_FTP_PASSWORD"] == "ftp-pass"
 
 
@@ -187,10 +183,9 @@ def test_cli_init_from_prepared_file_needs_no_questions(tmp_path, secrets_file):
     assert "s3cret" not in result.stdout + result.stderr
     values = secretstore.read_file()
     assert values["IOBEAM_ADMIN_CONFIG_DB_PASSWORD"] == "s3cret value"
-    assert len(values["GLASGOW_TOKEN"]) == 64           # generated
-    assert values["IOBEAM_ADMIN_DB_PASSWORD"]            # generated
-    assert "IOBEAM_FTP_PASSWORD" not in values           # empty seed lines are ignored
-    # Re-running keeps generated values.
+    assert len(values["GLASGOW_TOKEN"]) == 64
+    assert values["IOBEAM_ADMIN_DB_PASSWORD"]
+    assert "IOBEAM_FTP_PASSWORD" not in values
     token = values["GLASGOW_TOKEN"]
     assert run_cli("init", "--no-prompt").returncode == 0
     assert secretstore.read_file()["GLASGOW_TOKEN"] == token
@@ -294,17 +289,16 @@ def test_provision_order_and_prompt(secrets_file):
         harvested={"IOBEAM_ADMIN_CONFIG_DB_HOST": "harvested-host", "SMTP_PASSWORD": "smtp"},
         environ={"IOBEAM_ADMIN_CONFIG_DB_USER": "env-user"}, ask=ask)
     values = secretstore.read_file()
-    assert values["IOBEAM_FTP_HOST"] == "seed-host"            # seed replaces stored
-    assert values["IOBEAM_FTP_USER"] == "kept"                 # stored kept
+    assert values["IOBEAM_FTP_HOST"] == "seed-host"
+    assert values["IOBEAM_FTP_USER"] == "kept"
     assert values["IOBEAM_ADMIN_CONFIG_DB_USER"] == "env-user"
     assert values["IOBEAM_ADMIN_CONFIG_DB_HOST"] == "harvested-host"
     assert values["IOBEAM_ADMIN_CONFIG_DB_PASSWORD"] == "typed"
-    assert values["SMTP_PASSWORD"] == "smtp"                   # extras carried over
+    assert values["SMTP_PASSWORD"] == "smtp"
     assert "GLASGOW_TOKEN" not in asked and "IOBEAM_FTP_USER" not in asked
     assert result.missing == []
 
 
-# -- repository guard --------------------------------------------------------
 def test_repository_contains_no_literal_credentials():
     assert secretstore.scan_tree(str(DEVELOPMENT)) == []
 

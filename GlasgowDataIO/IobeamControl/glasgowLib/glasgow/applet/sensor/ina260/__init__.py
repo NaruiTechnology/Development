@@ -1,5 +1,3 @@
-# Ref: http://www.ti.com/lit/ds/symlink/ina260.pdf
-# Accession: G00043
 
 import logging
 import asyncio
@@ -9,14 +7,14 @@ from ... import *
 from ...interface.i2c_initiator import I2CInitiatorApplet
 
 
-REG_CONFIG      = 0x00 # 16-bit rw
-REG_CURRENT     = 0x01 # 16-bit signed ro
-REG_VOLTAGE     = 0x02 # 16-bit unsigned ro
-REG_POWER       = 0x03 # 16-bit unsigned ro
-REG_ALERT_MASK  = 0x06 # 16-bit rw
-REG_ALERT_LIMIT = 0x07 # 16-bit rw
-REG_VENDOR_ID   = 0xFE # 16-bit ro
-REG_PRODUCT_ID  = 0xFF # 16-bit ro
+REG_CONFIG      = 0x00
+REG_CURRENT     = 0x01
+REG_VOLTAGE     = 0x02
+REG_POWER       = 0x03
+REG_ALERT_MASK  = 0x06
+REG_ALERT_LIMIT = 0x07
+REG_VENDOR_ID   = 0xFE
+REG_PRODUCT_ID  = 0xFF
 
 REG_VALUE_VENDOR_ID  = 0x5449
 REG_VALUE_PRODUCT_ID = 0x2270

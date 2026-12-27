@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 import json
 import os
 from collections import OrderedDict
@@ -31,7 +30,7 @@ class AutomationConfig(object):
         else:
             jsonString = source
         decoder = JSONDecoder(object_hook=OrderedDict)
-        self.__dict__ = decoder.decode(jsonString)  # json.loads(jsonString)
+        self.__dict__ = decoder.decode(jsonString)
         self._jsonFile = source
 
     def __getitem__(self, key):
@@ -78,7 +77,6 @@ class AutomationConfig(object):
                 yield node[x]
 
     def __str__(self):
-        #return json.dumps(self, default=lambda x: x.__dict__, sort_keys=False, indent=4)
         dic = OrderedDict()
         for k, v in self.__dict__.items():
             if not k.startswith('_'):
@@ -89,4 +87,3 @@ class AutomationConfig(object):
         if self._jsonFile is not None:
             with open(self._jsonFile, 'w') as f:
                 f.write(str(self))
-

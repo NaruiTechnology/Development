@@ -1,54 +1,6 @@
-# Ref: ARM7TDMI-S Revision: r4p3 Technical Reference Manual
-# Document Number: DDI 0234B
-# Accession: G00093
 
-# Ref: ARM7TDMI-S Errata List
-# Document number: FR002-PRDC-002719 7.0
-# Accession: G00095
 
-# Things you wish ARM told you about this core (more explicitly or at all):
-#  * The bit order in the scan chain 1 is backwards. This is technically documented (read p. 5-34
-#    _very carefully_), but not in a way that anybody would notice.
-#  * The bit order in the data field of the scan chain 2 is documented backwards, but is not.
-#  * If you interrupt the core with DBGRQ, you have to drop DBGRQ before it'll do anything.
-#  * DBGACK can be set without DBGRQ. It is because DBGACK does a double duty as the signal that
-#    causes the peripherals to ignore side effectful memory accesses while debugging. They tell you
-#    to make your debugger set it while performing memory accesses.
-#  * ... except that you do want peripherals to be manipulatable by your debugger, so sometimes
-#    you don't actually want to do that. Also goddess knows whether any given peripheral does
-#    anything different with DBGACK asserted and if yes then what the semantics of it is.
-#  * The documentation says you can set bit 33 (DBGBREAK) on loads/stores. This is false. You have
-#    to set it on the preceding instruction (usually a nop). It does technically say that DBGBREAK
-#    is pipeline on top of page 5-41 but in a very confusing way.
-#  * Be careful when running `LDR R0, [R0]`. Since you are putting data on the data bus, and not
-#    directly into the register, the address in R0 still influences the result: if it's unaligned,
-#    the data will be transposed bytewise.
-#  * The debug entry latency, when measured, appears to be one lower than the documented value.
-#    OpenOCD also uses the lower value, without explanation why.
-#  * The documentation states that the debug status register allows "synchronized versions of DBGRQ
-#    and DBGACK to be read", but this is misleading. What it actually does is lets you read DBGRQ
-#    externally asserted to the core, and DBGACK asserted by the core. Conversely, the control
-#    register allows asserting DBGACK to the peripherals without it being reflected in the debug
-#    status register. (Conceptually, these registers cut into the wires for DBGRQ/DBGACK.)
-#  * Halt on DBGRQ is completely broken on ARM7TDMI due to extensive errata. You have to use
-#    a breakpoint configured to activate on any instruction fetch instead.
-#    (ARM7TDMI-S Errata List §4.7.4)
 
-# Some design choices in this applet:
-#  * The gateware handles all JTAG interfacing with the DUT. It presents a high-level(ish)
-#    interface to the software, allowing it to read/write EICE registers as well as shift data
-#    in and out of the CPU data bus. It can also poll EICE debug status register for readiness.
-#  * The command/response protocol of the gateware is optimized for bulk memory reads/writes, with
-#    the goal being multi-MB/s throughput with little host-side CPU load. For this reason,
-#    the gateware handles the CPU data bus bit order transformation, and all communication is
-#    done in easy to manipulate chunks: 1 or 1+4 byte commands, and 4 byte responses. Responses
-#    can be read into a Python `array` (and e.g. endian-swapped, etc) without ever iterating
-#    individual words in a Python loop.
-#  * The ARM7TDMI context is only 37 words. Since the main factor impacting debugging experience
-#    is latency, and fetching a small amount of architectural state has the ~same latency (within
-#    a few ms) as all of it, we always fetch all of it. (This happens because we can read out all
-#    of the architectural state within a single USB roundtrip.) This also saves us latency later,
-#    since GDB can examine all state without any USB communications.
 
 import sys
 import array
@@ -92,7 +44,7 @@ class DebugARM7Opcode(enum.Enum, shape=3):
 
     RESTART  = 0b101
     POLL_ACK = 0b110
-    CANCEL   = 0b100 # (does nothing unless sent directly after POLL_ACK)
+    CANCEL   = 0b100
 
     GET_ID   = 0b111
 
@@ -201,7 +153,7 @@ class DebugARM7Sequencer(wiring.Component):
 
             with m.State("Set DR SCAN_N"):
                 with probe_command(jtag_probe.Command.SetDR, chain):
-                    m.next = "Run command" # restart command
+                    m.next = "Run command"
 
             with m.State("Set IR INTEST"):
                 with probe_command(jtag_probe.Command.SetIR, IR_INTEST):
@@ -220,7 +172,7 @@ class DebugARM7Sequencer(wiring.Component):
                             m.next = "Run test"
 
                     with m.Case(DebugARM7Opcode.POLL_ACK):
-                        jtag_data = Cat(C(0, 32), C(1, 5), 0) # debug status register
+                        jtag_data = Cat(C(0, 32), C(1, 5), 0)
                         with probe_command(jtag_probe.Command.SetDR, jtag_data):
                             m.next = "Poll for TRANS[1] & DBGACK"
 
@@ -235,25 +187,19 @@ class DebugARM7Sequencer(wiring.Component):
                             m.next = "Run test"
 
             with m.State("Get register value"):
-                jtag_data = Cat(C(0, 32), C(1, 5), 0) # register with no read side effects
+                jtag_data = Cat(C(0, 32), C(1, 5), 0)
                 with probe_command(jtag_probe.Command.GetDR, jtag_data):
                     m.next = "Send data"
 
             with m.State("Poll for TRANS[1] & DBGACK"):
-                jtag_data = Cat(C(0, 32), C(1, 5), 0) # debug status register
+                jtag_data = Cat(C(0, 32), C(1, 5), 0)
                 with probe_command(jtag_probe.Command.GetDR, jtag_data):
                     m.next = "Check for TRANS[1] & DBGACK"
 
             with m.State("Check for TRANS[1] & DBGACK"):
                 with m.If(probe_o_buffered.valid):
-                    # The only way to determine whether the memory access has completed is
-                    # to examine the state of both TRANS[1:0] and DBGACK. When both are HIGH,
-                    # the access has completed.
                     dbgsta = probe_o_buffered.p.data
                     completed = dbgsta[3] & dbgsta[0]
-                    # Certain polls are cancellable by queueing another command. Such polls
-                    # always return a response (on both completion and cancellation), unlike
-                    # normal polls which do not.
                     cancellable = header[0]
                     cancelled = self.i_stream.valid & \
                         (self.i_stream.payload[5:] == DebugARM7Opcode.CANCEL)
@@ -346,7 +292,6 @@ class DebugARM7Transaction:
 
     @property
     def results(self):
-        # Useful for reading out all results of a single sequential memory read.
         return self._results
 
     @contextlib.contextmanager
@@ -391,9 +336,6 @@ class DebugARM7Transaction:
             value = int(value)
         if addr in (EICE_Reg.W0_ADDR_MSK, EICE_Reg.W0_DATA_MSK, EICE_Reg.W0_CTRL_MSK,
                     EICE_Reg.W1_ADDR_MSK, EICE_Reg.W1_DATA_MSK, EICE_Reg.W1_CTRL_MSK):
-            # Invert mask values. In this debug macrocell, a 1 bit in a certain position means
-            # that the corresponding value is don't-care, and 0 means it must match. This is
-            # inconvenient, especially for control values which are mostly don't-care; invert them.
             value = value ^ 0xffffffff
         self._log("eice_set(%2d, %08x)", addr, value)
         self._cmd(DebugARM7Opcode.SET_REG, addr, value)
@@ -401,10 +343,10 @@ class DebugARM7Transaction:
     def watchpt_fetch_addr(self, unit, address, width):
         assert unit in (0, 1)
         match width:
-            case 4: size = 0b10 # word
-            case 2: size = 0b01 # halfword
+            case 4: size = 0b10
+            case 2: size = 0b01
             case _: assert False
-        self.eice_set(EICE_Reg.Wx_CTRL_VAL(unit), 0) # disable first
+        self.eice_set(EICE_Reg.Wx_CTRL_VAL(unit), 0)
         self.eice_set(EICE_Reg.Wx_ADDR_MSK(unit), 0xffffffff & ~(width - 1))
         self.eice_set(EICE_Reg.Wx_ADDR_VAL(unit), address)
         self.eice_set(EICE_Reg.Wx_DATA_MSK(unit), 0)
@@ -418,7 +360,7 @@ class DebugARM7Transaction:
             case 4: data = pattern
             case 2: data = (pattern << 16) | (pattern & 0xffff)
             case _: assert False
-        self.eice_set(EICE_Reg.Wx_CTRL_VAL(unit), 0) # disable first
+        self.eice_set(EICE_Reg.Wx_CTRL_VAL(unit), 0)
         self.eice_set(EICE_Reg.Wx_ADDR_MSK(unit), 0)
         self.eice_set(EICE_Reg.Wx_ADDR_VAL(unit), 0)
         self.eice_set(EICE_Reg.Wx_DATA_MSK(unit), 0xffffffff)
@@ -428,20 +370,17 @@ class DebugARM7Transaction:
 
     def watchpt_step(self, address, width):
         match width:
-            case 4: size = 0b10 # word
-            case 2: size = 0b01 # halfword
+            case 4: size = 0b10
+            case 2: size = 0b01
             case _: assert False
-        self.eice_set(EICE_Reg.W1_CTRL_VAL, 0) # disable first
+        self.eice_set(EICE_Reg.W1_CTRL_VAL, 0)
         self.eice_set(EICE_Reg.W0_CTRL_VAL, 0)
-        # configure watchpoint 1 to match only on the instruction address
         self.eice_set(EICE_Reg.W1_ADDR_MSK, 0xffffffff & ~(width - 1))
         self.eice_set(EICE_Reg.W1_ADDR_VAL, address)
         self.eice_set(EICE_Reg.W1_DATA_MSK, 0)
         self.eice_set(EICE_Reg.W1_DATA_VAL, 0)
         self.eice_set(EICE_Reg.W1_CTRL_MSK, PROT=0b01, SIZE=0b11)
-        self.eice_set(EICE_Reg.W1_CTRL_VAL, PROT=0b00, SIZE=size) # must not be enabled!
-        # configure watchpoint 0 to invert output of watchpoint 1, thus matching on every
-        # instruction but one at the given address
+        self.eice_set(EICE_Reg.W1_CTRL_VAL, PROT=0b00, SIZE=size)
         self.eice_set(EICE_Reg.W0_ADDR_MSK, 0)
         self.eice_set(EICE_Reg.W0_DATA_MSK, 0)
         self.eice_set(EICE_Reg.W0_CTRL_MSK, RANGE=1)
@@ -460,7 +399,7 @@ class DebugARM7Transaction:
         self._cmd(DebugARM7Opcode.RESTART)
 
     def _a_exec(self, insn, *, sys=0):
-        assert sys in (0, 1) # note: `sys` applies for the *next* instruction after `insn`
+        assert sys in (0, 1)
         self._log("a_exec(%08x,%d)", insn, sys)
         self._cmd(DebugARM7Opcode.PUT_BUS, sys, insn)
 
@@ -485,150 +424,150 @@ class DebugARM7Transaction:
         return self._ret(count)
 
     def _a_ld_st_sys(self, insn):
-        self._a_exec(A_MOV(8, 8))                   # nop
-        self._a_exec(A_MOV(8, 8), sys=1)            # nop
-        self._a_exec(insn)                          # <insn>
-        self._restart()                             # <restart>
-        self.eice_poll()                            # <poll ack>
-        self._a_exec(A_MOV(8, 8))                   # nop
+        self._a_exec(A_MOV(8, 8))
+        self._a_exec(A_MOV(8, 8), sys=1)
+        self._a_exec(insn)
+        self._restart()
+        self.eice_poll()
+        self._a_exec(A_MOV(8, 8))
 
     def t_str(self, rt):
         with self._log_group("t_str(r%d) -> 1", rt):
-            self._t_exec(T_STR(rt, 0))              # str rt, [r0]
-            self._t_exec(T_MOV(8, 8))               # nop
-            self._t_exec(T_MOV(8, 8))               # nop
-            return self._store()                    # <store rt>
+            self._t_exec(T_STR(rt, 0))
+            self._t_exec(T_MOV(8, 8))
+            self._t_exec(T_MOV(8, 8))
+            return self._store()
 
     def a_str(self, rt):
         with self._log_group("a_str(r%d) -> 1", rt):
-            self._a_exec(A_STR(rt, 0))              # str rt, [r0]
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            return self._store()                    # <store rt>
+            self._a_exec(A_STR(rt, 0))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            return self._store()
 
     def a_stm(self, rn, mask, *, w=0):
         with self._log_group("a_stm(r%d%s, {%04x}) -> [%d]", rn, "!" if w else "",
                 mask, mask.bit_count()):
-            self._a_exec(A_STM(rn, mask, w=w))      # stm rn{w}, {mask}
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            return self._store(mask.bit_count())    # <store mask>
+            self._a_exec(A_STM(rn, mask, w=w))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            return self._store(mask.bit_count())
 
     def t_ldr(self, rt, imm32):
         with self._log_group("t_ldr(r%d, #%08x)", rt, imm32):
-            self._t_exec(T_LDR_LIT(rt, 0))          # ldr rt, [pc, #0]
-            self._t_exec(T_MOV(8, 8))               # nop
-            self._t_exec(T_MOV(8, 8))               # nop
-            self._load(imm32)                       # <load imm32>
-            self._t_exec(T_MOV(8, 8))               # nop
+            self._t_exec(T_LDR_LIT(rt, 0))
+            self._t_exec(T_MOV(8, 8))
+            self._t_exec(T_MOV(8, 8))
+            self._load(imm32)
+            self._t_exec(T_MOV(8, 8))
 
     def a_ldr(self, rt, imm32):
         with self._log_group("a_ldr(r%d, #%08x)", rt, imm32):
-            self._a_exec(A_LDR(rt, 15, 0))          # ldr rt, [pc, #0]
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._load(imm32)                       # <load imm32>
-            self._a_exec(A_MOV(8, 8))               # nop
+            self._a_exec(A_LDR(rt, 15, 0))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            self._load(imm32)
+            self._a_exec(A_MOV(8, 8))
 
     def a_ldm(self, rn, mask, regs, *, w=0):
         with self._log_group("a_ldm(r%d%s, {%04x}, [%s])", rn, "!" if w else "",
                 mask, ", ".join(f"{r:08x}" for r in regs)):
-            self._a_exec(A_LDM(rn, mask, w=w))      # ldm rn{w}, {mask}
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._load(*regs)                       # <load regs>
-            self._a_exec(A_MOV(8, 8))               # nop
+            self._a_exec(A_LDM(rn, mask, w=w))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            self._load(*regs)
+            self._a_exec(A_MOV(8, 8))
 
     def a_stm_sys(self, rn, mask, *, w=0):
         with self._log_group("a_stm_sys(r%d%s, {%04x})", rn, "!" if w else "", mask):
-            self._a_ld_st_sys(A_STM(rn, mask, w=w)) # stm rn{w}, {mask}
+            self._a_ld_st_sys(A_STM(rn, mask, w=w))
 
     def a_strh_sys(self, rt, rn, imm=0, *, p=0, w=0):
         with self._log_group("a_strh_sys(r%d%s, r%d, #%x)", rt, "!" if w else "", rn, imm):
-            self._a_ld_st_sys(A_STRH(rt, rn, imm, p=p, w=w))    # strh rt, [rn], +#imm
+            self._a_ld_st_sys(A_STRH(rt, rn, imm, p=p, w=w))
 
     def a_strb_sys(self, rt, rn, imm=0, *, p=0, w=0):
         with self._log_group("a_strb_sys(r%d%s, r%d, #%x)", rt, "!" if w else "", rn, imm):
-            self._a_ld_st_sys(A_STRB(rt, rn, imm, p=p, w=w))    # strb rt, [rn], +#imm
+            self._a_ld_st_sys(A_STRB(rt, rn, imm, p=p, w=w))
 
     def a_ldm_sys(self, rn, mask, *, w=0):
         with self._log_group("a_ldm_sys(r%d%s, {%04x})", rn, "!" if w else "", mask):
-            self._a_ld_st_sys(A_LDM(rn, mask, w=w)) # ldm rn{w}, {mask}
+            self._a_ld_st_sys(A_LDM(rn, mask, w=w))
 
     def a_ldrh_sys(self, rt, rn, imm=0, *, p=0, w=0):
         with self._log_group("a_ldrh_sys(r%d%s, r%d, #%x)", rt, "!" if w else "", rn, imm):
-            self._a_ld_st_sys(A_LDRH(rt, rn, imm, p=p, w=w))    # ldrh rt, [rn], +#imm
+            self._a_ld_st_sys(A_LDRH(rt, rn, imm, p=p, w=w))
 
     def a_ldrb_sys(self, rt, rn, imm=0, *, p=0, w=0):
         with self._log_group("a_ldrb_sys(r%d%s, r%d, #%x)", rt, "!" if w else "", rn, imm):
-            self._a_ld_st_sys(A_LDRB(rt, rn, imm, p=p, w=w))    # ldrb rt, [rn], +#imm
+            self._a_ld_st_sys(A_LDRB(rt, rn, imm, p=p, w=w))
 
     def a_mrs_cpsr(self, rd):
         with self._log_group("a_mrs_cpsr(r%d) -> 1", rd):
-            self._a_exec(A_MRS(rd, 0))              # mrs rd, cpsr
+            self._a_exec(A_MRS(rd, 0))
 
     def a_mrs_spsr(self, rd):
         with self._log_group("a_mrs_spsr(r%d) -> 1", rd):
-            self._a_exec(A_MRS(rd, 1))              # mrs rd, spsr
+            self._a_exec(A_MRS(rd, 1))
 
     def a_msr_cpsr_c(self, imm):
         assert imm in range(0x100)
         with self._log_group("a_msr_cpsr_c(#%02x)", imm):
-            self._a_exec(A_MSR_LIT(0, 0x1, imm))    # msr cpsr_c, #imm
+            self._a_exec(A_MSR_LIT(0, 0x1, imm))
 
     def a_msr_cpsr_fsxc(self, rn):
         with self._log_group("a_msr_cpsr_fsxc(r%d)", rn):
-            self._a_exec(A_MSR_REG(0, 0xf, rn))     # msr cpsr_fsxc, rn
+            self._a_exec(A_MSR_REG(0, 0xf, rn))
 
     def a_msr_spsr_fsxc(self, rn):
         with self._log_group("a_msr_spsr_fsxc(r%d)", rn):
-            self._a_exec(A_MSR_REG(1, 0xf, rn))     # msr spsr_fsxc, rn
+            self._a_exec(A_MSR_REG(1, 0xf, rn))
 
     def t_dbg_enter(self):
         with self._log_group("t_dbg_enter() -> r0, pc"):
-            r0 = self.t_str(0)                      # str r0, <r0> [3 insns]
-            self._t_exec(T_MOV(0, 15))              # mov r0, pc
-            pc = self.t_str(0)                      # str r0, <pc>
-            self._t_exec(T_EOR(0, 0))               # eor r0, r0
-            self._t_exec(T_BX(0))                   # bx  r0
-            self._t_exec(T_MOV(8, 8))               # nop
-            self._t_exec(T_MOV(8, 8))               # nop
+            r0 = self.t_str(0)
+            self._t_exec(T_MOV(0, 15))
+            pc = self.t_str(0)
+            self._t_exec(T_EOR(0, 0))
+            self._t_exec(T_BX(0))
+            self._t_exec(T_MOV(8, 8))
+            self._t_exec(T_MOV(8, 8))
             return r0, lazy(lambda: pc
-                - 3 * 2  # `mov r0, pc` has 3 instructions before it
-                - 4)     # reading PC in Thumb state returns PC+4
+                - 3 * 2
+                - 4)
 
     def a_dbg_enter(self):
         with self._log_group("a_dbg_enter() -> r0, pc"):
-            r0 = self.a_str(0)                      # str r0, <r0> [3 insns]
-            self._a_exec(A_MOV(0, 15))              # mov r0, pc
-            pc = self.a_str(0)                      # str r0, <pc>
+            r0 = self.a_str(0)
+            self._a_exec(A_MOV(0, 15))
+            pc = self.a_str(0)
             return r0, lazy(lambda: pc
-                - 3 * 4  # `mov r0, pc` has 3 instructions before it
-                - 8)     # reading PC in ARM state returns PC+8
+                - 3 * 4
+                - 8)
 
     def t_dbg_exit(self, r0, pc):
         with self._log_group("t_dbg_exit(r0=%08x, pc=%08x)", r0, pc):
-            self.a_ldr(0, pc | 1)                   # ldr r0, <pc | 1>
-            self._a_exec(A_BX(0))                   # bx  r0
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            self.t_ldr(0, r0)                       # ldr r0, <r0>
-            self._t_exec(T_MOV(8, 8))               # nop
-            self._t_exec(T_MOV(8, 8), sys=1)        # nop
-            self._t_exec(T_B(-7))                   # b   <back to r0>
-            self._restart()                         # <restart>
+            self.a_ldr(0, pc | 1)
+            self._a_exec(A_BX(0))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            self.t_ldr(0, r0)
+            self._t_exec(T_MOV(8, 8))
+            self._t_exec(T_MOV(8, 8), sys=1)
+            self._t_exec(T_B(-7))
+            self._restart()
 
     def a_dbg_exit(self, r0, pc):
         with self._log_group("a_dbg_exit(r0=%08x, pc=%08x)", r0, pc):
-            self.a_ldr(0, pc)                       # ldr r0, <pc>
-            self._a_exec(A_MOV(15, 0))              # mov pc, r0
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8))               # nop
-            self.a_ldr(0, r0)                       # ldr r0, <r0>
-            self._a_exec(A_MOV(8, 8))               # nop
-            self._a_exec(A_MOV(8, 8), sys=1)        # nop
-            self._a_exec(A_B(-7))                   # b   <back to r0>
-            self._restart()                         # <restart>
+            self.a_ldr(0, pc)
+            self._a_exec(A_MOV(15, 0))
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8))
+            self.a_ldr(0, r0)
+            self._a_exec(A_MOV(8, 8))
+            self._a_exec(A_MOV(8, 8), sys=1)
+            self._a_exec(A_B(-7))
+            self._restart()
 
 
 @dataclass
@@ -682,7 +621,7 @@ class DebugARM7Context:
         try:
             mode = self.__getattribute__("cpsr") & 0x1f
         except AttributeError:
-            mode = 0 # context is being constructed
+            mode = 0
         match name, mode:
             case "r8",   0b10001: self.r8_fiq   = int(value)
             case "r8",   _:       self.r8_usr   = int(value)
@@ -770,7 +709,7 @@ class DebugARM7Interface(GDBRemote):
         assert endian in ("big", "little")
         self._endian   = endian
         self._context  = None
-        self._breakpts = {} # {(address, kind): saved_code}
+        self._breakpts = {}
 
     def _log(self, message, *args):
         self._logger.log(self._level, "ARM7: " + message, *args)
@@ -812,30 +751,18 @@ class DebugARM7Interface(GDBRemote):
     def _is_halted(self):
         return self._context is not None
 
-    # Unlike all other functions in this file, this one can be cancelled without losing sync
-    # with the gateware. This makes the implementation extremely complex.
     async def _debug_wait(self):
         self._log("debug wait")
-        # first, make sure the command buffer is empty.
         await self._pipe.flush()
-        # submit a cancellable wait; this is not a cancellation point due to the flush above.
         await self._exec([(DebugARM7Opcode.POLL_ACK.value << 5) | 1])
-        # this command will always return a response; start a task to read it.
         result_task = asyncio.create_task(self._read(1))
-        # the next try..finally statement is where cancellation is actually allowed to occur.
         try:
-            # wait for a response, without letting the read task itself be cancelled.
             await asyncio.shield(result_task)
         except asyncio.CancelledError:
-            # if *this* task was cancelled, send the cancel opcode to interrupt the gateware.
             self._log("  cancel")
             await self._pipe.send([DebugARM7Opcode.CANCEL.value << 5])
             await self._pipe.flush()
-            # either way, wait for the result anyway. note that this function isn't safe to cancel
-            # twice, which doesn't happen with GDBRemote but may happen otherwise. if the following
-            # wait doesn't complete, the command/response stream could desynchronize.
             await asyncio.shield(result_task)
-            # continue cancellation
             raise
 
     async def _debug_request(self, use_dbgrq=False):
@@ -854,7 +781,7 @@ class DebugARM7Interface(GDBRemote):
                 old_w0_ctrl_msk = txn.eice_get(EICE_Reg.W0_CTRL_MSK)
                 old_w0_addr_msk = txn.eice_get(EICE_Reg.W0_ADDR_MSK)
                 old_w0_data_msk = txn.eice_get(EICE_Reg.W0_DATA_MSK)
-                txn.eice_set(EICE_Reg.W0_CTRL_VAL, 0) # disable first
+                txn.eice_set(EICE_Reg.W0_CTRL_VAL, 0)
                 txn.eice_set(EICE_Reg.W0_ADDR_MSK, 0)
                 txn.eice_set(EICE_Reg.W0_DATA_MSK, 0)
                 txn.eice_set(EICE_Reg.W0_CTRL_MSK, PROT=0b01)
@@ -874,10 +801,7 @@ class DebugARM7Interface(GDBRemote):
         if not dbgsta.DBGACK:
             raise DebugARM7Error("core failed to halt")
         async with self.queue() as txn:
-            # set DBGACK to indicate to the rest of the system that we are in debug mode, and
-            # disable interrupts to avoid system speed instructions entering a trap
             txn.eice_set(EICE_Reg.DBGCTL, DBGRQ=0, DBGACK=1, INTDIS=1)
-            # get R0, R15, CPSR
             if dbgsta.TBIT:
                 r0, r15 = txn.t_dbg_enter()
                 r15_adj = 2 * 2 if is_dbgrq else 3 * 2
@@ -885,31 +809,24 @@ class DebugARM7Interface(GDBRemote):
                 r0, r15 = txn.a_dbg_enter()
                 r15_adj = 2 * 4 if is_dbgrq else 3 * 4
             txn.a_mrs_cpsr(0)
-            cpsr = txn.a_str(0) # with T bit cleared
-            # get User/System mode registers
+            cpsr = txn.a_str(0)
             txn.a_msr_cpsr_c(0xc0 | M_sys)
             regs_sys = txn.a_stm(0, 0x7ffe)
-            # get FIQ mode registers
             txn.a_msr_cpsr_c(0xc0 | M_fiq)
             txn.a_mrs_spsr(1)
             regs_fiq = txn.a_stm(0, 0x7f02)
-            # get IRQ mode registers
             txn.a_msr_cpsr_c(0xc0 | M_irq)
             txn.a_mrs_spsr(1)
             regs_irq = txn.a_stm(0, 0x6002)
-            # get Supervisor mode registers
             txn.a_msr_cpsr_c(0xc0 | M_svc)
             txn.a_mrs_spsr(1)
             regs_svc = txn.a_stm(0, 0x6002)
-            # get Abort mode registers
             txn.a_msr_cpsr_c(0xc0 | M_abt)
             txn.a_mrs_spsr(1)
             regs_abt = txn.a_stm(0, 0x6002)
-            # get Undefined mode registers
             txn.a_msr_cpsr_c(0xc0 | M_und)
             txn.a_mrs_spsr(1)
             regs_und = txn.a_stm(0, 0x6002)
-            # restore CPSR
             txn.a_msr_cpsr_fsxc(0)
         self._context = DebugARM7Context(
             int(cpsr) | (0x20 if dbgsta.TBIT else 0),
@@ -932,30 +849,24 @@ class DebugARM7Interface(GDBRemote):
                 self._log("  %s", line)
         async with self.queue() as txn:
             ctx = self._context
-            # set Undefined mode registers
             txn.a_msr_cpsr_c(0xc0 | M_und)
             txn.a_ldm(0, 0x6001, [ctx.spsr_und, ctx.r13_und, ctx.r14_und])
             txn.a_msr_spsr_fsxc(0)
-            # set Abort mode registers
             txn.a_msr_cpsr_c(0xc0 | M_abt)
             txn.a_ldm(0, 0x6001, [ctx.spsr_abt, ctx.r13_abt, ctx.r14_abt])
             txn.a_msr_spsr_fsxc(0)
-            # set Supervisor mode registers
             txn.a_msr_cpsr_c(0xc0 | M_svc)
             txn.a_ldm(0, 0x6001, [ctx.spsr_svc, ctx.r13_svc, ctx.r14_svc])
             txn.a_msr_spsr_fsxc(0)
-            # set IRQ mode registers
             txn.a_msr_cpsr_c(0xc0 | M_irq)
             txn.a_ldm(0, 0x6001, [ctx.spsr_irq, ctx.r13_irq, ctx.r14_irq])
             txn.a_msr_spsr_fsxc(0)
-            # set FIQ mode registers
             txn.a_msr_cpsr_c(0xc0 | M_fiq)
             txn.a_ldm(0, 0x7f01, [
                 ctx.spsr_fiq, ctx.r8_fiq,  ctx.r9_fiq,  ctx.r10_fiq,
                 ctx.r11_fiq,  ctx.r12_fiq, ctx.r13_fiq, ctx.r14_fiq
             ])
             txn.a_msr_spsr_fsxc(0)
-            # set User/System mode registers
             txn.a_msr_cpsr_c(0xc0 | M_sys)
             txn.a_ldm(0, 0x7ffe, [
                 ctx.r1,      ctx.r2,      ctx.r3,      ctx.r4,
@@ -963,20 +874,13 @@ class DebugARM7Interface(GDBRemote):
                 ctx.r9_usr,  ctx.r10_usr, ctx.r11_usr, ctx.r12_usr,
                 ctx.r13_usr, ctx.r14_usr
             ])
-            # set R0, R15, CPSR
-            txn.a_ldr(0, ctx.cpsr & ~0x20) # mask off T bit
+            txn.a_ldr(0, ctx.cpsr & ~0x20)
             txn.a_msr_cpsr_fsxc(0)
             if ctx.cpsr & 0x20:
                 txn.t_dbg_exit(ctx.r0, ctx.r15)
             else:
                 txn.a_dbg_exit(ctx.r0, ctx.r15)
             txn.eice_set(EICE_Reg.DBGCTL, 0)
-        # It is possible that the core will re-enter debug mode immediately (on the very next
-        # cycle), e.g. if a watchpoint triggers on the next instruction to execute. We cannot
-        # distinguish between DBGACK set because the core re-entered debug mode due to such
-        # a condition, and DBGACK set because the core failed to exit debug mode. Fortunately,
-        # the latter should only happen due to silicon errata (which we have workarounds for)
-        # and debug probe implementation errors.
         self._context = None
 
     async def _debug_resume(self):
@@ -984,7 +888,6 @@ class DebugARM7Interface(GDBRemote):
         await self._apply_watchpts()
         await self._debug_exit()
 
-    # Public API / GDB remote implementation
 
     def gdb_log(self, level, message, *args):
         self._logger.log(level, "GDB: " + message, *args)
@@ -1038,13 +941,13 @@ class DebugARM7Interface(GDBRemote):
     async def target_stop(self):
         assert not self._is_halted
         async with self.queue() as txn:
-            txn.watchpt_clear(0) # clear watchpoints first to avoid a TOCTTOU race below
+            txn.watchpt_clear(0)
             txn.watchpt_clear(1)
             dbgsta = txn.eice_get(EICE_Reg.DBGSTA)
-        if dbgsta.DBGACK: # core halted on breakpoint already?
+        if dbgsta.DBGACK:
             await self._debug_enter(is_dbgrq=False)
-        else: # no, request core to halt
-            use_dbgrq = False # see note in `_debug_request()`
+        else:
+            use_dbgrq = False
             await self._debug_request(use_dbgrq=use_dbgrq)
             await self._debug_enter(is_dbgrq=use_dbgrq)
 
@@ -1055,12 +958,6 @@ class DebugARM7Interface(GDBRemote):
 
     async def target_single_step(self):
         assert self._is_halted
-        # ARM7TDMI has an erratum which causes a watchpoint unit that signals a breakpoint on two
-        # consecutive cycles to not flag the second cycle correctly. (ARM7TDMI-S Errata List §5.1)
-        # To work around this, we first set up watchpoint unit 1 to trigger on the current PC,
-        # and then set up watchpoint unit 0 to trigger on anything but current PC. This makes
-        # consecutive single stepping work, but could still fail if unit 1 was used to enter
-        # debug mode prior to this call to `.target_single_step()`.
         async with self.queue() as txn:
             txn.watchpt_clear(0)
             txn.watchpt_fetch_addr(1, self._context.r15, 2 if self._context.cpsr & 0x20 else 4)
@@ -1068,8 +965,6 @@ class DebugARM7Interface(GDBRemote):
         async with self.queue() as txn:
             txn.eice_poll()
         await self._debug_enter()
-        # Now that the erratum is taken care of (hopefully at least), the actual implementation
-        # of single stepping follows.
         async with self.queue() as txn:
             txn.watchpt_step(self._context.r15, 2 if self._context.cpsr & 0x20 else 4)
         await self._debug_exit()
@@ -1084,8 +979,6 @@ class DebugARM7Interface(GDBRemote):
         await self._debug_resume()
 
     class GDBRegister(enum.IntEnum):
-        # Upsettingly, GDB has no conception of banked registers on this target. However, it
-        # does re-fetch every register after changing the mode bits in CPSR.
         r0  =  0; r1  =  1; r2  =  2; r3  =  3; r4  =  4; r5  =  5; r6  =  6; r7  =  7
         r8  =  8; r9  =  9; r10 = 10; r11 = 11; r12 = 12; r13 = 13; r14 = 14; r15 = 15
         cpsr = 16
@@ -1112,22 +1005,16 @@ class DebugARM7Interface(GDBRemote):
 
     async def target_read_memory(self, address: int, length: int) -> bytes:
         assert self._is_halted
-        # GDB server protocol doesn't require any particular access size or alignment, and notes
-        # that the `mM` packets aren't usable for MMIO. People almost certainly rely on this anyway
-        # so we attempt to use a "reasonable" size and alignment for aligned 1/2/4 byte transfers.
-        # This is evident in GDB e.g. using eight 1-wide transfers for `x/8b`.
         if length in (1, 2, 4) and address & (length - 1) == 0:
             async with self.queue() as txn:
-                txn.a_ldr(0, address)                   # ldr  r0, <address>
+                txn.a_ldr(0, address)
                 match length:
-                    case 1: txn.a_ldrb_sys(1, 0)        # ldrb r1, [r0]
-                    case 2: txn.a_ldrh_sys(1, 0)        # ldrh r1, [r0]
-                    case 4: txn.a_ldm_sys(0, 0x2)       # ldm  r0, {r1}
-                data = txn.a_str(1)                     # str  <data>, r1
+                    case 1: txn.a_ldrb_sys(1, 0)
+                    case 2: txn.a_ldrh_sys(1, 0)
+                    case 4: txn.a_ldm_sys(0, 0x2)
+                data = txn.a_str(1)
             mask = (1 << (length * 8)) - 1
             if data & ~mask:
-                # Byte and halfword loads from invalid addresses may return architecturally
-                # impossible results (not properly zero-extended).
                 self._logger.warning("read of size %d at %#010x returned illegal value %#010x",
                     length, address, data)
             return (data & mask).to_bytes(length, byteorder=self._endian)
@@ -1136,24 +1023,23 @@ class DebugARM7Interface(GDBRemote):
             tail_bytes = (length - head_bytes) & 0x3
             mid_words  = (length - head_bytes - tail_bytes) // 4
             async with self.queue() as txn:
-                txn.a_ldr(0, address)                   # ldr  r0, <address>
+                txn.a_ldr(0, address)
                 if head_bytes > 0:
                     with txn.repeat(head_bytes):
-                        txn.a_ldrb_sys(1, 0, 1)         # ldrb r1, [r0], #1
-                        txn.a_str(1)                    # str  <data>, r1
+                        txn.a_ldrb_sys(1, 0, 1)
+                        txn.a_str(1)
                 if mid_words > 14:
                     with txn.repeat(mid_words // 14):
-                        txn.a_ldm_sys(0, 0x7ffe, w=1)   # ldm  r0!, {r1-r14}
-                        txn.a_stm(0, 0x7ffe)            # stm  <data>, {r1-r14}
+                        txn.a_ldm_sys(0, 0x7ffe, w=1)
+                        txn.a_stm(0, 0x7ffe)
                 if mid_words > 0:
                     with txn.repeat(mid_words % 14):
-                        txn.a_ldm_sys(0, 0x2, w=1)      # ldm  r0!, {r1}
-                        txn.a_str(1)                    # str  <data>, r1
+                        txn.a_ldm_sys(0, 0x2, w=1)
+                        txn.a_str(1)
                 if tail_bytes > 0:
                     with txn.repeat(tail_bytes):
-                        txn.a_ldrb_sys(1, 0, 1)         # ldrb r1, [r0], #1
-                        txn.a_str(1)                    # str  <data>, r1
-            # See comment above re: byte loads.
+                        txn.a_ldrb_sys(1, 0, 1)
+                        txn.a_str(1)
             head_data = bytes([byte & 0xff for byte in txn.results[:head_bytes]])
             tail_data = bytes([byte & 0xff for byte in txn.results[head_bytes+mid_words:]])
             if self._endian != sys.byteorder:
@@ -1165,16 +1051,15 @@ class DebugARM7Interface(GDBRemote):
 
     async def target_write_memory(self, address: int, data: bytes):
         assert self._is_halted
-        # See comment in `target_read_memory()`.
         if len(data) in (1, 2, 4) and address & (len(data) - 1) == 0:
             word = int.from_bytes(data, byteorder=self._endian)
             async with self.queue() as txn:
-                txn.a_ldr(0, address)                   # ldr  r0, <address>
-                txn.a_ldr(1, word)                      # ldr  r1, <word>
+                txn.a_ldr(0, address)
+                txn.a_ldr(1, word)
                 match len(data):
-                    case 1: txn.a_strb_sys(1, 0)        # strb r1, [r0]
-                    case 2: txn.a_strh_sys(1, 0)        # strh r1, [r0]
-                    case 4: txn.a_stm_sys(0, 0x2)       # stm  r0, {r1}
+                    case 1: txn.a_strb_sys(1, 0)
+                    case 2: txn.a_strh_sys(1, 0)
+                    case 4: txn.a_stm_sys(0, 0x2)
         else:
             head_bytes = 4 - (address & 0x3) if address & 0x3 else 0
             tail_bytes = (len(data) - head_bytes) & 0x3
@@ -1186,23 +1071,23 @@ class DebugARM7Interface(GDBRemote):
             if self._endian != sys.byteorder:
                 mid_words.byteswap()
             async with self.queue() as txn:
-                txn.a_ldr(0, address)                   # ldr  r0, <address>
+                txn.a_ldr(0, address)
                 for byte in head_data:
-                    txn.a_ldr(1, byte)                  # ldr  r1, <byte>
-                    txn.a_strb_sys(1, 0, 1)             # strb r1, [r0], #1
+                    txn.a_ldr(1, byte)
+                    txn.a_strb_sys(1, 0, 1)
                 index = 0
                 while index + 14 < len(mid_words):
                     chunk = mid_words[index:index + 14]
-                    txn.a_ldm(0, 0x7ffe, chunk)         # ldm  <chunk>, {r1-r14}
-                    txn.a_stm_sys(0, 0x7ffe, w=1)       # stm  r0!, {r1-r14}
+                    txn.a_ldm(0, 0x7ffe, chunk)
+                    txn.a_stm_sys(0, 0x7ffe, w=1)
                     index += 14
                 while index < len(mid_words):
-                    txn.a_ldr(1, mid_words[index])      # ldr  r1, <word>
-                    txn.a_stm_sys(0, 0x2, w=1)          # stm  r0!, {r1}
+                    txn.a_ldr(1, mid_words[index])
+                    txn.a_stm_sys(0, 0x2, w=1)
                     index += 1
                 for byte in tail_data:
-                    txn.a_ldr(1, byte)                  # ldr  r1, <byte>
-                    txn.a_strb_sys(1, 0, 1)             # strb r1, [r0], #1
+                    txn.a_ldr(1, byte)
+                    txn.a_strb_sys(1, 0, 1)
 
     @staticmethod
     def _collect_watchpts(breakpts):
@@ -1242,7 +1127,7 @@ class DebugARM7Interface(GDBRemote):
         assert self._is_halted
         self._log("breakpoint set at=%08x kind=%s", address, kind.name)
         if (address, kind) in self._breakpts:
-            return # already set, nothing to do
+            return
         new_watchpts = self._collect_watchpts({*self._breakpts, (address, kind)})
         if len(new_watchpts) > 2:
             raise GDBRemoteError(f"cannot set a {kind.name} breakpoint: out of watchpoint units")

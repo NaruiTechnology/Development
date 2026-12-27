@@ -25,7 +25,6 @@ class DataLogger:
     help = "data logger help missing"
     description = "data logger description missing"
 
-    # TODO: use the same importlib magic as for applets
     @classmethod
     def available(cls):
         return True
@@ -214,13 +213,6 @@ class InfluxDBDataLogger(DataLogger, name="influxdb"):
                                    self._escape_value(fields[key])
                                    for key in fields))
         if timestamp is None:
-            # If the timestamp is not specified, InfluxDB will timestamp the data point with
-            # the request timestamp. This works just fine with one data point per request, but
-            # if batching is enabled, then, since the series is always same, only one point per
-            # batch will ever be recorded. To avoid that, batched requests must be timestamped
-            # during submission. To achieve consistent behavior in case the local clock and
-            # the InfluxDB server clock are different, all requests are timestamped during
-            # submission regardless of whether batching is enabled.
             timestamp = time.time()
         data_parts.append(str(self._timestamp(self.precision, timestamp)))
         data = " ".join(data_parts)
@@ -237,7 +229,6 @@ class InfluxDBDataLogger(DataLogger, name="influxdb"):
                     self._queue.clear()
             except aiohttp.ClientError as error:
                 self.logger.error("InfluxDB: http error=%s", str(error), exc_info=error)
-                # don't clear queue on network error
 
     async def report_data(self, fields, timestamp=None):
         assert set(fields) == set(self.field_names)
@@ -254,8 +245,6 @@ class InfluxDB2DataLogger(DataLogger, name="influxdb2"):
     Log data to an InfluxDB 2.x endpoint over HTTP(S).
     """
 
-    # see https://docs.influxdata.com/influxdb/v2.0/query-data/execute-queries/influx-api/
-    # see https://docs.influxdata.com/influxdb/cloud/api/#tag/Write
 
     @classmethod
     def available(cls):
@@ -319,13 +308,6 @@ class InfluxDB2DataLogger(DataLogger, name="influxdb2"):
                                    InfluxDBDataLogger._escape_value(fields[key])
                                    for key in fields))
         if timestamp is None:
-            # If the timestamp is not specified, InfluxDB will timestamp the data point with
-            # the request timestamp. This works just fine with one data point per request, but
-            # if batching is enabled, then, since the series is always same, only one point per
-            # batch will ever be recorded. To avoid that, batched requests must be timestamped
-            # during submission. To achieve consistent behavior in case the local clock and
-            # the InfluxDB server clock are different, all requests are timestamped during
-            # submission regardless of whether batching is enabled.
             timestamp = time.time()
         data_parts.append(str(InfluxDBDataLogger._timestamp(self.precision, timestamp)))
         data = " ".join(data_parts)
@@ -343,7 +325,6 @@ class InfluxDB2DataLogger(DataLogger, name="influxdb2"):
                     self._queue.clear()
             except aiohttp.ClientError as error:
                 self.logger.error("InfluxDB: http error=%s", str(error), exc_info=error)
-                # don't clear queue on network error
 
     async def report_data(self, fields, timestamp=None):
         assert set(fields) == set(self.field_names)

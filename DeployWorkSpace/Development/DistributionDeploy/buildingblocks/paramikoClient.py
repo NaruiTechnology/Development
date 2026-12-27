@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 import  paramiko
 class ParamikoClient:
     def __init__(self, url, username, password):
@@ -97,14 +89,13 @@ if __name__ == '__main__':
     client = ParamikoClient(args.url, args.username, args.password)
     client.Connect()
     for command in ['me-util 0x18 0x01',
-                    'me-util 0xB8 0xc8 0x57 0x01 0x00 0x01 0x00 0x01',  #Get NM statistics
-                    'sensor-util all', 'ipmi-util 0 0x18 0x01']:#['ls -l']:#
+                    'me-util 0xB8 0xc8 0x57 0x01 0x00 0x01 0x00 0x01',
+                    'sensor-util all', 'ipmi-util 0 0x18 0x01']:
         ret = client.ExecuteCommand(command, path)
         print('Command = {0}\n{1}\n').format(command, ret)
 
     targetclient = ParamikoClient('10.23.60.7', 'dcpae', 'p@ssw0rd123')
-    #targetclient = ParamikoClient('10.23.60.26', 'Administrator', 'p@ssw0rd123')
     targetclient.Connect()
-    ret = targetclient.ExecuteShellCommand('stress --cpu 4 --timeout 60')#stress --cpu 4 --timeout 60')
+    ret = targetclient.ExecuteShellCommand('stress --cpu 4 --timeout 60')
 
     pass

@@ -101,9 +101,6 @@ class CheckScriptBehaviourTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-c", CHECK_SCRIPT, *tools],
             env={"PYTHONPATH": str(pkg), "PATH": ""},
-            # `python -c` puts the cwd first on sys.path; run inside the stub
-            # tree so a real GlasgowDataIO checkout in the caller's cwd cannot
-            # shadow it.
             cwd=str(pkg),
             capture_output=True, text=True)
 

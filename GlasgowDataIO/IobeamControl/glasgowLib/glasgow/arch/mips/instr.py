@@ -1,23 +1,14 @@
-# Ref: MIPS® Architecture for Programmers Volume II-A: The MIPS32® Instruction Set Manual
-# Document Number: MD00086 Revision 6.05
-# Accession: G00021
 
 __all__ = [
-    # R-format
     "SLL", "SRL", "SRA", "JR", "JALR", "MFHI", "MTHI", "MFLO", "MTLO", "DIV", "DIVU", "MULT",
     "MULTU", "ADD", "ADDU", "SUB", "SUBU", "AND", "OR", "XOR", "NOR", "SLT", "SLTU",
-    # J-format
     "J", "JAL",
-    # I-format
     "BEQ", "BNE", "BLEZ", "BGTZ", "ADDI", "ADDIU", "SLTI", "SLTIU", "ANDI", "ORI", "XORI",
     "LUI", "LB", "LH", "LW", "LBU", "LHU", "SB", "SH", "SW",
-    # Misc
     "MFC0", "MTC0", "DERET", "SDBBP", "SYNC", "SYNCI", "CACHE",
-    # Pseudo
     "NOP", "B",
 ]
 
-# Instruction formats
 
 def R_FORMAT(op, rs, rt, rd, sa, fn):
     return (((op &  0b111111) << 26) |
@@ -37,7 +28,6 @@ def J_FORMAT(op, tg):
     return (((op &  0b111111) << 26) |
             ((tg & 0x3ffffff) <<  0))
 
-# R-instructions
 
 def SLL  (rd, rt, sa):    return R_FORMAT(op=0x00, rs= 0, rt=rt, rd=rd, sa=sa, fn=0x00)
 def SRL  (rd, rt, sa):    return R_FORMAT(op=0x00, rs= 0, rt=rt, rd=rd, sa=sa, fn=0x02)
@@ -69,12 +59,10 @@ def NOR  (rd, rs, rt):    return R_FORMAT(op=0x00, rs=rs, rt=rt, rd=rd, sa=0,  f
 def SLT  (rd, rs, rt):    return R_FORMAT(op=0x00, rs=rs, rt=rt, rd=rd, sa=0,  fn=0x2A)
 def SLTU (rd, rs, rt):    return R_FORMAT(op=0x00, rs=rs, rt=rt, rd=rd, sa=0,  fn=0x2B)
 
-# J-instructions
 
 def J    (tg):            return J_FORMAT(op=0x02, tg=tg)
 def JAL  (tg):            return J_FORMAT(op=0x03, tg=tg)
 
-# I-instructions
 
 def BEQ  (rs, rt, im):    return I_FORMAT(op=0x04, rs=rs, rt=rt, im=im)
 def BNE  (rs, rt, im):    return I_FORMAT(op=0x05, rs=rs, rt=rt, im=im)
@@ -103,7 +91,6 @@ def SB   (rt, im, rs):    return I_FORMAT(op=0x28, rs=rs, rt=rt, im=im)
 def SH   (rt, im, rs):    return I_FORMAT(op=0x29, rs=rs, rt=rt, im=im)
 def SW   (rt, im, rs):    return I_FORMAT(op=0x2B, rs=rs, rt=rt, im=im)
 
-# Misc instructions
 
 def MFC0 (rt, rd, sel=0): return R_FORMAT(op=0x10, rs=0x00, rt=rt,   rd=rd, sa=0, fn=sel & 0b111)
 def MTC0 (rt, rd, sel=0): return R_FORMAT(op=0x10, rs=0x04, rt=rt,   rd=rd, sa=0, fn=sel & 0b111)
@@ -115,7 +102,6 @@ def SYNC ():              return R_FORMAT(op=0x00, rs=0x00, rt=0x00, rd= 0, sa=0
 def SYNCI(im, rs):        return I_FORMAT(op=0x01, rs=rs,   rt=0x1f, im=im)
 def CACHE(op, im, rs):    return I_FORMAT(op=0x2f, rs=rs,   rt=op,   im=im)
 
-# Pseudo-instructions
 
 def NOP  ():              return SLL(0, 0,  0)
 def B    (im):            return BEQ(0, 0, im)

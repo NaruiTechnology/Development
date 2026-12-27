@@ -63,7 +63,6 @@ class MemoryImage:
             self._data[addr:addr + len(chunk)] = chunk
             self._mask[addr:addr + len(chunk)] = b"\xff" * len(chunk)
         else:
-            # This is very slow, but currenly is only used for very small images.
             for offset, byte in enumerate(chunk):
                 byte_addr = (addr + offset) % self._wrap
                 self._data[byte_addr] = byte
@@ -254,7 +253,7 @@ class Memory25xDecoder:
     def decode_trace(self, trace):
         try:
             cmd = None
-            cmd = trace.read_copi(1)[0] # this can raise
+            cmd = trace.read_copi(1)[0]
             match cmd:
                 case 0x03:
                     self._log(f"{cmd=:02X} (Read Data)")
@@ -269,8 +268,6 @@ class Memory25xDecoder:
 
                 case 0x05:
                     self._log(f"{cmd=:02X} (Read Status Register)")
-                    # We don't do anything with the value; this could be used to verify whether
-                    # preceding writes have completed or not.
 
                 case 0x06:
                     self._log(f"{cmd=:02X} (Write Enable)")
@@ -471,7 +468,7 @@ class Memory25xAppletTool(GlasgowAppletTool, applet=Memory25xApplet):
 
             for table in sfdp:
                 if isinstance(table, SFDPJEDECFlashParametersTable):
-                    decoder.data.write(table.density >> 3, b"") # stretch to real size
+                    decoder.data.write(table.density >> 3, b"")
 
         except ValueError as exn:
             self.logger.info(f"capture does not have valid SFDP data: {exn}")

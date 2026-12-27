@@ -26,8 +26,8 @@ from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
 )
 from GlasgowDataIO.IobeamControl.commands.structs import BeamType
 
-SWITCH = 40   # relay switch delay, cycles
-STALL = 300   # stall watchdog, cycles
+SWITCH = 40
+STALL = 300
 
 
 def run(bench, **kwargs):
@@ -100,8 +100,6 @@ class BlankFailsafeTest(unittest.TestCase):
             await send(BlankCommand(False, inline=True))
             for i in range(5):
                 await send(VectorPixelCommand(x_coord=100 * i, y_coord=100 * i, dwell_time=4))
-            # Host hand-back (transfer/abc.py): Blank(on), ExternalCtrl(off),
-            # queued right behind the last pixels.
             await send(BlankCommand(True))
             await send(ExternalCtrlCommand(False))
             for _ in range(6 * SWITCH):
@@ -124,7 +122,7 @@ class BlankFailsafeTest(unittest.TestCase):
                 await send(VectorPixelCommand(x_coord=10 * i, y_coord=10 * i, dwell_time=4))
             await idle(40)
             log["scanning"] = ion_blanked()
-            await idle(STALL + 20)                 # host stops sending
+            await idle(STALL + 20)
             log["stalled"] = ion_blanked()
             await send(VectorPixelCommand(x_coord=500, y_coord=500, dwell_time=4))
             await idle(20)
@@ -142,7 +140,7 @@ class BlankFailsafeTest(unittest.TestCase):
             await send(VectorPixelCommand(x_coord=0, y_coord=0, dwell_time=4))
             await idle(40)
             for i in range(5):
-                await idle(STALL // 2, seen)       # host gap under the limit
+                await idle(STALL // 2, seen)
                 await send(VectorPixelCommand(x_coord=10 * i, y_coord=0, dwell_time=4), seen)
 
         run(bench, stall_blank_cycles=STALL)

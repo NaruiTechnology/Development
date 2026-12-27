@@ -72,8 +72,6 @@ def test_sequential_and_parallel_simulation_have_equal_pacing_per_sample(kind):
     parallel = request(**size, dwell=8, latency_bytes=4096, parallel_rois=[region, region])
     single = service._prepare_simulated_stream_request(sequential, pace=True)
     combined = service._prepare_simulated_stream_request(parallel, pace=True)
-    # Two sequential ROI passes take the same transport delays as one
-    # interleaved pass of two ROIs: 128 packets, instead of 4096 packets.
     chunk_samples = single.latency_bytes // single.dwell
     assert chunk_samples == combined.latency_bytes // combined.dwell == 16384
     assert (1024 * 1024 // chunk_samples) * 2 == 128

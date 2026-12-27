@@ -26,24 +26,15 @@ __all__ = [
     "GlasgowAppletToolMetadata", "GlasgowAppletTool",
     "synthesis_test", "async_test",
     "GlasgowAppletV2TestCase", "applet_v2_simulation_test", "applet_v2_hardware_test",
-    # deprecated:
     "GlasgowApplet", "GlasgowAppletTestCase", "applet_simulation_test", "applet_hardware_test"
 ]
 
 
 class GlasgowAppletMetadata(PluginMetadata):
-    # A Glasgow applet is defined by a class; known applets are taken from a
-    # list of entry points in package metadata.  (In the Glasgow package, they
-    # are enumerated in the `[project.entry-points."glasgow.applet"]` section of
-    # the pyproject.toml.
     GROUP_NAME = "glasgow.applet"
 
 
 class GlasgowAppletToolMetadata(PluginMetadata):
-    # A Glasgow applet tool is defined by a class; known applets are taken from a
-    # list of entry points in package metadata.  (In the Glasgow package, they
-    # are enumerated in the `[project.entry-points."glasgow.applet.tool"]` section of
-    # the pyproject.toml.
     GROUP_NAME = "glasgow.applet.tool"
 
 
@@ -249,8 +240,6 @@ class GlasgowAppletArguments:
         self.add_voltage_argument(parser)
 
 
-# Keep the V2 argument helper available after the legacy API-5 helper below
-# reuses the historical ``GlasgowAppletArguments`` name.
 GlasgowAppletV2Arguments = GlasgowAppletArguments
 
 
@@ -366,7 +355,6 @@ def applet_v2_hardware_test(*, prepare=None, args=None, mock):
                 os.path.dirname(case.__code__.co_filename), "fixtures",
                 case.__name__ + ".json")
             if not os.path.exists(fixture_path):
-                # Record mode
                 device = GlasgowDevice()
                 assembly = HardwareAssembly(device=device)
                 applet: GlasgowAppletV2 = self.applet_cls(assembly)
@@ -386,7 +374,6 @@ def applet_v2_hardware_test(*, prepare=None, args=None, mock):
                     os.rename(f"{fixture_path}.new", fixture_path)
                 device.close()
             else:
-                # Replay mode
                 assembly = HardwareAssembly(revision=self.applet_cls.required_revision)
                 applet: GlasgowAppletV2 = self.applet_cls(assembly)
                 applet.build(parsed_args)
@@ -402,7 +389,6 @@ def applet_v2_hardware_test(*, prepare=None, args=None, mock):
 
 from ._legacy import *
 
-#================ Glasgow/STS version 34e4bd252f033cbc94dfb821b404a9ba528ec14e ================
 
 import re
 import argparse
@@ -433,10 +419,6 @@ class GlasgowAppletError(Exception):
     """An exception raised when an applet encounters an error."""
 
 
-# A Glasgow applet is defined by a class; known applets are taken from a
-# list of entry points in package metadata.  (In the Glasgow package, they
-# are enumerated in the `[project.entry-points."glasgow.applet"]` section of
-# the pyproject.toml.
 
 class GlasgowApplet(metaclass=ABCMeta):
     preview = False
@@ -503,7 +485,6 @@ class GlasgowAppletArguments:
     def _arg_error(self, message):
         raise argparse.ArgumentTypeError(f"applet {self._applet_name!r}: " + message)
 
-    # First, define some state-less methods that just add arguments to an argparse instance.
 
     def _port_spec(self, arg):
         if not re.match(r"^[A-Z]+$", arg):
@@ -598,8 +579,6 @@ class GlasgowAppletArguments:
             type=functools.partial(self._pin_set, width), default=default, required=required,
             help=help)
 
-    # Second, define a stateful interface that has features like automatically assigning
-    # default pin numbers.
 
     def __init__(self, applet_name, default_port, pin_count):
         self._applet_name  = applet_name
@@ -649,7 +628,6 @@ class GlasgowAppletTool:
     async def run(self, args):
         pass
 
-# -------------------------------------------------------------------------------------------------
 
 import os
 import unittest
@@ -854,8 +832,8 @@ class GlasgowAppletTestCase(unittest.TestCase):
         assert mode in ("record", "replay")
 
         if mode == "record":
-            self.device = None # in case the next line raises
-            self.device = GlasgowDevice() # GlasgowHardwareDevice()
+            self.device = None
+            self.device = GlasgowDevice()
             self.device.demultiplexer = DirectDemultiplexer(self.device, pipe_count=1)
             revision = self.device.revision
         else:
@@ -887,7 +865,6 @@ class GlasgowAppletTestCase(unittest.TestCase):
         if mode == "record":
             await self.device.download_target(self.target.build_plan())
         else:
-            # avoid UnusedElaboratable warning
             Fragment.get(self.target, GlasgowRevABPlatform())
 
         return await self.applet.run(self.device, self._parsed_args)

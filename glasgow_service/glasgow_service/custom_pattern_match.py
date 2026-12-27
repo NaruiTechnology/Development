@@ -108,7 +108,6 @@ def find_custom_pattern_matches(image_data: str, template_data: str, threshold: 
             patch_mean = F.avg_pool2d(search_image, (height, width), stride=1)
             patch_energy = (F.avg_pool2d(search_image.square(), (height, width), stride=1) - patch_mean.square()).clamp_min_(1e-8) * area
             scores = (numerator / (patch_energy * template_energy).sqrt()).clamp_(-1.0, 1.0)
-            # Per-scale local maxima avoid keeping every neighbouring pixel of one match.
             radius = max(3, min(width, height) // 3)
             kernel_size = radius * 2 + 1
             local_max = F.max_pool2d(scores, kernel_size=kernel_size, stride=1, padding=radius)

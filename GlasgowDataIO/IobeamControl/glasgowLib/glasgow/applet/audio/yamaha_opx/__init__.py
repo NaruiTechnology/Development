@@ -1,138 +1,4 @@
-# Ref: CATALOG No. LSI-2130143 (YM3014B)
-# Accession: G00001
-# Ref: CATALOG No. LSI-2138123 (YM3812)
-# Accession: G00002
-# Ref: CATALOG No. LSI-2438124 (YM3812 Application Manual)
-# Accession: G00003
 
-# Glaring omissions
-# -----------------
-#
-# The documentation (which often serves more to confuse than to document), has plenty of typos
-# and omits critical parts. A brief list of datasheet issues, most of which are common for
-# the entire OPL series:
-#  * Pin 1 is VCC, not VSS as on the diagram.
-#  * ~RD and ~WR are active low, unlike what the truth table implies.
-#  * The timing diagrams are incomplete. They imply reads and writes are asynchronous. This is
-#    only partially true. There is a latency in terms of master clock cycles after each write,
-#    which differs from series to series and from address to data.
-#     - OPLL/OPL(?)/OPL2(?): address 12 cycles, data 84 cycles. (only documented for OPLL)
-#     - OPL3: address 32 cycles, data 32 cycles. (documented)
-#  * The timing diagrams are sometimes absurd. YMF278 datasheet figure 1-5 implies that the data
-#    bus is stable for precisely tRDS (which is, incidentally, not defined anywhere) before
-#    the ~RD rising edge, which would imply time travel. YM3812 datasheet figure A-3 is actually
-#    physically possible.
-#
-# Bitstream format
-# ----------------
-#
-# The Yamaha DAC bitstream format is somewhat underdocumented and confusing. The DAC bitstream
-# has 16 bit dynamic range and uses 13 bit samples in a bespoke floating point format. These 13 bit
-# samples are padded to 16 bits and transmitted over a serial protocol similar to I²S.
-#
-# The sample format is as follows, transmitted on wire LSB first:
-#  (LSB)                                                                       (MSB)
-#  +----+----+----+----+----+----+----+----+----+----+----+----+----+----+----+----+
-#  | 0  | 0  | 0  | M0 | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | S  | E0 | E1 | E2 |
-#  +----+----+----+----+----+----+----+----+----+----+----+----+----+----+----+----+
-#
-# Each sample defines a 9-bit M(antissa), 1-bit S(ign) and 3-bit E(xponent). The legal values
-# for the exponent are 1..7. The sample format does not appear to follow any intrinsic structure
-# and seems to have been chosen for the simplicity of DAC implementation alone. Therefore, no
-# attempt is made here to describe the sample format in abstract terms.
-#
-# The DAC transfer function, which converts DAC bitstream to unsigned 16-bit voltage levels,
-# is as follows, in a Verilog-like syntax:
-#     assign V = {S, {{7{~S}}, M, 7'b0000000}[E+:15]};
-#
-# Bus cycles
-# ----------
-#
-# The CPU bus interface is asynchronous to master or DAC clock, but is heavily registered (see
-# the next section). Writes are referenced to the ~WR rising edge, and require chip-specific
-# wait states. Reads are referenced to ~RD falling edge, and always read exactly one register,
-# although there might be undocumented registers elsewhere.
-#
-# On some chips (e.g OPL4) the register that can be read has a busy bit, which seems to be always
-# the LSB. On many others (e.g. OPL3) there is no busy bit. Whether the busy bit is available
-# on any given silicon seems pretty arbitrary.
-#
-# Register compatibility
-# ----------------------
-#
-# Yamaha chips that have compatibility features implement them in a somewhat broken way. When
-# the compatibility feature is disabled (e.g. bit 5 of 0x01 TEST for YM3812), its registers are
-# masked off. However, the actual feature is still (partially) enabled and it will result in
-# broken playback if this is not accounted for. Therefore, for example, the reset sequence has to
-# enable all available advanced features, reset the registers controlling advanced features, and
-# then disable them back for compatibility with OPL clients that expect the compatibility mode
-# to be on.
-#
-# Note that not all registers should always be reset to zero. For example, on OPL3, CHA/CHB should
-# be reset to 1 with A1=L, or OPL2 compatibility breaks, manifesting as missing percussion. This
-# is not documented, and cannot be verified on hardware because these registers cannot be read.
-#
-# Register latency
-# ----------------
-#
-# Many Yamaha chips physically implement the register file as a kind of bucket brigade device, or
-# a giant multibit shift register, as opposed to a multiport RAM. This goes hand in hand with
-# there being only one physical operator on the chip. On YM3812, the shift register makes one
-# revolution per one sample clock, and therefore any write has to be latched from the bus into
-# an intermediate area, and wait until the right register travels to the physical write port.
-# On YM3812, the latch latency is 12 cycles and the sample takes 72 clocks, therefore each
-# address/data write cycle takes 12+12+72 clocks.
-#
-# Timing compatibility
-# --------------------
-#
-# When OPL3, functions in the OPL3 mode (NEW=1), the address and data latency are the declared
-# values, i.e. 32 and 32 master clock cycles. However, in OPL/OPL2 mode, OPL3 uses completely
-# different timings. It is not clear what they are, but 32*4/32*4 is not enough (and lead to missed
-# writes), whereas 36*4/36*4 seems to work fine. This is never mentioned in any documentation.
-#
-# Although it is not mentioned anywhere, it is generally understood that OPL3 in compatibility
-# mode (NEW=0) is attempting to emulate two independent OPL2's present on the first release
-# of Sound Blaster PRO, which could be the cause of the bizarre timings. See the following link:
-# https://www.msx.org/forum/msx-talk/software/vgmplay-msx?page=29
-#
-# VGM timeline
-# ------------
-#
-# The VGM file format assumes that writes happen instantaneously. They do not. On YM3812, a write
-# takes slightly more than one YM3812 sample clock (which is slightly less than one VGM sample
-# clock). This means that two YM3812 writes followed by a 1 sample delay in VGM "invalidate"
-# the delay, by borrowing time from it.
-#
-# Overclocking
-# ------------
-#
-# It's useful to overclock the synthesizer to get results faster than realtime. Since it's fully
-# synchronous digital logic, that doesn't generally affect the output until it breaks.
-#
-#   * YM3812 stops working between 10 MHz (good) and 30 MHz (bad).
-#   * YMF262 stops working between 24 MHz (good) and 48 MHz (bad).
-#
-# Test cases
-# ----------
-#
-# Good test cases that stress the various timings and interfaces are:
-#   * (YM3526) https://vgmrips.net/packs/pack/chelnov-atomic-runner-karnov track 03
-#     Good general-purpose OPL test.
-#   * (YM3812) https://vgmrips.net/packs/pack/ultima-vi-the-false-prohpet-ibm-pc-xt-at track 01
-#     This track makes missing notes (due to timing mismatches) extremely noticeable.
-#   * (YM3812) https://vgmrips.net/packs/pack/lemmings-dos
-#     This pack does very few commands at a time and doesn't have software vibrato, so if commands
-#     go missing, notes go out of tune.
-#   * (YM3812) https://vgmrips.net/packs/pack/zero-wing-toaplan-1 track 02
-#     Good general-purpose OPL2 test, exhibits serious glitches if the OPL2 isn't reset correctly
-#     or if the LSI TEST register handling is broken.
-#   * (YM3812) https://vgmrips.net/packs/pack/vimana-toaplan-1 track 02
-#     This is an OPL2 track but the music is written for OPL and in fact the VGM file disables
-#     WAVE SELECT as one of the first commands. Implementation bugs tend to silence drums,
-#     which is easily noticeable but only if you listen to the reference first.
-#   * (YMF262) https://vgmrips.net/packs/pack/touhou-eiyashou-imperishable-night-ibm-pc-at track 18
-#     Good general-purpose OPL3 test.
 
 from abc import ABCMeta, abstractmethod, abstractproperty
 import os.path
@@ -193,7 +59,6 @@ class YamahaCPUBus(Elaboratable):
             d_buffer.oe.eq(self.oe),
             d_buffer.o.eq(self.do),
             self.di.eq(d_buffer.i),
-            # handle (self.rd & (self.wr | self.oe)) == 1 safely
             rd_buffer.o.eq(~(self.rd & ~self.wr & ~self.oe)),
             wr_buffer.o.eq(~(self.wr & ~self.rd)),
         ]
@@ -276,7 +141,6 @@ class YamahaOPxSubtarget(Elaboratable):
         m.submodules.cpu_bus = self.cpu_bus
         m.submodules.dac_bus = self.dac_bus
 
-        # Control
 
         pulse_timer = Signal(range(max(self.read_pulse_cyc, self.write_pulse_cyc)))
         wait_timer  = Signal(16)
@@ -284,8 +148,6 @@ class YamahaOPxSubtarget(Elaboratable):
         enabled     = Signal()
         m.d.comb += self.cpu_bus.rst.eq(~enabled)
 
-        # The code below assumes that the FSM clock is under ~50 MHz, which frees us from the need
-        # to explicitly satisfy setup/hold timings.
         m.d.comb += self.cpu_bus.clkgen_ce.eq(self.out_fifo.r_rdy)
         with m.FSM() as fsm:
             with m.State("IDLE"):
@@ -298,7 +160,6 @@ class YamahaOPxSubtarget(Elaboratable):
                         with m.Case(OP_WRITE):
                             m.d.sync += self.cpu_bus.a.eq(self.out_fifo.r_data & ~OP_MASK)
                             m.next = "WRITE-DATA"
-                        # OP_READ: m.next = "READ",
                         with m.Case(OP_WAIT):
                             m.next = "WAIT-H-BYTE"
             with m.State("WRITE-DATA"):
@@ -341,7 +202,6 @@ class YamahaOPxSubtarget(Elaboratable):
                     with m.If(self.cpu_bus.stb_m):
                         m.d.sync += wait_timer.eq(wait_timer - 1)
 
-        # Audio
 
         m.submodules.decoder = self.decoder
 
@@ -397,8 +257,6 @@ class YamahaOPxInterface(metaclass=ABCMeta):
         self._logger = logger
         self._level  = logging.DEBUG if self._logger.name == __name__ else logging.DEBUG
 
-        # Adjust delays such that earlier writes borrow from later delays. Useful for VGM files,
-        # where writes are unphysically assumed to take no time.
         self._instant_writes = instant_writes
         self._phase_accum    = 0
 
@@ -431,12 +289,7 @@ class YamahaOPxInterface(metaclass=ABCMeta):
     async def reset(self):
         self._log("reset")
         await self.lower.reset()
-        # Don't run reset commands through the filter.
         old_filter, self.filter = self.filter, None
-        # Reset the synthesizer in software; some of them appear to have broken reset via ~IC pin,
-        # and in any case this frees up one Glasgow pin, which we are short on. VGM files often
-        # do not reset the chip appropriately, nor do they always terminate cleanly, so this is
-        # necessary to get a reproducible result.
         old_instant_writes, self._instant_writes = self._instant_writes, False
         await self._use_highest_level()
         await self._reset_registers()
@@ -461,7 +314,6 @@ class YamahaOPxInterface(metaclass=ABCMeta):
     async def enable(self):
         self._log("enable")
         await self.lower.write([OP_ENABLE|1])
-        # Wait until the commands start arriving before flushing the enable command.
 
     async def disable(self):
         self._log("disable")
@@ -598,7 +450,7 @@ class YamahaOPLInterface(YamahaOPxInterface):
     def get_vgm_clock_rate(self, vgm_reader):
         return vgm_reader.ym3526_clk, 1
 
-    max_master_hz  = 4.0e6 # 2.0/3.58/4.0
+    max_master_hz  = 4.0e6
     sample_decoder = YM301xSampleDecoder
     channel_count  = 1
 
@@ -649,9 +501,6 @@ class YamahaOPL2Interface(YamahaOPLInterface):
 
 
 class YAC512Sample(data.Struct):
-    # There are 2 dummy clocks between each sample. The DAC doesn't rely on it (it uses two
-    # phases for two channels per DAC, and a clever arrangement to provide four channels
-    # without requiring four phases), but we want to save pins and so we do.
     z: unsigned(2)
     d: unsigned(16)
 
@@ -679,13 +528,10 @@ class YamahaOPL3Interface(YamahaOPL2Interface):
             ym3812_clk, _ = YamahaOPL2Interface.get_vgm_clock_rate(self, vgm_reader)
             return ym3812_clk, 4
 
-    max_master_hz  = 16.0e6 # 10.0/14.32/16.0
+    max_master_hz  = 16.0e6
     sample_decoder = YAC512SampleDecoder
-    channel_count  = 2 # OPL3 has 4 channels, but we support only 2
+    channel_count  = 2
 
-    # The datasheet says use 32 master clock cycle latency. That's a lie, there's a /4 pre-divisor.
-    # So you'd think 32 * 4 master clock cycles would work. But 32 is also a lie, that doesn't
-    # result in robust playback. It appears that 36 is the real latency number.
     address_clocks = 36 * 4
     data_clocks    = 36 * 4
     sample_clocks  = 72 * 4
@@ -722,9 +568,9 @@ class YamahaOPL3Interface(YamahaOPL2Interface):
     async def _reset_registers(self):
         await super()._reset_registers()
         for address in range(0x0C0, 0x0C8):
-            await self.write_register(address, 0x30, check_feature=False) # RL enable
+            await self.write_register(address, 0x30, check_feature=False)
         for address in range(0x1C0, 0x1C8):
-            await self.write_register(address, 0x30, check_feature=False) # RL enable
+            await self.write_register(address, 0x30, check_feature=False)
 
 
 class YamahaOPMInterface(YamahaOPxInterface):
@@ -733,7 +579,7 @@ class YamahaOPMInterface(YamahaOPxInterface):
     def get_vgm_clock_rate(self, vgm_reader):
         return vgm_reader.ym2151_clk, 1
 
-    max_master_hz  = 4.0e6 # 2.0/3.58/4.0
+    max_master_hz  = 4.0e6
     sample_decoder = YM301xSampleDecoder
     channel_count  = 2
 
@@ -750,20 +596,20 @@ class YamahaOPMInterface(YamahaOPxInterface):
 
     async def _check_enable_features(self, address, data):
         if address == 0x01 and data in (0x00, 0x02):
-            pass # LFO reset
+            pass
         else:
             await super()._check_enable_features(address, data)
 
     async def _reset_registers(self):
         await super()._reset_registers()
-        await self.write_register(0x01, 0x02) # LFO reset
+        await self.write_register(0x01, 0x02)
         await self.write_register(0x01, 0x00)
-        await self.write_register(0x14, 0x30) # flag reset
+        await self.write_register(0x14, 0x30)
         await self.write_register(0x14, 0x00)
         for address in range(0x60, 0x80):
-            await self.write_register(address, 0x7F) # lowest TL
+            await self.write_register(address, 0x7F)
         for address in range(0x20, 0x28):
-            await self.write_register(address, 0xC0) # RL enable
+            await self.write_register(address, 0xC0)
 
 
 class YamahaVGMStreamPlayer(VGMStreamPlayer):
@@ -777,18 +623,13 @@ class YamahaVGMStreamPlayer(VGMStreamPlayer):
     async def play(self):
         try:
             await self._opx_iface.enable()
-            # Flush out the state after reset.
             await self._opx_iface.wait_clocks(self._opx_iface.sample_clocks * 1024)
             await self._reader.parse_data(self)
         finally:
-            # Various parts of our stack are not completely synchronized to each other, resulting
-            # in small mismatches in calculated and produced sample counts. Pad the trailing end
-            # of the VGM file with some additional silence to make sure recording ends.
             await self._opx_iface.wait_clocks(self.clock_rate)
             await self._opx_iface.disable()
 
     async def record(self, queue, chunk_count=16384):
-        # Skip a few initial samples that are used to flush state.
         await self._opx_iface.read_samples(1024)
 
         total_count = int(self._reader.total_seconds / self.sample_time)
@@ -965,8 +806,6 @@ class YamahaOPxWebInterface:
             await self._opx_iface.reset()
             if self._opx_iface.filter is not None:
                 self._opx_iface.filter.sample_rate = sample_rate * self._opx_iface.sample_clocks
-            # Soft reset does not clear all the state immediately, so wait a bit to make sure
-            # all notes decay, etc.
             await vgm_player.wait_seconds(1)
 
             sample_queue = asyncio.Queue()
@@ -976,7 +815,6 @@ class YamahaOPxWebInterface:
             try:
                 total_samples = int(vgm_reader.total_seconds * sample_rate)
                 if vgm_reader.loop_samples in (0, vgm_reader.total_samples):
-                    # Either 0 or the entire VGM here means we'll loop the complete track.
                     loop_skip_to = 0
                 else:
                     loop_skip_to = int((vgm_reader.total_seconds - vgm_reader.loop_seconds)

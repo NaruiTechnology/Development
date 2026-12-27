@@ -6,8 +6,8 @@ import re
 class readData_state(dataIO_state):
     def __init__(self, parent):
         super(readData_state, self).__init__(parent)
-        self._port = 'A' #None
-        self._pinList = [0,1,2,3,4,5,6,7] #None
+        self._port = 'A'
+        self._pinList = [0,1,2,3,4,5,6,7]
 
     @overrides(dataIO_state)
     def formatCommand(self, stateConfig):
@@ -48,4 +48,3 @@ class readData_state(dataIO_state):
                     valstr = f'{valstr}{digit}'
             self._data = int(valstr, 2)
             print(f'Read Glasgow data from port [{self._port}], pins {self._pinList}, raw data = [{valstr}], value = [{self._data}]')
-

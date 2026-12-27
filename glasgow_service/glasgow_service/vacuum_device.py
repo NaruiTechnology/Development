@@ -295,13 +295,10 @@ class RaspberryPiGPIODevice:
 
     def output_level(self, pin: str) -> bool:
         try:
-            # Read the GPIO line through the driver, not controller cache.
             return bool(self._outputs[pin].value)
         except KeyError as exc:
             raise ValueError(f"unknown vacuum output pin: {pin}") from exc
 
     async def close(self) -> None:
-        # A leadership loss must put outputs in their safe state immediately.
-        # Keep line handles open so a later leadership term can reacquire.
         for output in self._outputs.values():
             output.off()

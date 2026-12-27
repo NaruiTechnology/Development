@@ -1,6 +1,3 @@
-# Ref: Arm Debug Interface Architecture Specification ADIv5.0 to ADIv5.2, Issue E
-# Accession: G00097
-# Document Number: IHI0031E
 
 from amaranth import *
 from amaranth.lib import enum, data, wiring, stream, io
@@ -34,7 +31,7 @@ class Result(enum.Enum, shape=2):
 class Header(data.Struct):
     ap_ndp: 1
     r_nw:   1
-    addr:   4 # must be word-aligned
+    addr:   4
 
     def as_request(self):
         return Cat(self.ap_ndp, self.r_nw, self.addr[2:4])
@@ -59,8 +56,8 @@ class Enframer(wiring.Component):
         super().__init__({
             "words":  In(stream.Signature(data.StructLayout({
                 "type": Request,
-                "len":  range(32), # `type == Request.Sequence` only
-                "hdr":  Header,    # `type == Request.Header` only
+                "len":  range(32),
+                "hdr":  Header,
                 "data": 32
             }))),
             "frames":  Out(IOStreamer.i_signature(ports, ratio=2, meta_layout=Sample)),
@@ -87,13 +84,13 @@ class Enframer(wiring.Component):
                     m.d.comb += length.eq(self.words.p.len)
 
             with m.Case(Request.Header):
-                m.d.comb += seq_o[0].eq(1) # start
+                m.d.comb += seq_o[0].eq(1)
                 m.d.comb += seq_o[1:5].eq(self.words.p.hdr.as_request())
                 m.d.comb += seq_o[5].eq(self.words.p.hdr.parity())
-                m.d.comb += seq_o[6].eq(0) # stop
-                m.d.comb += seq_o[7].eq(1) # park
+                m.d.comb += seq_o[6].eq(0)
+                m.d.comb += seq_o[7].eq(1)
                 m.d.comb += seq_oe[0:8].eq(~0)
-                m.d.comb += seq_ie[9:12].eq(~0) # ack
+                m.d.comb += seq_ie[9:12].eq(~0)
                 m.d.comb += length.eq(12)
 
             with m.Case(Request.DataWr):
@@ -193,8 +190,8 @@ class Deframer(wiring.Component):
 class Driver(wiring.Component):
     i_words: In(stream.Signature(data.StructLayout({
         "type": Request,
-        "len":  range(32), # `type == Request.Sequence` only
-        "hdr":  Header,    # `type == Request.Header` only
+        "len":  range(32),
+        "hdr":  Header,
         "data": 32
     })))
     o_words: Out(stream.Signature(data.StructLayout({
@@ -246,8 +243,8 @@ class Response(enum.Enum, shape=2):
 class Controller(wiring.Component):
     i_stream: In(stream.Signature(data.StructLayout({
         "cmd":  Command,
-        "hdr":  Header,    # `cmd == Command.Transfer` only
-        "len":  range(32), # `cmd == Command.Sequence` only
+        "hdr":  Header,
+        "len":  range(32),
         "data": 32
     })))
     o_stream: Out(stream.Signature(data.StructLayout({
@@ -256,7 +253,7 @@ class Controller(wiring.Component):
         "data": 32,
     })))
     divisor: In(16)
-    timeout: In(16, init=~0) # how many times to retry in response to WAIT
+    timeout: In(16, init=~0)
 
     def __init__(self, ports, *, offset=0):
         self._ports  = ports
@@ -317,10 +314,10 @@ class Controller(wiring.Component):
                 m.d.comb += driver.i_words.valid.eq(1)
                 with m.If(driver.i_words.ready):
                     with m.If(wait_count == self.timeout):
-                        m.next = "Response" # timed out, reply with WAIT
+                        m.next = "Response"
                     with m.Else():
                         m.d.sync += wait_count.eq(wait_count + 1)
-                        m.next = "Command" # resend the command
+                        m.next = "Command"
 
             with m.State("Fault Response"):
                 m.d.comb += driver.i_words.p.type.eq(Request.NoData)

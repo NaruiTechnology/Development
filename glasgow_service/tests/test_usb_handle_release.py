@@ -68,10 +68,8 @@ def test_usb_error_then_next_scan_reconnects_instead_of_busy():
         svc = make_service()
         with patch("glasgow_service.service.GlasgowConnection", FakeConnection):
             first = await svc._ensure_conn()
-            # A scan fails with a USB error: the connection is dropped.
             svc._drop_conn_on_error(GlasgowDeviceError("device disconnected"))
             assert svc._conn is None and first.closed is False
-            # The next scan must release the old claim before opening a new one.
             second = await svc._ensure_conn()
             assert first.closed is True
             assert second.connected is True

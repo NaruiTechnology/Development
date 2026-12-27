@@ -46,7 +46,6 @@ class TCPStream(Stream):
         self._logger.debug(f"recv: done")
         return memoryview(buffer)
     
-    #TODO: figure out if flush and max_count can be added back here
     async def readuntil(self, separator=b'\n') -> memoryview:
         return await self._reader.readuntil(separator)
 
@@ -63,7 +62,7 @@ class TCPConnection(Connection):
 
         self._stream = None
         self._synchronized = False
-        self._next_cookie = random.randrange(0, 0x10000, 2) # even cookies only
+        self._next_cookie = random.randrange(0, 0x10000, 2)
 
         self._interrupt = asyncio.Event()
 
@@ -94,6 +93,6 @@ class TCPConnection(Connection):
         raise TransferError("connection closed") from exc
 
     def get_cookie(self):
-        cookie, self._next_cookie = self._next_cookie + 1, self._next_cookie + 2 # odd cookie
+        cookie, self._next_cookie = self._next_cookie + 1, self._next_cookie + 2
         self._logger.debug(f"allocating cookie {cookie:#06x}")
         return cookie

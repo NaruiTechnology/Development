@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 import serial
 import serial.tools.list_ports as listport
 from threading import Lock
@@ -129,7 +121,6 @@ if __name__ == '__main__':
     ser.flushOutput()
     out = ''
     if ser.writable():
-        #ser.writelines(bytes('^[OB')) # ('^[OQ')
         ser.write('\x1b[B')
         ser.flush()
         pass

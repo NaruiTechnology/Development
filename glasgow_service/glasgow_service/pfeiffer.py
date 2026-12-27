@@ -17,14 +17,13 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-# Common parameters (Pfeiffer TC 110 / TC 400 operating instructions).
-P_PUMPG_STATN = 10   # pumping station on/off (boolean_old "111111"/"000000")
-P_MOTOR_PUMP = 23    # motor pump on/off
-P_ERROR_CODE = 303   # "no Err", "Err001", "Wrn007" ...
-P_SET_ROT_SPD = 308  # set rotation speed, Hz
-P_ACTUAL_SPD = 309   # actual rotation speed, Hz
-P_DRV_CURRENT = 310  # drive current, A (u_real: 6 digits, 2 decimals)
-P_ELEC_NAME = 349    # electronic drive unit name
+P_PUMPG_STATN = 10
+P_MOTOR_PUMP = 23
+P_ERROR_CODE = 303
+P_SET_ROT_SPD = 308
+P_ACTUAL_SPD = 309
+P_DRV_CURRENT = 310
+P_ELEC_NAME = 349
 
 
 class PfeifferProtocolError(ValueError):
@@ -120,7 +119,6 @@ class PfeifferClient:
         self._de(True)
         try:
             self._port.write(request)
-            # Hold DE until the last stop bit has left the shift register.
             self._sleep(len(request) * self._char_time + 0.0005)
         finally:
             self._de(False)

@@ -41,7 +41,7 @@ def keep_line_driven(rig):
 
     def gpio_free(bcm):
         if bcm == BCM_IO_RESET_N:
-            rig.pi.lines[bcm].owner = None      # released, still driven high
+            rig.pi.lines[bcm].owner = None
             return
         original(bcm)
 
@@ -82,9 +82,9 @@ def test_orderly_stop_keeps_only_the_backing_pump():
     rig, controller = running_rig(keep=True, line_persists=True)
     run(controller.close(keep_backing_pump=True))
     rig.advance(0.2)
-    assert not rig.board.safe_rail_live            # watchdog rail dropped
+    assert not rig.board.safe_rail_live
     assert relays(rig)[:4] == [True, False, False, False]
-    run(controller.close(keep_backing_pump=True))  # repeated close: no-op
+    run(controller.close(keep_backing_pump=True))
     rig.advance(0.2)
     assert relays(rig)[0] is True
 
@@ -100,7 +100,6 @@ def test_restart_adopts_the_running_backing_pump_and_resumes_the_cascade():
     run(restarted.start())
     rig.advance(0.05)
     assert restarted.gpio.adopted is True
-    # Nothing but the backing pump is on before the cascade decides.
     assert relays(rig)[:4] == [True, False, False, False]
     run(poll(restarted, rig, count=4))
     assert relays(rig)[:4] == [True] * 4
@@ -112,13 +111,13 @@ def test_board_as_built_today_still_drops_the_backing_pump_on_exit():
     rig, controller = running_rig(keep=True, line_persists=False)
     run(controller.close(keep_backing_pump=True))
     rig.advance(0.2)
-    assert relays(rig)[0] is True                  # while the process lives
-    process_exit(rig, controller)                  # R10 resets the expanders
+    assert relays(rig)[0] is True
+    process_exit(rig, controller)
     rig.advance(0.2)
     assert relays(rig)[:4] == [False] * 4
     restarted = new_controller(rig)
     run(restarted.start())
-    assert restarted.gpio.adopted is False         # normal reset path
+    assert restarted.gpio.adopted is False
     run(poll(restarted, rig, count=4))
     assert relays(rig)[:4] == [True] * 4
     run(restarted.close())
@@ -126,15 +125,14 @@ def test_board_as_built_today_still_drops_the_backing_pump_on_exit():
 
 def test_after_a_crash_stale_outputs_are_cleared_before_the_rail_returns():
     rig, controller = running_rig(keep=True, line_persists=True)
-    process_exit(rig, controller)                  # crash: no orderly close
+    process_exit(rig, controller)
     rig.advance(0.5)
     assert not rig.board.safe_rail_live
-    assert relays(rig)[:4] == [True, False, False, False]   # rail off, K1 on
+    assert relays(rig)[:4] == [True, False, False, False]
     restarted = new_controller(rig)
     run(restarted.start())
     rig.advance(0.05)
     assert rig.board.safe_rail_live
-    # Turbo/UH latches from before the crash must not come back with the rail.
     assert relays(rig)[:4] == [True, False, False, False]
     run(poll(restarted, rig, count=4))
     assert relays(rig)[:4] == [True] * 4
@@ -143,7 +141,7 @@ def test_after_a_crash_stale_outputs_are_cleared_before_the_rail_returns():
 
 def test_explicit_release_still_switches_everything_off():
     rig, controller = running_rig(keep=True, line_persists=True)
-    run(controller.close())                        # /vacuum/release
+    run(controller.close())
     rig.advance(0.2)
     assert relays(rig)[:4] == [False] * 4
 
@@ -154,7 +152,7 @@ def test_estop_while_stopped_wins_over_adoption():
     process_exit(rig, controller)
     rig.set_estop(True)
     rig.advance(0.2)
-    assert relays(rig)[0] is False                 # E-stop removes K1's rail
+    assert relays(rig)[0] is False
     restarted = new_controller(rig)
     run(restarted.start())
     run(poll(restarted, rig, count=3))
@@ -163,7 +161,7 @@ def test_estop_while_stopped_wins_over_adoption():
     rig.set_estop(False)
     rig.advance(0.2)
     run(poll(restarted, rig, count=3))
-    assert relays(rig)[:4] == [False] * 4          # nothing restarts by itself
+    assert relays(rig)[:4] == [False] * 4
     run(restarted.close())
 
 

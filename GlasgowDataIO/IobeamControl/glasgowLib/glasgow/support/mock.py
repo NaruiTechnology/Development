@@ -26,7 +26,6 @@ class MockRecorder:
         raise TypeError("%s is not serializable" % type(obj))
 
     def __dump_stanza(self, stanza):
-        # TODO: remove once applets are migrated to V2 API
         if hasattr(self.__case, "_recording") and not self.__case._recording:
             return
         json.dump(fp=self.__fixture, default=self.__dump_object, obj=stanza)

@@ -1,9 +1,4 @@
-# Ref: IEEE Std 1149.1-2001
-# Accession: G00018
 
-# Note: this TAP implementation primarily exists to test the JTAG probe gateware. It has some
-# known design quirks. If you want to add a TAP to your design, use the one from amaranth-stdio,
-# (assuming it has been merged by the time you're reading this).
 
 from typing import Iterable
 
@@ -65,20 +60,13 @@ class Controller(wiring.Component):
             self._dr_idcode = None
 
         super().__init__({
-            # TRST# is implicit in the (asynchronous) reset signal of the `jtag` clock domain.
-            # TCK is implicit in the clock signal `jtag` clock domain.
             "tms": Out(io.Buffer.Signature("i", 1)),
             "tdi": Out(io.Buffer.Signature("i", 1)),
             "tdo": Out(io.Buffer.Signature("o", 1)),
 
-            # TAP state.
             "state": Out(State, init=State.Test_Logic_Reset),
 
-            # The high bits of the value loaded into the IR scan chain in the Capture-IR state.
-            # The low bits are fixed at `01` (with 1 loaded into the least significant bit).
             "ir_cap": In(ir_length - 2),
-            # The last value loaded into the IR scan chain in the Update-IR state; in other words,
-            # the contents of the instruction register.
             "ir_upd": Out(ir_length, init=~0 if ir_idcode is None else ir_idcode),
         })
 
@@ -207,7 +195,7 @@ class Controller(wiring.Component):
                     for dr, ir_values in self._drs.items():
                         with m.Case(*ir_values):
                             m.d.jtag += dr_chain[-dr.length:].eq(dr.cap)
-                    with m.Default(): # BYPASS
+                    with m.Default():
                         m.d.jtag += dr_chain.eq(0)
 
             with m.Case(State.Shift_DR):
@@ -216,7 +204,7 @@ class Controller(wiring.Component):
                     for dr, ir_values in self._drs.items():
                         with m.Case(*ir_values):
                             m.d.comb += self.tdo.o.eq(dr_chain[-dr.length])
-                    with m.Default(): # BYPASS
+                    with m.Default():
                         m.d.comb += self.tdo.o.eq(dr_chain[-1])
                 m.d.comb += self.tdo.oe.eq(1)
 
@@ -225,7 +213,7 @@ class Controller(wiring.Component):
                     for dr, ir_values in self._drs.items():
                         with m.Case(*ir_values):
                             m.d.jtag += dr.upd.eq(dr_chain[-dr.length:])
-                    with m.Default(): # BYPASS
+                    with m.Default():
                         pass
 
             with m.Case(State.Capture_IR):

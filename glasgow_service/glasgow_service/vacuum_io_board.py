@@ -35,13 +35,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Literal, Mapping, Protocol
 
-# ------------------------------------------------------------------ constants
 
 ADDR_OUTPUTS = 0x20
 ADDR_INPUTS = 0x21
 ADDR_ADC = (0x48, 0x49)
 
-# MCP23017 registers, IOCON.BANK = 0
 IODIRA, IODIRB = 0x00, 0x01
 IPOLA, IPOLB = 0x02, 0x03
 GPINTENA, GPINTENB = 0x04, 0x05
@@ -53,12 +51,11 @@ OLATA, OLATB = 0x14, 0x15
 IOCON_MIRROR = 0x40
 IOCON_ODR = 0x04
 
-# ADS1115
 ADS_CONVERSION, ADS_CONFIG, ADS_LO, ADS_HI = 0, 1, 2, 3
 ADS_PGA_4V096 = 0b001
 ADS_FSR = 4.096
 ADS_DR_CODES = {8: 0, 16: 1, 32: 2, 64: 3, 128: 4, 250: 5, 475: 6, 860: 7}
-DIVIDER_RATIO = 22.0 / 90.0      # R15x / (R14x + R15x)
+DIVIDER_RATIO = 22.0 / 90.0
 
 BCM_IO_RESET_N = 22
 BCM_HEARTBEAT = 19
@@ -100,7 +97,6 @@ class WatchdogTrippedError(BoardError):
     """The keep-alive stopped the heartbeat; +24V_SAFE is off."""
 
 
-# ------------------------------------------------------------------ config
 
 @dataclass(frozen=True)
 class GaugeChannel:
@@ -160,7 +156,6 @@ def _parse_index(text: str, prefix: str, high: int) -> int:
     return n
 
 
-# ------------------------------------------------------------------ driver
 
 class RPi5VacuumIODevice:
     """``VacuumDevice`` implementation for the board.
@@ -195,8 +190,6 @@ class RPi5VacuumIODevice:
         persistent_outputs: Iterable[str] = (),
     ) -> None:
         self._relay_of = {pin: _parse_index(k, "K", 8) for pin, k in outputs.items()}
-        # Relays (on the E-stop rail, e.g. K1 = backing pump) whose latch may
-        # stay set across an orderly stop and be adopted on the next start.
         unknown_persistent = sorted(set(persistent_outputs) - set(self._relay_of))
         if unknown_persistent:
             raise ValueError(f"persistent outputs are not relay channels: "
@@ -204,9 +197,7 @@ class RPi5VacuumIODevice:
         self._persistent_mask = 0
         for pin in persistent_outputs:
             self._persistent_mask |= 1 << (self._relay_of[pin] - 1)
-        #: True when the last open() adopted latched persistent outputs.
         self.adopted = False
-        #: True after an orderly stop that kept the persistent outputs.
         self._kept = False
         self._di_of = {pin: _parse_index(d, "DI", 16) for pin, d in inputs.items()}
         self._fault_di = {pin: _parse_index(d, "DI", 16) for pin, d in (faults or {}).items()}
@@ -245,8 +236,8 @@ class RPi5VacuumIODevice:
         self._lock = threading.RLock()
         self._gpio_ready = False
         self._opened = False
-        self._olat = [0, 0]           # what the driver last wrote
-        self._olat_readback = [0, 0]  # what U1 reported back
+        self._olat = [0, 0]
+        self._olat_readback = [0, 0]
         self._inputs_word = 0
         self._heartbeat = False
         self._tripped = False
@@ -258,7 +249,6 @@ class RPi5VacuumIODevice:
         self._estop_ok = False
         self._rail_ok = False
 
-    # ------------------------------------------------------------- lifecycle
     async def open(self) -> None:
         await asyncio.to_thread(self._open_sync)
 
@@ -266,15 +256,12 @@ class RPi5VacuumIODevice:
         with self._lock:
             g = self._gpio
             if not self._gpio_ready:
-                # With persistent outputs, claim the reset line released so a
-                # still-latched backing pump can be adopted.  A cold board is
-                # safe either way: the expanders power up all-off.
                 g.setup_output(BCM_IO_RESET_N, bool(self._persistent_mask))
                 g.setup_output(BCM_HEARTBEAT, False)
                 g.setup_output(BCM_RUN_LED, False)
                 g.setup_output(BCM_RS485_DE, False)
                 for bcm in (BCM_ESTOP_OK_N, BCM_SAFE_OK_N, BCM_DI_INT, BCM_ADC_ALRT):
-                    g.setup_input(bcm, None)   # board has external pull-ups
+                    g.setup_input(bcm, None)
                 self._gpio_ready = True
             self.adopted = False
             self._kept = False
@@ -283,7 +270,6 @@ class RPi5VacuumIODevice:
                     self._bus = self._bus_factory()
                 self.adopted = self._adopt_persistent_outputs()
             if not self.adopted:
-                # Pulse reset: every output starts from the hardware-off state.
                 g.write(BCM_IO_RESET_N, False)
                 self._sleep(0.001)
                 g.write(BCM_IO_RESET_N, True)
@@ -335,7 +321,6 @@ class RPi5VacuumIODevice:
     def _configure_expanders(self) -> None:
         bus = self._bus
         try:
-            # Outputs: latches low before the pins become outputs.
             bus.write_i2c_block_data(ADDR_OUTPUTS, OLATA, [0x00, 0x00])
             bus.write_i2c_block_data(ADDR_OUTPUTS, IODIRA, [0x00, 0x00])
             iodir = bus.read_i2c_block_data(ADDR_OUTPUTS, IODIRA, 2)
@@ -350,8 +335,6 @@ class RPi5VacuumIODevice:
     def _configure_input_expander(self) -> None:
         bus = self._bus
         try:
-            # Inputs: optos pull low when active -> invert; one open-drain
-            # interrupt (INTA only is wired) covering both ports.
             bus.write_byte_data(ADDR_INPUTS, IOCON, IOCON_MIRROR | IOCON_ODR)
             bus.write_i2c_block_data(ADDR_INPUTS, IODIRA, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
             bus.write_i2c_block_data(ADDR_INPUTS, INTCONA, [0x00, 0x00])
@@ -366,8 +349,6 @@ class RPi5VacuumIODevice:
     def _configure_adcs(self) -> None:
         for addr in ADDR_ADC:
             try:
-                # Comparator in conversion-ready mode: ALERT/RDY marks each
-                # finished conversion (GPIO23); the driver polls OS anyway.
                 self._bus.write_i2c_block_data(addr, ADS_LO, [0x00, 0x00])
                 self._bus.write_i2c_block_data(addr, ADS_HI, [0x80, 0x00])
             except OSError as exc:
@@ -395,16 +376,12 @@ class RPi5VacuumIODevice:
                 return
             errors = []
             try:
-                # A release may already have closed the board and asserted
-                # reset. Its I2C expanders cannot acknowledge another write.
                 if self._opened and self._bus is not None:
                     self._bus.write_i2c_block_data(ADDR_OUTPUTS, OLATA, [0x00, 0x00])
             except OSError as exc:
                 errors.append(str(exc))
             self._olat = [0, 0]
             self._olat_readback = [0, 0]
-            # Stop the heartbeat and hold the expanders in reset: the hardware
-            # guarantees every relay and solenoid is off from here on.
             self._gpio.pwm(BCM_HEARTBEAT, 0, 0)
             self._heartbeat = False
             self._gpio.write(BCM_RUN_LED, False)
@@ -447,7 +424,6 @@ class RPi5VacuumIODevice:
             self._gpio.close()
             self._gpio_ready = False
 
-    # ------------------------------------------------------------- keep-alive
     def kick(self) -> None:
         self._last_kick = self._monotonic()
 
@@ -501,7 +477,6 @@ class RPi5VacuumIODevice:
                 self._wait_for_output_rail()
         await asyncio.to_thread(run)
 
-    # ------------------------------------------------------------- VacuumDevice
     def _require_open(self) -> SMBusLike:
         if not self._opened or self._bus is None:
             raise BoardError("vacuum I/O board is not open")
@@ -572,9 +547,6 @@ class RPi5VacuumIODevice:
             except OSError as exc:
                 raise BoardError(f"vacuum I/O board read failed: {exc}") from exc
             if iodir != [0, 0]:
-                # The expander reset (supply dip, ESD): its pins are inputs and
-                # every relay/solenoid has dropped.  Re-establish the safe,
-                # all-off configuration and report it.
                 self._expander_resets += 1
                 try:
                     self._configure_expanders()
@@ -622,20 +594,15 @@ class RPi5VacuumIODevice:
     def _read_ai_sync(self, ain: int) -> float:
         bus = self._bus
         addr = ADDR_ADC[(ain - 1) // 4]
-        mux = 0b100 + (ain - 1) % 4                      # AINx vs GND
+        mux = 0b100 + (ain - 1) % 4
         config = (1 << 15) | (mux << 12) | (ADS_PGA_4V096 << 9) | (1 << 8) | \
-            (ADS_DR_CODES[self._adc_rate] << 5) | 0b00  # assert ALERT after 1
+            (ADS_DR_CODES[self._adc_rate] << 5) | 0b00
         try:
             bus.write_i2c_block_data(addr, ADS_CONFIG, [config >> 8, config & 0xFF])
             period = 1.0 / self._adc_rate
-            # Deadline on the monotonic clock, not a retry count: robust to
-            # scheduler latency (and to time-compressed emulation).
             deadline = self._monotonic() + 3 * period + 0.010
             self._sleep(period + 0.0005)
             while True:
-                # Capture time before reading OS: the emulator clock can
-                # advance past the deadline between a busy read and the
-                # timeout check. That old read must not report a timeout.
                 observed_at = self._monotonic()
                 hi, _lo = bus.read_i2c_block_data(addr, ADS_CONFIG, 2)
                 if hi & 0x80:
@@ -659,7 +626,6 @@ class RPi5VacuumIODevice:
             raise ValueError(f"unknown vacuum output pin: {pin}") from exc
         return bool(self._olat_readback[0] & (1 << (relay - 1)))
 
-    # ------------------------------------------------------------- board extras
     def read_safety(self) -> tuple[bool, bool]:
         """(E-stop rail live, output rail live) as of the last poll."""
         return self._estop_ok, self._rail_ok
@@ -685,7 +651,6 @@ class RPi5VacuumIODevice:
         )
 
 
-# ------------------------------------------------------------------ production HAL
 
 class LgpioHAL:
     """:class:`GpioHAL` on lgpio (``python3-lgpio``) for Pi 4B and Pi 5.
@@ -743,7 +708,6 @@ class LgpioHAL:
         self._lg.gpiochip_close(self._handle)
 
 
-# ------------------------------------------------------------------ factory
 
 def build_board_device(sbc, outputs: Mapping[str, str], inputs: Mapping[str, str], *,
                        emulator=None, persistent_outputs=()) -> RPi5VacuumIODevice:
@@ -765,14 +729,8 @@ def build_board_device(sbc, outputs: Mapping[str, str], inputs: Mapping[str, str
         return RPi5VacuumIODevice(
             outputs, inputs, bus_factory=lambda: emulator.smbus(sbc.i2c_bus),
             gpio=emulator.gpio_hal(),
-            # Real-time rigs: the keep-alive supervises the controller's
-            # wall-clock poll loop, so it uses wall time even when the
-            # emulated plant runs compressed. Sleeps must wait for actual
-            # virtual progress so ADC conversions finish on a busy host.
             sleep=emulator.sleep,
             monotonic=time.monotonic if realtime else emulator.monotonic,
-            # A deterministic rig only moves when the test advances it, so the
-            # test calls check_keepalive() itself.
             keepalive_thread=emulator.runner is not None,
             transport="rpi5-vacuum-io-emulator", **common)
 

@@ -21,11 +21,11 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-try:  # POSIX
+try:
     import fcntl  # type: ignore
 except ImportError:  # pragma: no cover - Windows
     fcntl = None
-try:  # Windows
+try:
     import msvcrt  # type: ignore
 except ImportError:
     msvcrt = None

@@ -79,7 +79,6 @@ SOURCE_IS_COMPILED = not any(f.endswith(".py") for f in os.listdir(
     os.path.join(DEV, "GlasgowDataIO", "IobeamControl", "applet")))
 
 
-# ---------------------------------------------------------------- test image
 def make_image(n):
     """A 14-bit image with edges, gradients and a unique value at most pixels."""
     y, x = np.mgrid[0:n, 0:n]
@@ -87,7 +86,6 @@ def make_image(n):
     return img.astype(np.uint16)
 
 
-# ------------------------------------------------------------ pad platform
 class PadPlatform:
     """Hands the subtarget SimulationPorts so pad-level signals are observable."""
     def add_resources(self, resources):
@@ -104,10 +102,9 @@ class PadPlatform:
         return self.ports[name]
 
 
-# --------------------------------------------------------------- board model
 class BoardModel:
     """Pad-level model of the OBI analogue board (see module docstring)."""
-    ADC_PIPELINE = 5  # LTC2246: five conversion cycles of latency
+    ADC_PIPELINE = 5
 
     def __init__(self, image, extra_pipeline=0):
         self.image = image
@@ -132,14 +129,11 @@ class BoardModel:
     def tick(self, p):
         rise = lambda k: p[k] == 1 and self.prev[k] == 0
         adc_out_before = self.adc_out
-        # Edge-triggered parts capture what was present *before* the edge, so
-        # every capture below reads state that this tick's other captures have
-        # not yet changed (the order below is therefore irrelevant to physics).
-        if rise("clk_a"):                       # ADC converts what the DAC held before this edge
+        if rise("clk_a"):
             self.conversions += 1
             self.hist.appendleft(self.analog())
             self.adc_out = self.hist[-1]
-        if rise("clk_d"):                       # DAC input register takes the X/Y registers as they were
+        if rise("clk_d"):
             self.dac_out = (self.x_reg, self.y_reg)
         if rise("le_x"):
             self.x_reg = p["data_o"]
@@ -148,7 +142,7 @@ class BoardModel:
         if rise("le_a"):
             self.u6 = adc_out_before
         self.prev.update(p)
-        if p["oe_a"] == 0:                      # active-low /OE: U6 drives the shared bus
+        if p["oe_a"] == 0:
             self.oe_low_ticks += 1
             if p["data_oe"]:
                 self.contention += 1
@@ -160,7 +154,6 @@ class BoardModel:
         return self.bus_hold
 
 
-# ------------------------------------------------------------------- bench
 class Bench:
     """Runs the real subtarget in the simulator; the host feeds and drains it."""
 
@@ -195,10 +188,10 @@ class Bench:
     async def _bench(self, ctx):
         tick = 0
         while True:
-            sending = len(self.tx) > 0 and tick % 7 != 3          # deliberate stalls on the OUT path
+            sending = len(self.tx) > 0 and tick % 7 != 3
             ctx.set(self._tx.r_rdy, sending)
             ctx.set(self._tx.r_data, self.tx[0] if sending else 0)
-            rx_ready = tick % 13 != 5                             # ... and on the IN path
+            rx_ready = tick % 13 != 5
             ctx.set(self._rx.w_rdy, rx_ready)
             if self.board is not None:
                 c = self.platform.ports["control"]
@@ -222,7 +215,7 @@ class Bench:
 
 class BenchStream(Stream):
     STEP = 256
-    BUDGET = 3_000_000   # ~5 minutes of simulation; a healthy scan needs far less
+    BUDGET = 3_000_000
 
     def __init__(self, bench):
         super().__init__(None)
@@ -235,9 +228,6 @@ class BenchStream(Stream):
         pass
 
     async def _wait_for(self, condition):
-        # Must yield to the event loop between steps: the macros stream their
-        # pixel commands from a background sender task that only runs while
-        # the reader is awaiting.
         start = self.bench.cycles
         while not condition():
             if self.bench.cycles - start > self.BUDGET:
@@ -268,7 +258,6 @@ class SimConnection(Connection):
         self._stream = BenchStream(self.bench)
 
 
-# ------------------------------------------------------------------ scenarios
 def align(flat, expected, min_overlap=0.9):
     """Offset s such that flat[i + s] == expected[i] best, needing >=90% overlap."""
     best = (0, 0.0)
@@ -284,7 +273,7 @@ def align(flat, expected, min_overlap=0.9):
     return best
 
 
-ROI_ORIGIN = (40, 72)   # pixel coordinates on the grid, away from every edge
+ROI_ORIGIN = (40, 72)
 
 
 async def raster(conn, grid, roi, dwell):
@@ -306,7 +295,7 @@ async def vector(conn, points):
     return np.concatenate(chunks) if chunks else np.zeros(0, np.uint16)
 
 
-EXTRA_PIPELINE = 0   # extra board latency; non-zero only for the negative controls
+EXTRA_PIPELINE = 0
 RESULTS = []
 
 
@@ -319,19 +308,18 @@ def scenario_raster(mode, grid, roi, dwell, extra_pipeline=EXTRA_PIPELINE, expec
     image = make_image(grid)
     bench = Bench(mode, image, TIMING, extra_pipeline)
     conn = SimConnection(bench)
-    # The gateware exports the 14-bit code left-aligned (code << 2), like OBI.
     flat = asyncio.run(raster(conn, grid, roi, dwell)) >> 2
     x0, y0 = ROI_ORIGIN
-    expected = image[y0:y0 + roi, x0:x0 + roi].flatten()   # row-major: X is the fast axis
+    expected = image[y0:y0 + roi, x0:x0 + roi].flatten()
     offset, frac = align(flat, expected)
     unique = int(len(np.unique(flat)))
     name = label or f"raster {mode} {roi}x{roi} ROI dwell={dwell}" + (f" extra_pipeline={extra_pipeline}" if extra_pipeline else "")
     detail = f"samples={len(flat)} unique={unique} offset={offset:+d} match={frac * 100:5.1f}%"
     if bench.board is not None:
         detail += f" contention_ticks={bench.board.contention} cycles={bench.cycles}"
-    if expect == "exact":                       # in place, every sample right, not a constant
+    if expect == "exact":
         ok = offset == 0 and frac == 1.0 and unique > 1
-    else:                                       # control: the misalignment must be *detected*
+    else:
         ok = offset != 0 or frac < 1.0
     record(name, ok, detail)
     return flat, offset, frac
@@ -344,7 +332,7 @@ def scenario_vector(mode, grid):
     cells = set()
     while len(cells) < 24:
         cells.add((int(rng.randint(0, grid)), int(rng.randint(0, grid))))
-    cells = sorted(cells, key=lambda c: (c[0] * 31 + c[1] * 17) % 23)   # scattered, deterministic order
+    cells = sorted(cells, key=lambda c: (c[0] * 31 + c[1] * 17) % 23)
     points = [(cx * step, cy * step, 1) for cx, cy in cells]
     bench = Bench(mode, image, TIMING, EXTRA_PIPELINE)
     conn = SimConnection(bench)

@@ -75,7 +75,7 @@ class ProvisionSecretsTests(SecretsFileTestCase):
         asyncio.run(state.DoWork())
         self.assertTrue(state._success)
         values = self.file_values()
-        self.assertEqual(values["GLASGOW_TOKEN"], "legacy-token-value")   # harvest beats generator
+        self.assertEqual(values["GLASGOW_TOKEN"], "legacy-token-value")
         self.assertEqual(values["IOBEAM_FTP_HOST"], "198.51.100.7")
         self.assertEqual(values["IOBEAM_FTP_PASSWORD"], "legacy-pass")
         self.assertEqual(values["SMTP_PASSWORD"], "legacy-smtp")
@@ -119,7 +119,7 @@ class ProvisionSecretsTests(SecretsFileTestCase):
         seed = self.root / "prepared.env"
         seed.write_text("IOBEAM_ADMIN_CONFIG_DB_HOST=db\nIOBEAM_ADMIN_CONFIG_DB_USER=u\n"
                         "IOBEAM_ADMIN_CONFIG_DB_PASSWORD=p\nIOBEAM_FTP_PASSWORD=new\n")
-        config = {"actionData": {}}   # manifest defaults: secretstore.VARIABLES
+        config = {"actionData": {}}
         thread = SimpleNamespace(deployRoot=str(self.root / "fresh"), workRoot=str(self.root),
                                  GetStateConfig=lambda _: config)
         state = provisionSecrets_state(thread)
@@ -155,7 +155,7 @@ class NoInputMigrationTests(SecretsFileTestCase):
 
     def run_state(self, deploy_root, handoff_dirs, home):
         import workstates.provisionSecrets_state as module
-        config = {"actionData": {}}           # the manifest's defaults
+        config = {"actionData": {}}
         thread = SimpleNamespace(deployRoot=str(deploy_root), workRoot=str(self.root),
                                  GetStateConfig=lambda _: config)
         state = provisionSecrets_state(thread)
@@ -165,7 +165,7 @@ class NoInputMigrationTests(SecretsFileTestCase):
         state._handoffSearchDirs = lambda: [str(d) for d in handoff_dirs]
         with patch.dict(os.environ, {"HOME": str(home)}), \
                 patch.object(module, "TRACE_FILES", ("~/.bashrc",)), \
-                patch("sys.stdin.isatty", return_value=True):   # a terminal is attached ...
+                patch("sys.stdin.isatty", return_value=True):
             asyncio.run(state.DoWork())
         return state
 
@@ -174,11 +174,10 @@ class NoInputMigrationTests(SecretsFileTestCase):
         from test_secretstore import previous_release_handoff
         downloads = self.root / "Downloads"
         downloads.mkdir()
-        previous_release_handoff(downloads)                     # pre-secrets release archive
+        previous_release_handoff(downloads)
         home = self.root / "home"
         home.mkdir()
         (home / ".bashrc").write_text("export GLASGOW_TOKEN=bashrc-token\n")
-        # DeployRoot was already replaced by the new release: placeholders only.
         deploy = self.root / "IobeamPlatform"
         stream = deploy / "Development/GlasgowDataIO/Json/streamData.json"
         stream.parent.mkdir(parents=True)
@@ -190,7 +189,7 @@ class NoInputMigrationTests(SecretsFileTestCase):
         values = self.file_values()
         self.assertEqual(values["IOBEAM_ADMIN_CONFIG_DB_PASSWORD"], "cfg-real-pass")
         self.assertEqual(values["IOBEAM_FTP_PASSWORD"], "ftp-real-pass")
-        self.assertEqual(values["GLASGOW_TOKEN"], "old-release-token")   # archive before bashrc
+        self.assertEqual(values["GLASGOW_TOKEN"], "old-release-token")
         logged = " ".join(str(c) for c in state.Logger.mock_calls)
         self.assertIn("earlier release archive", logged)
         self.assertNotIn("Not configured", logged)
@@ -345,7 +344,7 @@ class FreshHostCommandTests(unittest.TestCase):
 
         async def fake_run(command, timeout):
             commands.append(command)
-            return False  # first call: "already installed?" -> no
+            return False
 
         state = installPostgreSQL_state(SimpleNamespace(deployRoot=str(ROOT), GetStateConfig=lambda _: {}))
         state.Logger = Mock()
@@ -355,7 +354,6 @@ class FreshHostCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as bin_dir:
             for tool in ("sudo", "apt-get", "systemctl", "psql"):
                 path = Path(bin_dir) / tool
-                # sudo runs its command (env handles VAR=value prefixes); the rest succeed.
                 sudo = ('#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -u) shift 2 ;; -*) shift ;; '
                         '*) break ;; esac; done\nexec env "$@"\n')
                 path.write_text(sudo if tool == "sudo" else "#!/bin/sh\nexit 0\n")

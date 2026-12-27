@@ -1,4 +1,3 @@
-# I2C reference: https://www.nxp.com/docs/en/user-guide/UM10204.pdf
 
 from amaranth import *
 from amaranth.lib import io
@@ -186,7 +185,6 @@ class I2CInitiator(Elaboratable):
                 with m.Else():
                     m.d.sync += self.busy.eq(0)
 
-            # start
             scl_l("START-SCL-L", "START-SDA-H")
             stb_x("START-SDA-H", "START-SCL-H",
                 self.bus.sda_o.eq(1)
@@ -195,7 +193,6 @@ class I2CInitiator(Elaboratable):
             stb_x("START-SDA-L", "IDLE",
                 self.bus.sda_o.eq(0)
             )
-            # stop
             scl_l("STOP-SCL-L",  "STOP-SDA-L")
             stb_x("STOP-SDA-L",  "STOP-SCL-H",
                 self.bus.sda_o.eq(0)
@@ -204,7 +201,6 @@ class I2CInitiator(Elaboratable):
             stb_x("STOP-SDA-H",  "IDLE",
                 self.bus.sda_o.eq(1)
             )
-            # write data
             scl_l("WRITE-DATA-SCL-L", "WRITE-DATA-SDA-X")
             stb_x("WRITE-DATA-SDA-X", "WRITE-DATA-SCL-H",
                 self.bus.sda_o.eq(w_shreg[7])
@@ -216,7 +212,6 @@ class I2CInitiator(Elaboratable):
                 bitno.eq(bitno + 1),
                 bit7_next_state="WRITE-ACK-SCL-L"
             )
-            # write ack
             scl_l("WRITE-ACK-SCL-L", "WRITE-ACK-SDA-H")
             stb_x("WRITE-ACK-SDA-H", "WRITE-ACK-SCL-H",
                 self.bus.sda_o.eq(1)
@@ -225,7 +220,6 @@ class I2CInitiator(Elaboratable):
                 self.ack_o.eq(~self.bus.sda_i)
             )
             stb_x("WRITE-ACK-SDA-N", "IDLE")
-            # read data
             scl_l("READ-DATA-SCL-L", "READ-DATA-SDA-H")
             stb_x("READ-DATA-SDA-H", "READ-DATA-SCL-H",
                 self.bus.sda_o.eq(1)
@@ -237,7 +231,6 @@ class I2CInitiator(Elaboratable):
                 bitno.eq(bitno + 1),
                 bit7_next_state="READ-ACK-SCL-L"
             )
-            # read ack
             scl_l("READ-ACK-SCL-L", "READ-ACK-SDA-X")
             stb_x("READ-ACK-SDA-X", "READ-ACK-SCL-H",
                 self.bus.sda_o.eq(~r_ack)
@@ -289,7 +282,7 @@ class I2CTarget(Elaboratable):
     """
     def __init__(self, pads):
         self.address = Signal(7)
-        self.busy    = Signal() # clock stretching request (experimental, undocumented)
+        self.busy    = Signal()
         self.start   = Signal()
         self.stop    = Signal()
         self.restart = Signal()
@@ -318,8 +311,6 @@ class I2CTarget(Elaboratable):
                     m.next = "START"
             with m.State("START"):
                 with m.If(self.bus.stop):
-                    # According to the spec, technically illegal, "but many devices handle
-                    # this anyway". Can Philips, like, decide on whether they want it or not??
                     m.next = "IDLE"
                 with m.Elif(self.bus.setup):
                     m.d.sync += bitno.eq(0)

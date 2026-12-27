@@ -104,7 +104,6 @@ class DeprecatedMultiplexer:
 class DeprecatedMultiplexerInterface:
     def __init__(self, applet, assembly, pins, pipe_num):
         self.applet    = applet
-        # self.logger    = applet.logger
         self.assembly  = assembly
         self._pins     = pins
         self._pipe_num = pipe_num
@@ -184,7 +183,7 @@ class DeprecatedDemultiplexer:
         for pin_arg in pull_high:
             (device_pull_low if pin_arg.invert else device_pull_high).add(pin_arg._legacy_number)
 
-        if not hasattr(self.device, "has_pulls"): # simulation device
+        if not hasattr(self.device, "has_pulls"):
             pass
 
         elif self.device.has_pulls:
@@ -195,8 +194,6 @@ class DeprecatedDemultiplexer:
                         "pull resistors; device may require power cycling")
                     await self.device.set_pulls("AB", device_pull_low, device_pull_high)
                 else:
-                    # Don't touch the pulls; they're either in the power-on reset high-Z state, or
-                    # they have been touched by the user, and we've warned about that above.
                     pass
 
             else:
@@ -213,12 +210,6 @@ class DeprecatedDemultiplexer:
                                     "; ".join(device_pull_desc))
 
         elif device_pull_low or device_pull_high:
-            # Some applets request pull resistors for bidirectional pins (e.g. I2C). Such applets
-            # cannot work on revA/B because of the level shifters and the applet should require
-            # an appropriate revision.
-            # Some applets, though, request pull resistors for unidirectional, DUT-controlled pins
-            # (e.g. NAND flash). Such applets can still work on revA/B with appropriate external
-            # pull resistors, so we spend some additional effort to allow for that.
             if device_pull_low:
                 applet.logger.warning("port(s) %s requires external pull-down resistors on pins %s",
                                       ", ".join(sorted("AB")),
@@ -243,7 +234,6 @@ class DeprecatedDemultiplexerInterface:
                  read_buffer_size=None, write_buffer_size=None):
         self.device = device
         self.applet = applet
-        # self.logger = applet.logger
 
         self._mux_interface = mux_interface
         if self._mux_interface._in_pipe is not None:

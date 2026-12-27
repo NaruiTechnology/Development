@@ -1,20 +1,4 @@
-# Ref: Easy R8C/M16C/M32C/R32C Flash Programming (DJ Delorie)
-# Accession: G00045
-# Ref: M16C/80 Group Explanation of boot loader
-# Accession: G00046
-# Ref: R8C/Tiny Series R8C/10, 11, 12, 13 Groups Serial Protocol Specification
-# Accession: G00047
 
-# The autobaud sequence is described in G00047; that document describes R8C, but it applies to M16C
-# as well. The rest of the commands are described in G00046 for M16C, though they are very similar
-# to the commands described in G00047 for R8C.
-#
-# The code below is written with the intent that some day it will be reused across multiple Renesas
-# MCU families, which is why it is intentionally minimal in terms of features. For example, not all
-# MCUs have synchronous serial (Mode 1), and not all MCUs have a BUSY pin (M16C does, R8C doesn't).
-#
-# No partial reprogram functionality is provided because it requires knowing the erase block map.
-# In the future, a database may be used to provide these.
 
 import logging
 import argparse
@@ -42,17 +26,14 @@ PAGE_SIZE = 0x100
 
 
 class Command(enum.IntEnum):
-    # Flash array commands.
     READ_STATUS  = 0x70
     CLEAR_STATUS = 0x50
     READ_PAGE    = 0xFF
     PROGRAM_PAGE = 0x41
     ERASE_BLOCK  = 0x20
     ERASE_ALL    = 0xA7
-    # Bootloader commands.
     VERSION      = 0xFB
     UNLOCK       = 0xF5
-    # Not actually commands, but magic values provided as data.
     ERASE_KEY    = 0xD0
 
 
@@ -88,11 +69,9 @@ class ProgramM16CSubtarget(Elaboratable):
         m.submodules.uart = self.uart
         m.d.comb += [
             self.uart.bit_cyc.eq(self.bit_cyc),
-            # RX
             self.in_fifo.w_data.eq(self.uart.rx_data),
             self.in_fifo.w_en.eq(self.uart.rx_rdy),
             self.uart.rx_ack.eq(self.in_fifo.w_rdy),
-            # TX
             self.uart.tx_data.eq(self.out_fifo.r_data),
             self.out_fifo.r_en.eq(self.uart.tx_rdy),
             self.uart.tx_ack.eq(self.out_fifo.r_rdy),
@@ -101,7 +80,6 @@ class ProgramM16CSubtarget(Elaboratable):
         if self.ports.reset is not None:
             m.submodules.reset_buffer = reset_buffer = io.Buffer("o", self.ports.reset)
             m.d.comb += [
-                # Active low reset.
                 reset_buffer.o.eq(0),
                 reset_buffer.oe.eq(self.reset),
             ]
@@ -109,13 +87,10 @@ class ProgramM16CSubtarget(Elaboratable):
         if self.ports.cnvss is not None:
             m.submodules.cnvss_buffer = cnvss_buffer = io.Buffer("o", self.ports.cnvss)
             m.d.comb += [
-                # Active high bootloader enable (CNVSS).
                 cnvss_buffer.o.eq(1),
                 cnvss_buffer.oe.eq(self.mode),
             ]
 
-        # There's also active low bootloader enable (MODE), but I'm not sure which chips use that,
-        # so it's not implemented for now.
 
         return m
 
@@ -145,14 +120,14 @@ class ProgramM16CInterface:
         await self.lower.device.write_register(self._addr_mode, 1)
         await self.lower.device.write_register(self._addr_reset, 0)
         await self.lower.reset()
-        await asyncio.sleep(0.150) # make sure it's out of reset
+        await asyncio.sleep(0.150)
 
     async def _sync_autobaud(self):
         self._log("sync autobaud")
         for _ in range(16):
             await self.lower.write(b"\x00")
             await self.lower.flush()
-            await asyncio.sleep(0.040) # >20 ms delay
+            await asyncio.sleep(0.040)
         await self.lower.write([BAUD_RATES[115200]])
         async def response():
             while True:
@@ -328,7 +303,6 @@ class ProgramM16CApplet(GlasgowApplet):
         access.add_pins_argument(parser, "tx", required=True, default=True)
         access.add_pins_argument(parser, "reset", default=True)
         access.add_pins_argument(parser, "cnvss")
-        # access.add_pins_argument(parser, "mode")
 
     def build(self, target, args):
         self.__bit_cyc_for_baud = {
@@ -337,7 +311,7 @@ class ProgramM16CApplet(GlasgowApplet):
         }
         max_bit_cyc = max(self.__bit_cyc_for_baud.values())
 
-        bit_cyc, self.__addr_bit_cyc = target.registers.add_rw(24, init=max_bit_cyc) # slowest
+        bit_cyc, self.__addr_bit_cyc = target.registers.add_rw(24, init=max_bit_cyc)
         reset,   self.__addr_reset   = target.registers.add_rw(1)
         mode,    self.__addr_mode    = target.registers.add_rw(1)
 
@@ -442,7 +416,6 @@ class ProgramM16CApplet(GlasgowApplet):
 
             if is_locked:
                 for key in args.key or [b"\xff" * 7, b"\x00" * 7]:
-                    # Hardcode M16C key address for now.
                     if await iface.unlock_bootloader(key, address=0x0FFFDF):
                         self.logger.info("unlocked with key %s", key.hex())
                         break
@@ -451,7 +424,7 @@ class ProgramM16CApplet(GlasgowApplet):
                 else:
                     raise M16CBootloaderError("cannot unlock bootloader")
 
-            if args.baud != 115200: #600:
+            if args.baud != 115200:
                 await iface.bootloader_set_baud(args.baud)
                 await device.write_register(
                     self.__addr_bit_cyc, self.__bit_cyc_for_baud[args.baud], width=3)

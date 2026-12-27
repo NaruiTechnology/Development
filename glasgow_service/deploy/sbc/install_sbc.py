@@ -56,7 +56,6 @@ BLOCK_BEGIN = "# >>> sbc-vacuum (managed by install_sbc.py; edits inside are rep
 BLOCK_END = "# <<< sbc-vacuum <<<"
 CONSOLE_RE = re.compile(r"\s*console=(?:serial0|serial1|ttyAMA\d+|ttyS0)(?:,\S*)?")
 KEEP_RELEASES = 3
-#: Commands that change the OS; --no-exec (tests, image staging) only logs them.
 SYSTEM_COMMANDS = {"systemctl", "apt-get", "useradd", "usermod", "env"}
 
 
@@ -101,7 +100,6 @@ class Installer:
             else "dev"
         self.model: str | None = None
 
-    # ------------------------------------------------------------ plumbing
     def p(self, absolute: str) -> Path:
         return self.root / absolute.lstrip("/")
 
@@ -162,7 +160,6 @@ class Installer:
             return self.args.python
         return str(self.p(f"{self.prefix}/releases/{release}/venv/bin/python"))
 
-    # ------------------------------------------------------------ steps
     def detect_model(self) -> str:
         path = self.p("/proc/device-tree/model")
         text = path.read_bytes().decode(errors="replace") if path.exists() else ""
@@ -264,7 +261,6 @@ class Installer:
             self.log(f"using {self.args.python} instead of a release virtualenv (--python)")
             return self.version
         venv = f"{rel}/venv"
-        # --system-site-packages: lgpio comes from the OS package (python3-lgpio).
         self.run(["python3", "-m", "venv", "--system-site-packages", str(self.p(venv))])
         pip = [str(self.p(venv + "/bin/python")), "-m", "pip", "install", "--disable-pip-version-check",
                "--no-input"]
@@ -361,7 +357,7 @@ class Installer:
         if tmp.is_symlink():
             tmp.unlink()
         tmp.symlink_to(target)
-        os.replace(tmp, cur)                      # atomic switch
+        os.replace(tmp, cur)
         self.log(f"{self.prefix}/current -> {target}" + (f" (previous: {old})" if old else ""))
         self.prune()
 
@@ -396,7 +392,6 @@ class Installer:
             return
         self.run(["systemctl", "restart" if was_active else "start", UNIT])
 
-    # ------------------------------------------------------------ entry points
     def install(self) -> None:
         wiring_path = self.bundle / "wiring-map.json"
         wiring = json.loads(wiring_path.read_text())
@@ -468,8 +463,8 @@ def parse(argv=None) -> argparse.Namespace:
     ap.add_argument("--root", default="/", help="install into this root (image builds, tests)")
     ap.add_argument("--dry-run", action="store_true", help="show the actions, change nothing")
     ap.add_argument("--no-apt", action="store_true", help="skip OS package installation")
-    ap.add_argument("--no-exec", action="store_true", help=argparse.SUPPRESS)  # tests: log OS commands
-    ap.add_argument("--python", default=None, help=argparse.SUPPRESS)  # tests: skip venv/pip, use this
+    ap.add_argument("--no-exec", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--python", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--restart", action="store_true",
                     help="restart a running controller onto the new release (pumps down)")
     ap.add_argument("--force", action="store_true", help="install even if the wiring check fails")

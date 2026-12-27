@@ -15,12 +15,6 @@ class PipelinedLoopbackAdapter(wiring.Component):
     def elaborate(self, platform):
         m = Module()
 
-        # The converter advances even if its output register is disabled.
-        # Follow the conversion clock, so a missed bus read cannot silently
-        # stretch the simulated pipeline to match a broken bus schedule.
-        # Logical falling edges are physical rising edges with production
-        # adc_clk inversion. The configured latency is the end-to-end model
-        # delay, not a claim about the ADC chip's pipeline depth alone.
         prev_bus_adc_clk = Signal()
         adc_conversion = Signal()
         m.d.sync += prev_bus_adc_clk.eq(self.bus.adc_clk)

@@ -1,5 +1,3 @@
-# Ref: https://media.digikey.com/pdf/Data%20Sheets/Sensirion%20PDFs/CD_AN_SCD30_Interface_Description_D1.pdf
-# Accession: G00034
 
 from collections import namedtuple
 import argparse

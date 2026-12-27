@@ -2,7 +2,7 @@ import math
 import csv
 from pathlib import Path
 
-def main(filePath = None, waveForm = None): #, waveform_type="sine", points=1000, resolution=12, cycles=10):
+def main(filePath = None, waveForm = None):
     import argparse
     parser = argparse.ArgumentParser(description='Generate a large csv data source file.')
     parser.add_argument('-f', action='store', dest='fileName', help="filename: Path to save the CSV.", default=r'./unittest/testData/WaveformData.csv')
@@ -21,11 +21,10 @@ def main(filePath = None, waveForm = None): #, waveform_type="sine", points=1000
         waveform = args.waveForm
 
     max_val = (2**args.resolution) - 1
-    period = args.points / args.cycles # points per single cycle
+    period = args.points / args.cycles
     
     data = []
     for i in range(args.points):
-        # Normalized time within one cycle [0, 1)
         t = (i % period) / period  
         
         if waveform == "sine":

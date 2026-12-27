@@ -48,7 +48,6 @@ class VGMStreamReader:
         self._input  = stream
         self._start  = stream.tell()
 
-        # @ 0x00 (Fixed header)
         if self._read0("4s") != b"Vgm ":
             raise ValueError("The input is not a VGM file")
         self.eof_offset    = self._offset() + self._read0("<L")
@@ -61,21 +60,16 @@ class VGMStreamReader:
         self.loop_offset   = self._offset() + self._read0("<L")
         self.loop_samples  = self._read0("<L")
         self.loop_seconds  = Fraction(self.loop_samples, SAMPLE_RATE)
-        # if self._version >= 0x1_01:
         self.rate          = self._read0("<L")
-        # if self._version >= 0x1_10:
         self.sn76489_fb    = self._read0("<H")
         self.sn76489_srw   = self._read0("B")
         self.sn76489_flags = self._read0("B")
         self.ym2612_clk    = self._read0("<L")
         self.ym2151_clk    = self._read0("<L")
-        # if self._version >= 0x1_50:
         self.data_offset   = self._offset() + (self._read0("<L") or 0x0000000C)
-        # if self._version >= 0x1_51:
         self.sega_pcm_clk  = self._read0("<L")
         self.sega_pcm_reg  = self._read0("<L")
 
-        # @0 x40 (Extended header)
         extended_header = self._input.read(self.data_offset - self._offset())
         extended_header = extended_header.ljust(0x100, b"\x00")
         data_input, self._input = self._input, io.BytesIO(extended_header)

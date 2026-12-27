@@ -13,8 +13,6 @@ class SimulatableDDRBuffer(io.DDRBuffer):
         if not isinstance(self._port, io.SimulationPort):
             return super().elaborate(platform)
 
-        # At the time of writing Amaranth DDRBuffer doesn't allow for simulation, this implements
-        # ICE40 semantics for simulation.
         m = Module()
 
         m.submodules.io_buffer = io_buffer = io.Buffer(self.direction, self.port)
@@ -88,7 +86,7 @@ class StreamIOBuffer(wiring.Component):
             case 1: latency = 1
             case 2: latency = 2
             case _: assert False
-        return latency + -(self._offset // -self._ratio) # ceiling division
+        return latency + -(self._offset // -self._ratio)
 
     def elaborate(self, platform):
         m = Module()

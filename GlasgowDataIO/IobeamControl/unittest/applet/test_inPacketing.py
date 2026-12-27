@@ -28,7 +28,7 @@ from GlasgowDataIO.IobeamControl.commands.structs import (
 
 PACKET = 512
 FIFO_DEPTH = 2048
-PIXELS = 48 * 48          # 4608 B of SixteenBit samples = 9 full packets
+PIXELS = 48 * 48
 
 
 def run_scan(force_flush_high):
@@ -62,7 +62,6 @@ def run_scan(force_flush_high):
         pos = 0
         idle_ticks = 0
         for _ in range(400_000):
-            # host -> parser, one byte at a time
             if pos < len(stream):
                 ctx.set(tx.r_data, stream[pos]); ctx.set(tx.r_rdy, 1)
             else:
@@ -72,7 +71,6 @@ def run_scan(force_flush_high):
             r_en = ctx.get(tx.r_en) and pos < len(stream)
             flush = 1 if force_flush_high else ctx.get(rx.flush)
             w_data = ctx.get(rx.w_data)
-            # FX2 side: moves one byte per cycle out of the FPGA FIFO
             if fifo:
                 received.append(fifo.popleft()); queued += 1
                 if queued == PACKET:
@@ -101,18 +99,13 @@ def run_scan(force_flush_high):
 class InPacketingTest(unittest.TestCase):
     def test_streaming_uses_full_packets_and_tail_is_flushed(self):
         packets, nbytes = run_scan(force_flush_high=False)
-        # sync reply (4) + samples (2/pixel) + the last flush/tail
         self.assertGreaterEqual(nbytes, 2 * PIXELS)
-        self.assertEqual(sum(packets), nbytes)          # nothing stuck in the FX2
-        # [sync reply] + full 512 B packets for the whole streaming body +
-        # the tail (the last pixels leave the pipeline one by one; the real
-        # driver pushes them out with its drain padding).
-        self.assertEqual(packets[0], 4, packets)                  # FFFF + cookie
-        self.assertEqual(packets[1:9], [PACKET] * 8, packets)     # streaming body
-        self.assertLessEqual(len(packets), 1 + 8 + 5, packets)    # no flood
+        self.assertEqual(sum(packets), nbytes)
+        self.assertEqual(packets[0], 4, packets)
+        self.assertEqual(packets[1:9], [PACKET] * 8, packets)
+        self.assertLessEqual(len(packets), 1 + 8 + 5, packets)
 
     def test_default_auto_flush_floods_tiny_packets(self):
-        # Documents the failure mode the fix removes.
         packets, _ = run_scan(force_flush_high=True)
         self.assertGreater(len([p for p in packets if p < 16]), 500)
 

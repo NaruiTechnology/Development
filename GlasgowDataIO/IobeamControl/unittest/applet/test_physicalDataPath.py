@@ -77,7 +77,6 @@ class PhysicalDataPathTest(unittest.TestCase):
                     x_code = ctx.get(platform.ports["data"].o)
                 if y_latch and not previous_y:
                     position = (x_code, ctx.get(platform.ports["data"].o))
-                    # The DAC bus repeats the last position during idle cycles.
                     if not observed or position != observed[-1]:
                         observed.append(position)
                 previous_x, previous_y = x_latch, y_latch
@@ -156,7 +155,6 @@ class PhysicalDataPathTest(unittest.TestCase):
                 if adc_owns_bus:
                     observed_adc_window = True
                     self.assertEqual(ctx.get(data.oe), 0)
-                # Poison outside the actual active-low physical OE window.
                 ctx.set(data.i, code if adc_owns_bus else code ^ 0x3fff)
                 if ctx.get(tx.r_rdy) and ctx.get(tx.r_en):
                     sent += 1

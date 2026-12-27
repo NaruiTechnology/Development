@@ -1,10 +1,4 @@
-# Ref: Arm Debug Interface Architecture Specification ADIv5.0 to ADIv5.2, Issue E
-# Accession: G00097
-# Document Number: IHI0031E
 
-# The wire protocol of this applet is incorporated by reference into the protocol of the `probe-rs`
-# applet. Be careful when making changes to it; any breaking changes must update `probe-rs` as
-# instructed in the comment there.
 
 from typing import Optional, AsyncIterator
 import sys
@@ -30,10 +24,10 @@ __all__ = ["SWDProbeException", "SWDProbeComponent", "SWDProbeInterface"]
 
 class SWDProbeException(GlasgowAppletError):
     class Kind(enum.Enum):
-        Error   = "error"   # parity error or invalid acknowledgement
-        Fault   = "fault"   # target returned a FAULT response
-        Timeout = "timeout" # too many retries for a WAIT response
-        Other   = "other"   # unspecified
+        Error   = "error"
+        Fault   = "fault"
+        Timeout = "timeout"
+        Other   = "other"
 
     def __init__(self, message, *, kind: Kind = Kind.Other):
         self.kind = kind
@@ -48,7 +42,7 @@ class SWDCommand(data.Struct):
             "addr23":   2,
         }),
         "sequence": data.StructLayout({
-            "len":      5, # encoding 0 means 32 bits long
+            "len":      5,
         }),
     })
     cmd: swd.Command
@@ -80,8 +74,6 @@ class SWDProbeComponent(wiring.Component):
         m = Module()
 
         m.submodules.ctrl = ctrl = swd.Controller(self._ports,
-            # Offset sampling by ~10 ns to compensate for 10..15 ns of roundtrip delay caused by
-            # the level shifters (5 ns each) and FPGA clock-to-out (5 ns).
             offset=1 if self._offset is None else self._offset)
         m.d.comb += ctrl.divisor.eq(self.divisor)
         m.d.comb += ctrl.timeout.eq(self.timeout)
@@ -247,7 +239,7 @@ class SWDProbeInterface:
             self._select = select
 
     async def _select_dp_addr(self, addr: int):
-        if addr & 0xf == 0x4: # banked
+        if addr & 0xf == 0x4:
             await self._update_select(DPBANKSEL=addr >> 4)
 
     async def dp_read(self, reg: int) -> int:

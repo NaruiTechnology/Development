@@ -141,8 +141,6 @@ class _bits_base(amaranth.ValueCastable, Sequence):
             return cls.from_iter(value)
         raise TypeError(f"invalid input for {cls.__name__}(): cannot convert from {value.__class__.__name__}")
 
-    # This method only exists because otherwise `ValueCastable.__init__` crashes. All of the actual
-    # work is done in `__new__`.
     def __init__(self, value=0, length=None):
         pass
 
@@ -161,10 +159,8 @@ class _bits_base(amaranth.ValueCastable, Sequence):
         if isinstance(key, slice):
             start, stop, step = key.indices(self._len)
             if not range(start, stop, step):
-                # get empty slices out of the way first
                 return self.__class__()
             elif step == -1 and start % 8 == 7 and stop % 8 == 7:
-                # byte-aligned reverse fastpath
                 res = object.__new__(self.__class__)
                 bstart = start // 8
                 bstop = None if stop == -1 else stop // 8
@@ -172,14 +168,11 @@ class _bits_base(amaranth.ValueCastable, Sequence):
                 res._len = start - stop
                 return res
             elif step == 1 and start % 8 == 0 and (stop % 8 == 0 or stop == self._len):
-                # byte-aligned normal fastpath (stop either byte-aligned,
-                # or matches end of sequence)
                 res = object.__new__(self.__class__)
                 res._bytes = self._bytes[start // 8 : (stop + 7) // 8]
                 res._len = stop - start
                 return res
             else:
-                # slow path
                 return self.from_iter(self[i] for i in range(start, stop, step))
         else:
             try:
@@ -394,30 +387,24 @@ class bitarray(_bits_base, MutableSequence):
             elif not isinstance(value, _bits_base):
                 raise TypeError("invalid type for bitarray slice assignment")
             if step != 1:
-                # generic slow path
                 if len(rng) != len(value):
                     raise ValueError(f"atempt to assign sequence of size {len(value)} to extended slice of size {len(rng)}")
                 for di, bit in zip(rng, value):
                     self[di] = bit
             elif start % 8 == 0 and stop % 8 == 0 and value._len % 8 == 0:
-                # byte-aligned fastpath with aligned ends
                 self._bytes[start // 8 : stop // 8] = value._bytes
                 self._len += value._len - (stop - start)
             elif start % 8 == 0 and stop == self._len:
-                # byte-aligned fastpath with no tail
                 self._bytes[start // 8 :] = value._bytes
                 self._len = start + value._len
             elif stop - start == value._len:
-                # slow-ish path, no resize
                 for di, bit in zip(rng, value):
                     self[di] = bit
             elif stop == self._len:
-                # slow-ish path, extend/truncate
                 self._resize(start + value._len)
                 for di, bit in enumerate(value, start=start):
                     self[di] = bit
             else:
-                # slow path
                 tail = self[stop:]
                 self._resize(start)
                 self += value
@@ -443,10 +430,8 @@ class bitarray(_bits_base, MutableSequence):
         if isinstance(key, slice):
             start, stop, step = key.indices(self._len)
             if not range(start, stop, step):
-                # get empty slices out of the way first
                 return
             elif step != 1:
-                # insane slow path
                 res = self.from_iter(
                     x
                     for (i, x) in enumerate(self)
@@ -455,18 +440,14 @@ class bitarray(_bits_base, MutableSequence):
                 self._bytes = res._bytes
                 self._len = res._len
             elif start % 8 == 0 and (stop % 8 == 0 or stop == self._len):
-                # byte-aligned normal fastpath (stop either byte-aligned,
-                # or matches end of sequence)
                 if stop == self._len:
                     self._len = start
                 else:
                     self._len -= stop - start
                 del self._bytes[start // 8 : (stop + 7) // 8]
             elif stop == self._len:
-                # simple trim
                 self._resize(start)
             else:
-                # slow path
                 tail = self[stop:]
                 self._resize(start)
                 self += tail

@@ -13,8 +13,6 @@ import platformdirs
 from amaranth.build.run import BuildPlan
 
 from .toolchain import Toolchain
-# BuildScriptUtil is intentionally NOT imported here.
-# All Verilog, PCF, and build scripts come exclusively from Amaranth's BuildPlan.files.
 
 __all__ = ["GlasgowBuildPlan"]
 
@@ -31,9 +29,6 @@ class GlasgowBuildPlan:
         self._toolchain = toolchain
         self._bitstream_id = self._generate_identifier()
         self.project_path = Path.cwd()
-        # _buildDir is None until execute() is called with debug=True.
-        # Normally the bitstream bytes are returned directly from get_bitstream()
-        # and no on-disk path is needed by callers.
         self._buildDir = None
 
     @property
@@ -48,9 +43,6 @@ class GlasgowBuildPlan:
             toolchain_id = self._toolchain.identifier
             if toolchain_id is not None:
                 hasher.update(toolchain_id)
-        # Digest from Amaranth file contents only — no timestamp, so the ID is
-        # deterministic for identical HDL. download_target() uses this to skip
-        # re-flashing when the design hasn't changed.
         file_hasher = hashlib.blake2s()
         for filename, content in sorted(self._inner.files.items()):
             file_hasher.update(filename.encode())
@@ -96,20 +88,16 @@ class GlasgowBuildPlan:
         build_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            # Write every file that Amaranth generated (top.il, top.v, top.pcf,
-            # the build shell script, etc.)  Nothing from BuildScriptUtil.
             for filename, content in self._inner.files.items():
                 path = build_dir / filename
                 path.parent.mkdir(parents=True, exist_ok=True)
                 mode = 'wb' if isinstance(content, bytes) else 'w'
                 with open(path, mode) as f:
                     f.write(content)
-                # Make ANY shell script executable, regardless of extension.
-                # Amaranth names its script "build" (no .sh) on Linux.
                 if filename == self._inner.script or filename.endswith('.sh'):
                     path.chmod(path.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
-            script_name = self._inner.script  # "build" from Amaranth iCE40 platform
+            script_name = self._inner.script
             script_path = build_dir / script_name
             if not script_path.exists():
                 raise GatewareBuildError(
@@ -117,18 +105,8 @@ class GlasgowBuildPlan:
                     f"Files present: {sorted(self._inner.files.keys())}")
 
             logger.debug("Running build script '%s' in %s", script_name, build_dir)
-            # The generated build script locates each tool (yosys, nextpnr-ice40,
-            # icepack) via environment variables such as NEXTPNR_ICE40, which
-            # ToolchainBuildPlan.env_vars exposes. Without passing them through,
-            # the subprocess falls back to bare command names on PATH, which
-            # breaks whenever a tool (e.g. the WASM/yowasp nextpnr-ice40) is only
-            # reachable via its env var and not installed system-wide.
             build_env = dict(os.environ)
             build_env.update(self._inner.env_vars)
-            # The selected Glasgow Toolchain is authoritative. Some Amaranth
-            # BuildPlan versions expose fallback variables containing bare
-            # executable names; allowing those to win makes a clean host fail
-            # while a host with a cached bitstream appears healthy.
             build_env.update(self._toolchain.env_vars)
             proc = subprocess.run(
                 [f"./{script_name}"],
@@ -163,11 +141,9 @@ class GlasgowBuildPlan:
             return bitstream_data, proc.stdout
 
         except Exception:
-            # Always clean up on failure even in debug mode to avoid disk leaks,
-            # but only if it's not a debug run where the user wants to inspect.
             if not debug:
                 shutil.rmtree(build_dir, ignore_errors=True)
-            raise  # Never swallow — let the caller see the real error.
+            raise
 
         finally:
             if not debug:
@@ -252,18 +228,12 @@ class ToolchainBuildPlan:
                 "passing it to GlasgowBuildPlan.")
 
         self.files = inner.files
-        # Amaranth sets BuildPlan.script to "build" for iCE40 (no .sh extension on Linux).
-        #-- self.script = getattr(inner, 'script', 'build')
-        # Amaranth's BuildPlan.script gives the stem ("build_top"), but on Linux
-        # the actual file written is "build_top.sh".  Resolve to whichever variant
-        # is present in the file dict, preferring the bare name for back-compat.
         raw_script = getattr(inner, 'script', 'build_top')
         if raw_script in self.files:
             self.script = raw_script
         elif raw_script + ".sh" in self.files:
             self.script = raw_script + ".sh"
         else:
-            # Last resort: pick any .sh file in the plan
             sh_files = [f for f in self.files if f.endswith('.sh')]
             if sh_files:
                 self.script = sh_files[0]

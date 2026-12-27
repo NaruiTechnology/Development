@@ -74,7 +74,6 @@ class VacuumAlerts:
     def enabled(self) -> bool:
         return bool(self.url) or self._custom_sender
 
-    # ----------------------------------------------------------------- emit
     def emit(self, event: str, severity: str, message: str, **fields: Any) -> None:
         if not self.enabled:
             return
@@ -107,7 +106,6 @@ class VacuumAlerts:
             **fields,
         }
 
-    # -------------------------------------------------------------- delivery
     def _ensure_thread(self) -> None:
         with self._lock:
             if self._thread is not None and self._thread.is_alive():

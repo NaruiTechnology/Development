@@ -1,5 +1,3 @@
-# Ref: JEDEC JESD3-C
-# Accession: G00029
 
 import re
 from glasgow.support.bits import bits, bitarray
@@ -25,8 +23,6 @@ class JESD3Lexer:
         Offset into buffer from which the next field will be read.
     """
 
-    # This follows the JESD3-C grammar, with the exception that spaces are more permissive.
-    # As described, only 0x0D is allowed in between fields, which is absurd.
     _fields = (
         (rb"N",  rb"[ \t\r\n]*(.*?)"),
         (rb"D",  rb".*?"),
@@ -149,7 +145,6 @@ class JESD3Parser:
     def parse(self):
         for token, position, args in self._lexer:
             self._position = position
-            # print("lexem: %r %r" % (token, args))
             getattr(self, "_on_" + token)(*args)
 
     def _on_start(self, design_spec):

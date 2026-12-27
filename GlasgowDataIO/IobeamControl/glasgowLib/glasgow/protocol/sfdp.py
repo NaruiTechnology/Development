@@ -1,11 +1,3 @@
-# Ref: JEDEC JESD216
-# Accession: G00024
-# Ref: JEDEC JESD216A
-# Accession: G00024A
-# Ref: JEDEC JESD216B
-# Accession: G00024B
-#
-# Currently, only JESD216 (initial revision) is implemented.
 
 from typing import Iterator
 from abc import ABCMeta, abstractmethod
@@ -108,8 +100,8 @@ _JEDEC_Flash_Param_8 = bitstruct("JEDEC_Flash_Param_8", 32, [
 
 class SFDPTable(_JEDECRevisionMixin):
     def __new__(cls, vendor_id, table_id, revision, parameter):
-        if vendor_id == 0x00: # JEDEC
-            if table_id == 0xff: # Flash Parameters
+        if vendor_id == 0x00:
+            if table_id == 0xff:
                 cls = SFDPJEDECFlashParametersTable
         return object.__new__(cls)
 
@@ -139,7 +131,7 @@ class SFDPTable(_JEDECRevisionMixin):
             header += f" #{index}"
         header += f": {self.vendor_name}, {self.table_name}"
         header += f", {self.version[0]}.{self.version[1]}"
-        if self.vendor_id == 0x00: # JEDEC
+        if self.vendor_id == 0x00:
             header += f" ({self.jedec_revision})"
         lines = [header]
         if any(self):
@@ -163,7 +155,6 @@ class SFDPJEDECFlashParametersTable(SFDPTable):
             if len(parameter) < 9 * 4:
                 raise ValueError("table too small")
 
-            # First, parse SFDP table bitfields
             words = struct.unpack("4s" * 9, parameter[0:4*9])
             word0 = _JEDEC_Flash_Param_0.from_bytes(words[0])
             word1 = _JEDEC_Flash_Param_1.from_bytes(words[1])
@@ -175,7 +166,6 @@ class SFDPJEDECFlashParametersTable(SFDPTable):
             word7 = _JEDEC_Flash_Param_7.from_bytes(words[7])
             word8 = _JEDEC_Flash_Param_8.from_bytes(words[8])
 
-            # Second, populate our structured fields
             if word1.density_over_2gbit:
                 self.density = 1 << word1.density_value
             else:

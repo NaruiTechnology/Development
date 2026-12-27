@@ -103,10 +103,8 @@ class ROIState:
     vector_show_scan_path: bool = False
     selection: Optional[dict] = None
     imageName: str = "No image selected"
-    # Images are held as encoded bytes (PNG/JPEG/...) plus a stable identity
-    # string; the web used data URLs for the same purpose.
     imageDataUrl: Optional[bytes] = None
-    imageKind: str = "none"            # none | file | lastScan
+    imageKind: str = "none"
     imageBounds: Optional[dict] = None
     scanImageDataUrl: Optional[bytes] = None
     scanGeometry: Optional[dict] = None
@@ -175,8 +173,8 @@ def parse_dimension_calibration(value) -> Optional[DimensionCalibrationValues]:
 
 @dataclass
 class ScanState:
-    kind: str = "roi"                  # raster | vector | roi | mag
-    phase: str = "idle"                # idle | running | stopping | completed | error
+    kind: str = "roi"
+    phase: str = "idle"
     bytesReceived: int = 0
     chunksReceived: int = 0
     lastResult: Optional[dict] = None
@@ -190,9 +188,8 @@ class ScanState:
     roiGrayScaleSelection: Optional[tuple] = None
     roiGrayScaleSkipped: Optional[bool] = None
     roiGrayScaleStepDelta: int = 10
-    vectorRenderMode: str = "decimated"  # native | decimated
+    vectorRenderMode: str = "decimated"
 
-    # ---- reducers ----------------------------------------------------------
 
     def update_raster(self, patch: dict) -> None:
         patch = dict(patch)

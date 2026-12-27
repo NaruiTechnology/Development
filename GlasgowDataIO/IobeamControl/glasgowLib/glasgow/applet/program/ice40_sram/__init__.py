@@ -1,6 +1,3 @@
-# Ref: iCE40 Programming and Configuration Technical Note
-# Document Number: FPGA-TN-02001-3.2
-# Accession: G00073
 
 import argparse
 import asyncio
@@ -59,19 +56,15 @@ class ProgramICE40SRAMInterface:
 
     async def program(self, bitstream):
         async with self.lower.select():
-            # Pulse reset while holding SSn low
             await self.lower.synchronize()
             await self.set_reset(True)
             await self.set_reset(False)
             await self.lower.synchronize()
 
-            # Wait at least 1.2ms (spec for 8k devices)
             await self.lower.delay_us(1200)
 
-            # Write bitstream
             await self.lower.write(bitstream)
 
-            # Specs says at least 49 dummy bits. Send 128.
             await self.lower.dummy(128)
 
 
@@ -124,8 +117,8 @@ class ProgramICE40SRAMApplet(SPIControllerApplet):
         await ice40_iface.program(bitstream)
 
         if args.done is not None:
-            for _ in range(200):    # Wait up to 2s
-                await asyncio.sleep(0.010)  # Poll every 10 ms
+            for _ in range(200):
+                await asyncio.sleep(0.010)
                 done = await ice40_iface.get_done()
                 if done:
                     break

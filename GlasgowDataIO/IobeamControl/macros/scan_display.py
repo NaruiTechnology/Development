@@ -46,9 +46,6 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------- #
-# Internal helpers
-# ---------------------------------------------------------------------------- #
 def _resolve_path(p):
     """
     Expand `~` and environment variables in `p` and return a Path.
@@ -74,11 +71,8 @@ def _to_numpy(seq, dtype="uint16"):
     except ImportError:
         logger.warning("numpy not installed; display disabled")
         return None
-    if hasattr(seq, "shape"):  # already ndarray
+    if hasattr(seq, "shape"):
         return seq.astype(dtype, copy=False)
-    # array.array, list, tuple, generator -> ndarray. Use np.asarray for
-    # buffers that already implement __array__; np.fromiter as fallback
-    # for plain generators.
     try:
         return np.asarray(seq, dtype=dtype)
     except (TypeError, ValueError):
@@ -106,21 +100,15 @@ def _flatten_chunks(chunks, dtype="uint16"):
     if chunks is None:
         return np.zeros(0, dtype=dtype)
 
-    # Already a flat array-like
     if hasattr(chunks, "shape") or (
         hasattr(chunks, "typecode") and chunks.typecode in ("H", "B")
     ):
         return _to_numpy(chunks, dtype=dtype)
 
-    # Iterable of chunks
     parts = []
     for ch in chunks:
         if ch is None or len(ch) == 0:
             continue
-        # bytes/bytearray/memoryview of 16-bit big-endian: byteswap on
-        # little-endian hosts. recv_res() already produces native-endian
-        # array.array('H'), so this branch only fires for raw bytes
-        # captured upstream of recv_res.
         if isinstance(ch, (bytes, bytearray, memoryview)):
             arr = np.frombuffer(bytes(ch), dtype=">u2").astype(dtype)
         else:
@@ -172,9 +160,6 @@ def _maybe_show(fig, save_path):
     return None
 
 
-# ---------------------------------------------------------------------------- #
-# Public API: per-scan-type display
-# ---------------------------------------------------------------------------- #
 def display_raster(pixels, x_res, y_res, *, title=None, save_path=None,
                    cmap="gray", line_shift_per_row=0):
     """
@@ -219,8 +204,6 @@ def display_raster(pixels, x_res, y_res, *, title=None, save_path=None,
 
     try:
         import matplotlib
-        # Use a non-interactive backend when saving to disk so this works
-        # cleanly under uvicorn/FastAPI (no DISPLAY, no Tk required).
         if save_path is not None:
             matplotlib.use("Agg", force=False)
         import matplotlib.pyplot as plt
@@ -229,8 +212,6 @@ def display_raster(pixels, x_res, y_res, *, title=None, save_path=None,
         return None
 
     fig, ax = plt.subplots(figsize=(6, 6))
-    # Show as 8-bit (high byte) so the eye sees the same range a
-    # uint8-saved TIFF would.
     ax.imshow(arr >> 8, cmap=cmap, interpolation="nearest", aspect="equal",
               vmin=0, vmax=255)
     ax.set_title(title or f"Raster scan: {x_res} x {y_res}")
@@ -319,13 +300,13 @@ def display_vector(pixels, iter_points, *, x_res=16384, y_res=16384,
                      count=len(iter_list))
     ys = np.fromiter((p[1] for p in iter_list), dtype="float32",
                      count=len(iter_list))
-    cs = (arr >> 8).astype("uint8")  # high byte = 8-bit equivalent
+    cs = (arr >> 8).astype("uint8")
 
     fig, ax = plt.subplots(figsize=(6, 6))
     sc = ax.scatter(xs, ys, c=cs, cmap=cmap, s=2, vmin=0, vmax=255,
                     marker="s")
     ax.set_xlim(0, x_res)
-    ax.set_ylim(y_res, 0)  # invert Y so (0,0) is top-left, matches imshow
+    ax.set_ylim(y_res, 0)
     ax.set_aspect("equal")
     ax.set_title(title or f"Vector scan: {len(iter_list)} points")
     ax.set_xlabel("X (DAC code)")
@@ -338,9 +319,6 @@ def display_vector(pixels, iter_points, *, x_res=16384, y_res=16384,
     return fig
 
 
-# ---------------------------------------------------------------------------- #
-# Public API: turnkey config-driven save
-# ---------------------------------------------------------------------------- #
 def save_scan_from_config(chunks, kind, scan_config, *,
                           iter_points=None,
                           resolution=None,
@@ -405,7 +383,6 @@ def save_scan_from_config(chunks, kind, scan_config, *,
         return None
     save_path = _resolve_path(save_path)
 
-    # Flatten chunks -> uint16 buffer
     pixels = _flatten_chunks(chunks)
     if pixels is None or pixels.size == 0:
         logger.warning(f"save_scan_from_config: no pixels to save "
@@ -413,7 +390,6 @@ def save_scan_from_config(chunks, kind, scan_config, *,
         return None
 
     if kind == "raster":
-        # Resolve x_res/y_res
         if x_res is None or y_res is None:
             res = (resolution
                    or scan_config.get("resolution")
@@ -459,9 +435,6 @@ def save_scan_from_config(chunks, kind, scan_config, *,
     return result
 
 
-# ---------------------------------------------------------------------------- #
-# CSV replay (interactive use after the fact)
-# ---------------------------------------------------------------------------- #
 def display_from_csv(csv_path, *, kind="raster", x_res=None, y_res=None,
                      iter_points=None, title=None, save_path=None,
                      line_shift_per_x_row=0):

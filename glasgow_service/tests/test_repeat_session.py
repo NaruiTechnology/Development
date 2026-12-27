@@ -62,7 +62,6 @@ def run(coro):
     return asyncio.run(asyncio.wait_for(coro, 20))
 
 
-# ---------------------------------------------------------------- raster ----
 
 def raster(frames):
     rng = DACCodeRange.from_resolution(RES)
@@ -79,9 +78,8 @@ def test_raster_session_ends_after_n_frames_with_one_takeover(frames):
     sync = bytes(SynchronizeCommand(cookie=7, raster=True, output=OutputMode.SixteenBit))
     assert stream.written.count(sync) == 1
     assert stream.written.count(TAKE) == 1
-    assert RELEASE not in stream.written            # the connection releases after
+    assert RELEASE not in stream.written
     rng = DACCodeRange.from_resolution(RES)
-    # The first region goes with the sync; frames 2..N re-arm in-band.
     assert stream.written.count(bytes(RasterRegionCommand(x_range=rng, y_range=rng))) == frames
 
 
@@ -91,14 +89,12 @@ def test_raster_frames_must_be_positive():
 
 
 def test_raster_chunk_walks_agree_on_the_session_end():
-    # Sender and receiver each walk _iter_chunks; both must stop at frame N.
     cmd = raster(4)
     a = [n for _, n in cmd._iter_chunks(LATENCY)]
     b = [n for _, n in cmd._iter_chunks(LATENCY)]
     assert a == b and sum(a) == 4 * RES * RES
 
 
-# ---------------------------------------------------------------- vector ----
 
 POINTS = [(x * 64, y * 64, 4) for y in range(16) for x in range(16)]
 
@@ -121,7 +117,7 @@ def test_adaptive_feedback_runs_n_passes_on_one_command_stream():
                             max_passes=3)
     stream = FakeStream()
     samples = run(collect(cmd, stream))
-    assert samples == 3 * len(points)               # one sample per point per pass
+    assert samples == 3 * len(points)
     assert stream.written.count(TAKE) == 1
 
 
@@ -145,7 +141,6 @@ def test_stop_still_ends_a_finite_session_early():
     assert 2 * RES * RES <= samples < 50 * RES * RES
 
 
-# --------------------------------------------------------------- service ----
 
 def service():
     return DeviceService(str(CONFIG_PATH))
@@ -190,7 +185,6 @@ def test_frames_bounds():
         VectorRequest(continuous=True, frames=0)
 
 
-# ------------------------------------------------- whole path, end to end ----
 
 def test_n_frames_take_control_once_and_hand_back_once_at_the_end():
     from GlasgowDataIO.IobeamControl.transfer.abc import Connection
@@ -224,7 +218,6 @@ def test_n_frames_take_control_once_and_hand_back_once_at_the_end():
     assert samples == 3 * RES * RES
     assert wire.count(TAKE) == 1 and wire.count(RELEASE) == 1
     assert wire.index(TAKE) < wire.index(RELEASE)
-    # Every frame's pixels lie between the takeover and the hand-back.
     rng = DACCodeRange.from_resolution(RES)
     last_region = wire.rindex(bytes(RasterRegionCommand(x_range=rng, y_range=rng)))
     assert wire.index(TAKE) < last_region < wire.index(RELEASE)

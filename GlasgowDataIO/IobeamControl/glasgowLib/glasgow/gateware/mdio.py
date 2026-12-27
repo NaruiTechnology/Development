@@ -1,5 +1,3 @@
-# Ref: IEEE Std 802.3-2018 §22.2.2.14, §22.2.4, §22.3.4
-# Accession: G00098
 
 from amaranth import *
 from amaranth.lib import enum, data, wiring, stream, io
@@ -24,7 +22,7 @@ class Enframer(wiring.Component):
                 "type": Request,
                 "phy":  5,
                 "reg":  5,
-                "data": 16, # `type == Request.Write` only
+                "data": 16,
             }))),
             "frames":  Out(IOStreamer.i_signature(ports, meta_layout=1)),
             "divisor": In(16)
@@ -112,17 +110,12 @@ class Deframer(wiring.Component):
         return m
 
 
-# This controller implementation is very simple and does not automate access via MMD / Clause 45
-# indirect registers. It is expected that most uses will consist of initializing a PHY from
-# a sequence of accesses, where native support for Clause 45 is unimportant. If it gets important,
-# this `Controller` should be renamed to a `Driver` and wrapped into a new `Controller` component
-# implementing higher-level commands.
 class Controller(wiring.Component):
     i_stream: In(stream.Signature(data.StructLayout({
         "type": Request,
         "phy":  5,
         "reg":  5,
-        "data": 16, # `type == Request.Write` only
+        "data": 16,
     })))
     o_stream: Out(stream.Signature(data.StructLayout({
         "data": 16,

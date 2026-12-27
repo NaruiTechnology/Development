@@ -30,7 +30,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ionbeam-smoke-") as tmp:
         env = dict(os.environ)
         env.setdefault("QT_QPA_PLATFORM", "offscreen")
-        env["XDG_CONFIG_HOME"] = str(Path(tmp) / "xdg")         # fresh preferences
+        env["XDG_CONFIG_HOME"] = str(Path(tmp) / "xdg")
         env["IONBEAM_DEVICE_LOCK"] = str(Path(tmp) / "device.lock")
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(APP_ROOT), env.get("PYTHONPATH")]))
         cmd = [sys.executable, "-m", "ionbeam_native", "--emulator", "--api-url", backend.url,

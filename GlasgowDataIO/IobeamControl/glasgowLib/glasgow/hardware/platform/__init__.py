@@ -75,7 +75,6 @@ class GlasgowPlatform:
 
     @property
     def file_templates(self):
-        # Do not require yosys to be present for toolchain_prepare() to finish.
         file_templates = dict(super().file_templates)
         del file_templates["{{name}}.debug.v"]
         return file_templates
@@ -92,17 +91,13 @@ class GlasgowPlatform:
     def get_io_buffer(self, buffer):
         if isinstance(buffer.port, GlasgowPlatformPort):
             m = Module()
-            # Determine the domains that clocked buffers must belong to.
             i_domain_kwarg, o_domain_kwarg = dict(), dict()
             if isinstance(buffer, (io.FFBuffer, io.DDRBuffer)):
                 i_domain_kwarg = dict(i_domain=buffer.i_domain)
                 o_domain_kwarg = dict(o_domain=buffer.o_domain)
-            # Create an inner buffer of the same type driving `io_port`.
             m.submodules.io = io_buffer = type(buffer)(buffer.direction, buffer.port.io_port,
                                                        **i_domain_kwarg, **o_domain_kwarg)
             wiring.connect(m, wiring.flipped(buffer), io_buffer)
-            # If necessary (on revC+), create another buffer driving `oe_port` while being careful
-            # to match the latency of `io_port`.
             if buffer.port.oe_port is not None:
                 m.submodules.oe = oe_buffer = type(buffer)("o", buffer.port.oe_port,
                                                            **o_domain_kwarg)

@@ -11,7 +11,7 @@ TSX = os.path.join(BACKEND, "node_modules", ".bin", "tsx")
 def test_calibration_api_end_to_end():
     pgserver = pytest.importorskip("pgserver", reason="calibration API tests need pgserver")
     psycopg2 = pytest.importorskip("psycopg2", reason="calibration API tests need psycopg2-binary")
-    bin_dir = os.path.join(os.path.dirname(pgserver.__file__), "pginstall", "bin")     # provides the psql the backend shells out to
+    bin_dir = os.path.join(os.path.dirname(pgserver.__file__), "pginstall", "bin")
     d = tempfile.mkdtemp(prefix="calibpg_")
     srv = pgserver.get_server(d)
     try:

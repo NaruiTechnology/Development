@@ -12,7 +12,6 @@ from .auth import require_token
 
 router = APIRouter(prefix="/processing", tags=["processing"], dependencies=[Depends(require_token)])
 logger = logging.getLogger("GlasgowService")
-# Bound the memory used by concurrent full-field FFTs.
 _milling_match_slot = asyncio.Semaphore(1)
 
 
@@ -35,7 +34,6 @@ async def match_custom_pattern(body: CustomPatternMatchRequest):
     except CustomPatternMatchError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-# Reference-only calculations: these endpoints never acquire or expose a beam.
 @router.post("/milling-registration")
 async def milling_registration(body: MillingRegistrationRequest):
     try:

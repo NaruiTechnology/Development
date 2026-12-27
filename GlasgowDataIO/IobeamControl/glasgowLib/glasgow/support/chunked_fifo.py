@@ -45,7 +45,6 @@ class ChunkedFIFO:
         object.
         """
         if max_length is None and self._chunk is None:
-            # Fast path.
             chunk = self._queue.popleft()
             self._length -= len(chunk)
             self._rtotal += len(chunk)
@@ -93,7 +92,6 @@ class ChunkedFIFO:
             self._offset = 0
 
         try:
-            # This copies `self._chunk`, but it is unavoidable: `memoryview` can't be searched.
             index = self._chunk.tobytes().index(delimiter, self._offset)
             result = self._chunk[self._offset:index + len(delimiter)]
         except ValueError:

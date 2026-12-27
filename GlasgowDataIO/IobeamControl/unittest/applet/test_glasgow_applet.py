@@ -33,7 +33,7 @@ class GlasgowAppletTestCase(unittest.TestCase):
         cls.applet_cls  = applet """
 
     def setUp(self):
-        self.applet = RasterScanner() #self.applet_cls()
+        self.applet = RasterScanner()
 
     def assertBuilds(self, access="direct", args=[]):
         if access == "direct":
@@ -78,7 +78,7 @@ class GlasgowAppletTestCase(unittest.TestCase):
         assert mode in ("record", "replay")
 
         if mode == "record":
-            self.device = None # in case the next line raises
+            self.device = None
             self.device = GlasgowDevice()
             self.device.demultiplexer = DirectDemultiplexer(self.device, pipe_count=1)
             revision = self.device.revision
@@ -111,7 +111,6 @@ class GlasgowAppletTestCase(unittest.TestCase):
         if mode == "record":
             await self.device.download_target(self.target.build_plan())
         else:
-            # avoid UnusedElaboratable warning
             Fragment.get(self.target, GlasgowRevABPlatform())
 
         return await self.applet.run(self.device, self._parsed_args)
@@ -203,5 +202,3 @@ class GlasgowAppletTestCase(unittest.TestCase):
             return wrapper
 
         return decorator
-
-#=============================================================

@@ -1,5 +1,3 @@
-# Ref: Microchip 27C512A 512K (64K x 8) CMOS EPROM
-# Accession: G00057
 
 import re
 import enum
@@ -58,7 +56,7 @@ class MemoryPROMBus(Elaboratable):
 
         if ports.a is not None:
             m.submodules.a_buffer = a_buffer = io.Buffer("o", ports.a)
-            m.d.comb += a_buffer.o.eq(self.a) # directly drive low bits
+            m.d.comb += a_buffer.o.eq(self.a)
 
         if ports.a_clk is not None and ports.a_si is not None:
             a_clk = Signal(init=1)
@@ -72,10 +70,7 @@ class MemoryPROMBus(Elaboratable):
                 m.submodules.a_lat_buffer = a_lat_buffer = io.Buffer("o", ports.a_lat)
                 m.d.comb += a_lat_buffer.o.eq(a_lat)
 
-            # "sa" is the sliced|shifted address, referring to the top-most bits
             sa_input = self.a[len(ports.a):]
-            # This represents a buffer of those high address bits,
-            # not to be confused with the latch pin.
             sa_latch = Signal(self.a_bits - len(ports.a))
 
             sh_cyc = math.ceil(platform.default_clk_frequency / self._sh_freq)
@@ -168,11 +163,6 @@ class MemoryPROMSubtarget(Elaboratable):
         m.d.comb += bus.ce.eq(1)
 
         with m.FSM():
-            # Page writes in parallel EEPROMs do not tolerate delays, so the entire page needs
-            # to be buffered before programming starts. After receiving the QUEUE command, all
-            # subsequent commands except for RUN are placed into the buffer. The RUN command
-            # restarts command processing. Until the buffer is empty, only buffered commands are
-            # processed.
             cmd_fifo = Array([out_fifo, buf_fifo])[buf_fifo.r_rdy]
 
             a_bytes  = (bus.a_bits  + 7) // 8
@@ -183,7 +173,7 @@ class MemoryPROMSubtarget(Elaboratable):
             dq_latch = Signal(bus.dq_bits)
 
             read_cycle_cyc  = (math.ceil(self._read_cycle_delay * platform.default_clk_frequency)
-                               + 2) # FFSynchronizer latency
+                               + 2)
             write_cycle_cyc = math.ceil(self._write_cycle_delay * platform.default_clk_frequency)
             write_hold_cyc  = math.ceil(self._write_hold_delay  * platform.default_clk_frequency)
             timer = Signal(range(max(read_cycle_cyc, write_cycle_cyc, write_hold_cyc) + 1))
@@ -246,12 +236,6 @@ class MemoryPROMSubtarget(Elaboratable):
 
             with m.State("READ-CYCLE"):
                 with m.If(timer == 0):
-                    # Normally, this would be the place to deassert OE. However, this would reduce
-                    # metastability (during burst reads) in the output buffers of a memory that is
-                    # reading bits close to the buffer threshold. Wait, isn't metastability bad?
-                    # Normally yes, but this is a special case! Metastability causes unstable
-                    # bits, and unstable bits reduce the chance that corrupt data will slip
-                    # through undetected.
                     m.d.sync += dq_latch.eq(bus.q)
                     m.next = "READ-SEND"
                 with m.Else():
@@ -268,7 +252,7 @@ class MemoryPROMSubtarget(Elaboratable):
             with m.State("WRITE-RECV"):
                 with m.If(dq_index == dq_bytes):
                     m.d.sync += bus.d.eq(dq_latch)
-                    m.d.sync += bus.oe.eq(0) # see comment in READ-CYCLE
+                    m.d.sync += bus.oe.eq(0)
                     m.d.sync += bus.we.eq(1)
                     m.d.sync += timer.eq(write_cycle_cyc)
                     m.next = "WRITE-CYCLE"
@@ -298,9 +282,6 @@ class MemoryPROMSubtarget(Elaboratable):
 
             with m.State("POLL-CYCLE"):
                 with m.If(timer == 0):
-                    # There are many different ways EEPROMs can signal readiness, but if they do it
-                    # on data lines, they are common in that they all present something else other
-                    # than the last written byte on DQ lines.
                     with m.If(bus.q == dq_latch):
                         with m.If(in_fifo.w_rdy):
                             m.d.comb += in_fifo.w_en.eq(1)
@@ -433,14 +414,10 @@ class MemoryPROMInterface:
                 _Command.WRITE,
                 *word.to_bytes(self.dq_bytes, byteorder="little"),
             ]
-        # Add escape sequences for our framing.
         for index in range(len(commands))[::-1]:
             if commands[index] == _Command.QUEUE.value:
                 commands[index:index] = [_Command.QUEUE]
 
-        # Some EEPROMs handle page writes by requiring every byte within a page to be written
-        # within a fixed time interval from the previous byte. To ensure this, we queue all of
-        # the writes first, and then perform them in a deterministic sequence with minimal delay.
         assert len(commands) <= _COMMAND_BUFFER_SIZE
         await self.lower.write([
             _Command.SEEK,
@@ -826,7 +803,6 @@ class MemoryPROMApplet(GlasgowApplet):
         from . import test
         return test.MemoryPROMAppletTestCase
 
-# -------------------------------------------------------------------------------------------------
 
 class MemoryPROMAppletTool(GlasgowAppletTool, applet=MemoryPROMApplet):
     help = "display statistics of parallel EPROMs, EEPROMs, and Flash memories"

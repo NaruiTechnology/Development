@@ -90,8 +90,6 @@ def test_distribution_installs_raspberry_pi_gpio_os_runtime_conditionally():
 
 def isolated_builder(monkeypatch, tmp_path):
     builder = load_distribution_builder()
-    # Exercise real compilation, directory traversal and archive production;
-    # omit unrelated web/assets/dependency requirements from the tiny fixture.
     for name in ("validate_glasgow_runtime_dependencies",
                  "validate_local_redis_distribution_workflow",
                  "validate_local_admin_database_workflow",
@@ -103,8 +101,6 @@ def isolated_builder(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     source = tmp_path / "source"
     source.mkdir()
-    # Keep the real credential gate active without adding scanner files to
-    # the miniature archive whose exact contents are asserted below.
     scanner = builder.load_secretstore(str(DEVELOPMENT_ROOT.parent))
     monkeypatch.setattr(builder, "load_secretstore", lambda src_dir: scanner)
     return builder, source

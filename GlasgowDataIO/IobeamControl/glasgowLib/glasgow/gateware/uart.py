@@ -126,8 +126,6 @@ class UART(Elaboratable):
             elif kind == "one":
                 return C(1, 1)
             else:
-                # odd or even parity includes the parity bit; since `xor()`
-                # calculates odd parity, invert that to get its expected value
                 parity_bit = ~sig.xor()
                 if kind == "odd":
                     return parity_bit
@@ -196,7 +194,6 @@ class UART(Elaboratable):
                         m.d.comb += self.rx_ovf.eq(1)
                         m.next = "IDLE"
 
-        ###
 
         if self.bus.has_tx:
             tx_start  = Signal()

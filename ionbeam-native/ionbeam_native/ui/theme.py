@@ -20,7 +20,7 @@ class Tokens:
     bg_elev: str
     bg_deep: str
     bg_input: str
-    window: tuple          # gradient stops (0, 0.42|0.48, 1)
+    window: tuple
     header: tuple
     footer: tuple
     card: tuple

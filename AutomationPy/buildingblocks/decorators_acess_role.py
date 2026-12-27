@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:
-# Purpose:      Access privilege role decorators.
-#
 # Author:      liyingho
-#
-# Created:     06/06/2026
 # Copyright:
-# Licence:     <your licence>
-#-------------- -----------------------------------------------------------------
 import inspect
 import os
 from functools import wraps

@@ -1,5 +1,3 @@
-# Ref: ONFI Rev 1.0
-# Accession: G00030
 
 import struct
 import amaranth.lib.crc
@@ -100,13 +98,10 @@ class ONFIParameters:
             crc_actual    = _crc_onfi(data[:254])
             if crc_expected == crc_actual:
                 break
-            # Switch to the next redundant parameters page.
             data = data[256:]
         else:
             raise ONFIParameterError("integrity checks failed on all redundant pages")
 
-        # Revision information and features block
-        #
         _, revisions, features, opt_commands, _ = \
                 struct.unpack_from("<4sHHH22s", data, offset=0)
 
@@ -114,13 +109,10 @@ class ONFIParameters:
         self.features     = _ONFI_Features.from_int(features)
         self.opt_commands = _ONFI_Optional_Commands.from_int(opt_commands)
 
-        # Highest supported ONFI revision that we know of.
         self.revision = None
         if self.revisions.rev_1_0:
             self.revision = (1, 0)
 
-        # Manufacturer information block
-        #
         manufacturer, model, self.jedec_manufacturer_id, date_code, _ = \
                 struct.unpack_from("<12s20sBH13s", data, offset=32)
 
@@ -131,8 +123,6 @@ class ONFIParameters:
         else:
             self.date_code = _ONFI_Date_Code.from_int(date_code)
 
-        # Memory organization block
-        #
         self.bytes_per_page, self.bytes_per_spare, \
             self.bytes_per_partial_page, self.bytes_per_partial_spare, \
             self.pages_per_block, self.blocks_per_lun, self.luns_per_target, \
@@ -154,8 +144,6 @@ class ONFIParameters:
         self.interleaved_op_attrs = \
             _ONFI_Interleaved_Operation_Attributes.from_int(interleaved_op_attrs)
 
-        # Electrical parameters block
-        #
         self.io_pin_capacitance, \
             timing_mode_support, program_cache_timing_mode_support, \
             self.max_page_program_time, self.max_block_erase_time, self.max_page_read_time, \

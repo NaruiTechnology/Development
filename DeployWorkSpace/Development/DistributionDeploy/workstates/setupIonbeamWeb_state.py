@@ -1,9 +1,3 @@
-#-------------------------------------------------------------------------------
-# setupIonbeamWeb_state.py
-#
-# Prepare the ionbeam-web Node backend and Vite frontend before launching their
-# long-running dev servers.
-#-------------------------------------------------------------------------------
 import asyncio
 import json
 import os
@@ -40,8 +34,6 @@ class setupIonbeamWeb_state(distributionDeploy_state):
             build = bool(actionData.get("npmBuild", True))
             useNvm = bool(actionData.get("useNvm", True))
 
-            # Optional extra args appended to `npm install` per target.
-            # e.g. "--legacy-peer-deps", "--force", "--no-audit --no-fund".
             backendInstallArgs = str(actionData.get("backendInstallArgs", "") or "").strip()
             frontendInstallArgs = str(actionData.get("frontendInstallArgs", "") or "").strip()
             backendBuildCommand = str(
@@ -51,8 +43,6 @@ class setupIonbeamWeb_state(distributionDeploy_state):
                 actionData.get("frontendBuildCommand", "npm run build") or ""
             ).strip()
 
-            # Layered check: report the highest missing level so the user
-            # can tell stale-zip from missing-subdirs from missing-manifests.
             if not os.path.isdir(webRoot):
                 self.error("[{}] webRoot does not exist: {}\n"
                            "  hint: dist_app.zip may have been built without "
@@ -278,9 +268,6 @@ class setupIonbeamWeb_state(distributionDeploy_state):
             "SBC_VACUUM_CONFIG={}".format(
                 self.resolveDeployPath(actionData.get(
                     "vacuumConfig", "Development/GlasgowDataIO/Json/vacuumSystem.json"))),
-            # The SBC owns the vacuum system: the host reads its data straight
-            # from the SBC. Set vacuumControllerUrl to the executor (8780)
-            # only for a fenced active/standby deployment.
             "VACUUM_CONTROLLER_URL={}".format(
                 actionData.get("vacuumControllerUrl", "http://127.0.0.1:8766")),
             "IOBEAM_ADMIN_CONFIG={}".format(
@@ -309,9 +296,6 @@ class setupIonbeamWeb_state(distributionDeploy_state):
             "GLASGOW_CONFIG_STRICT=0",
             "",
         ])
-        # Hosts, logins, passwords and GLASGOW_TOKEN live in the owner-only
-        # secrets file (loaded by config.ts and by the systemd units), never
-        # in .env, which sits inside the deploy tree.
         secrets = {
             "IOBEAM_ADMIN_DB_HOST": dbHost,
             "IOBEAM_ADMIN_DB_USER": dbUser,

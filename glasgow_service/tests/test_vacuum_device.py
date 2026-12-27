@@ -39,7 +39,6 @@ def test_raspberry_pi_device_maps_bcm_lines_and_reads_physical_state():
         assert await device.read_gauge_values() == {"B0": None, "B1": None}
         await device.write("A1", True)
         assert created[("output", 22)].value is True
-        # Mutating the fake driver proves output_level reads hardware state.
         created[("output", 22)].value = False
         assert device.output_level("A1") is False
         await device.close()

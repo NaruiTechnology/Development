@@ -1,5 +1,3 @@
-# Ref: https://developer.sensirion.com/fileadmin/user_upload/customers/sensirion/Dokumente/15_Environmental_Sensor_Node/Datasheets/Sensirion_Environmental_Sensor_Node_SEN5x_Datasheet.pdf
-# Accession: G00083
 
 from collections import namedtuple
 import argparse

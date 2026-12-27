@@ -389,7 +389,6 @@ class MagCalibrationChart(Panel):
         min_fov, max_fov = _log_bounds(min(fovs) if fovs else 1e-6, max(fovs) if fovs else 1e-3)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # 640 x 420 viewBox, preserveAspectRatio meet
         s = min(self.width() / 640, self.height() / 420)
         p.translate((self.width() - 640 * s) / 2, (self.height() - 420 * s) / 2)
         p.scale(s, s)

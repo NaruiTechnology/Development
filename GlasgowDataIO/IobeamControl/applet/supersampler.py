@@ -29,7 +29,6 @@ class Supersampler(wiring.Component):
     }))
     super_adc_stream: In(SUPER_ADC_STREAM_SIGNATURE) # type: ignore
 
-    ## debug info
     stall_cycles: Out(16) # type: ignore
     stall_count_reset: In(1) # type: ignore
 
@@ -37,7 +36,6 @@ class Supersampler(wiring.Component):
         super().__init__()
 
         self.dac_stream_data = Signal.like(self.dac_stream.payload)
-        # A 16-bit dwell encodes dwell+1 conversions, up to 65536.
         self.encoder = PowerOfTwoDetector(17)
 
     def elaborate(self, platform):
@@ -53,7 +51,6 @@ class Supersampler(wiring.Component):
             self.super_dac_stream.payload.blank.eq(self.dac_stream_data.blank),
             self.super_dac_stream.payload.delay.eq(self.dac_stream_data.delay),
             last.eq(dwell_counter == self.dac_stream_data.dwell_time)
-            #self.super_dac_stream.payload.last.eq(dwell_counter == self.dac_stream_data.dwell_time),
         ]
         with m.If(self.stall_count_reset):
             m.d.sync += self.stall_cycles.eq(0)
@@ -65,7 +62,6 @@ class Supersampler(wiring.Component):
                 with m.If(self.dac_stream.valid):
                     m.d.sync += self.dac_stream_data.eq(self.dac_stream.payload)
                     m.d.sync += dwell_counter.eq(0)
-                    # m.d.sync += delay_counter.eq(0)
                     m.next = "Generate"
                 
 
@@ -79,14 +75,13 @@ class Supersampler(wiring.Component):
                         m.d.sync += dwell_counter.eq(dwell_counter + 1)
 
         m.d.comb += self.encoder.i.eq(sample_counter)
-        # Local samples can be full16 in simulation, unlike OBI's raw14.
         running_sum = Signal(32)
         last_p2_sum = Signal(32)
         selected_sum = Signal(32)
-        with m.If(self.encoder.p): #if the current sample counter is a power of 2, use all samples
+        with m.If(self.encoder.p):
             m.d.comb += selected_sum.eq(running_sum)
             m.d.sync += last_p2_sum.eq(running_sum)
-        with m.Else(): # else, only average up to the last power of 2 samples
+        with m.Else():
             m.d.comb += selected_sum.eq(last_p2_sum)
         m.d.comb += self.adc_stream.payload.adc_code.eq(selected_sum >> self.encoder.o)
 

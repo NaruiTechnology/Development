@@ -1,8 +1,3 @@
-#-------------------------------------------------------------------------------
-# createDeployFolder_state.py
-#
-# Recreate the configured deploy root before unpacking the distribution.
-#-------------------------------------------------------------------------------
 import os
 from buildingblocks.decorators import overrides
 from .distributionDeploy_state import distributionDeploy_state
@@ -30,8 +25,6 @@ class createDeployFolder_state(distributionDeploy_state):
                 self._success = False
                 return
 
-            # Use the guarded, current-user implementation. Never interpolate
-            # a deployment path into a recursive shell deletion command.
             helper = unzipDistribution_state(self.ParentWorkThread)
             helper.Config = self.Config
             helper.Logger = self.Logger

@@ -22,9 +22,6 @@ class GlasgowICE40Platform(GlasgowPlatform, LatticeICE40Platform):
                              pll.f_out / 1e6)
             raise GatewareBuildError("PLL f_out out of range")
 
-        # The documentation in the iCE40 PLL Usage Guide incorrectly lists the
-        # maximum value of DIVF as 63, when it is only limited to 63 when using
-        # feedback modes other that SIMPLE.
         if simple_feedback:
             divf_max = 128
         else:

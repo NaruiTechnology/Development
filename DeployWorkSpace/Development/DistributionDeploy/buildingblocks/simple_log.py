@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 from datetime import datetime as d
 import os
 
@@ -49,4 +48,3 @@ class SimpleLog(object):
     def close(self):
         if not(self._file is None):
             self._file.close()
-

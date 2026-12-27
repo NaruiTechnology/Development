@@ -1,5 +1,3 @@
-# On these serial numbers, where the manufacturer is set to `1BitSquared`, the "modified design"
-# flag was wrongly set and the problem wasn't discovered before the devices were shipped.
 modified_design_1b2_mar2024 = [
     "C3-20240228T163715Z",
     "C3-20240228T163505Z",

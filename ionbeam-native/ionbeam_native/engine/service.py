@@ -27,7 +27,6 @@ log = logging.getLogger("ionbeam_native.engine")
 
 
 class DesktopDeviceService(DeviceService):
-    #: Connection class (tests substitute an emulated Glasgow here).
     connection_cls = PersistentGlasgowConnection
 
     def __init__(self, config_path: str, *, force_reload: bool = False,
@@ -37,7 +36,6 @@ class DesktopDeviceService(DeviceService):
         self.force_reload = force_reload
         self._dump_sink = dump_sink
 
-    # -------- identity -------------------------------------------------------
 
     def _device_lock_owner(self) -> str:
         return "Ion Beam desktop app"
@@ -54,7 +52,6 @@ class DesktopDeviceService(DeviceService):
     def session_open(self) -> bool:
         return self._conn is not None and self._conn.connected
 
-    # -------- connection lifecycle ------------------------------------------
 
     async def _ensure_conn(self):
         if self._conn is not None and self._conn.connected:
@@ -99,7 +96,6 @@ class DesktopDeviceService(DeviceService):
     async def reconnect(self) -> None:
         await super().reconnect()
 
-    # -------- off-loop side work ----------------------------------------------
 
     def _maybe_dump_last_outputs(self) -> None:
         """DumpData CSV/PNG, rendered out of process instead of on the scan loop."""

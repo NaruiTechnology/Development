@@ -73,9 +73,6 @@ def ftp_configured(stream_config: dict) -> bool:
         return False
     if not isinstance(ftp, dict):
         return False
-    # host/username/password are ${IOBEAM_FTP_*} references to the secrets
-    # file. Resolve them when the shared helper is importable; otherwise a
-    # reference counts as configured and the backend (which uploads) decides.
     try:
         import secretstore
         ftp = secretstore.expand(ftp, strict=False)
@@ -83,7 +80,7 @@ def ftp_configured(stream_config: dict) -> bool:
             return False
     except ImportError:
         pass
-    except Exception:  # unreadable/unsafe secrets file: the backend reports it
+    except Exception:
         return False
     need = [str(ftp.get(k) or "").strip() for k in ("host", "username", "password", "folder")]
     return bool(ftp.get("enabled", False)) and all(need)
@@ -110,8 +107,8 @@ class RecordHandle:
 
 
 class AppController(QObject):
-    changed = pyqtSignal(object)          # set[str] of topics
-    scan_event = pyqtSignal(dict)         # lifecycle events for widgets that need them
+    changed = pyqtSignal(object)
+    scan_event = pyqtSignal(dict)
 
     def __init__(self, engine: Engine, backend: Backend, artifacts: ArtifactWorker, stream_config: dict):
         super().__init__()
@@ -122,7 +119,6 @@ class AppController(QObject):
         self.p = prefs()
         self.scan = ScanState()
         self.scan.roiGrayScaleStepDelta = clamp_gray_scale_step_delta(self.p.get(STEP_DELTA_KEY, 10))
-        # status slice
         self.defaults: Optional[dict] = self.p.get_json(DEFAULTS_CACHE_KEY)
         self.service_status: Optional[dict] = None
         self.status_error: Optional[str] = None
@@ -132,32 +128,27 @@ class AppController(QObject):
         self.hv_pending = False
         self.hv_error: Optional[str] = None
         self.reconnecting = False
-        # auth
         self.signed_in_user: Optional[dict] = self.p.get_json(ADMIN_USER_KEY)
         backend._token = lambda: (self.signed_in_user or {}).get("session_token", "") or ""
-        # dimension calibration slice
         loaded = parse_dimension_calibration(self.p.get_json(DIM_CAL_KEY))
         self.dim_cal: DimensionCalibrationValues = loaded or DimensionCalibrationValues()
         self.dim_cal_persisted = loaded is not None
-        # equipment
         self.equipment: list = []
         self.selected_equipment_id: Optional[int] = self._stored_equipment_id()
-        # misc app state (App.tsx locals shared by several widgets)
         self.last_scan_kind = "raster"
         self.active_scan_type: Optional[str] = None
         self.adc_active = False
         self.adc_phase = "idle"
         self.level_memory: dict = {}
-        self.last_live_image: Optional[tuple] = None      # (kind, png bytes)
+        self.last_live_image: Optional[tuple] = None
         self.merged_figure: dict = {"raster": None, "vector": None}
-        self.server_figure: dict = {}                     # kind -> png bytes of last validated/server render
+        self.server_figure: dict = {}
         self.last_stream_kind: Optional[str] = None
         self._job: Optional[ScanJob] = None
         self._record: Optional[RecordHandle] = None
         self._auto_reconnect_attempted = False
         self._closure_stop = False
         self._frame_seen = {"raster": -1, "vector": -1}
-        # timers
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.refresh_status)
         self._vacuum_timer = QTimer(self)
@@ -166,7 +157,6 @@ class AppController(QObject):
         self._frame_timer.timeout.connect(self._poll_frames)
         self._frame_timer.start(33)
 
-    # ------------------------------------------------------------------ plumbing
 
     def notify(self, *topics: str) -> None:
         self.changed.emit(set(topics))
@@ -181,7 +171,6 @@ class AppController(QObject):
         self.load_scan_geometry()
         self.engine.open_session().add_done_callback(lambda f: None)
 
-    # ------------------------------------------------------------------ status / defaults
 
     @property
     def is_production(self) -> bool:
@@ -219,7 +208,6 @@ class AppController(QObject):
             self.status_error = None
         except Exception as exc:
             self.status_error = str(exc)
-        # vacuum_enabled comes from the backend (its vacuum config)
         def fetch():
             return self.backend.get_json("/api/status", "status", timeout=3)
 
@@ -233,7 +221,6 @@ class AppController(QObject):
                     self.hv_power = False
                 self.notify("vacuum")
         run_bg(fetch, on_ok=ok, on_err=lambda e: None)
-        # metadata refresh like fetchDefaultsMetadata (is_production / version)
         try:
             meta = self.engine.defaults()
             if self.defaults is None or any(self.defaults.get(k) != meta.get(k)
@@ -336,7 +323,6 @@ class AppController(QObject):
             self.engine.post(ui)
         fut.add_done_callback(done)
 
-    # ------------------------------------------------------------------ panel lock
 
     @property
     def scan_active(self) -> bool:
@@ -351,7 +337,6 @@ class AppController(QObject):
         return should_disable_scan_panel(self.scan_active or self.adc_active, self.signed_in,
                                          self.vacuum_enabled, self.vacuum_ready)
 
-    # ------------------------------------------------------------------ auth
 
     def set_signed_in(self, user: Optional[dict]) -> None:
         self.signed_in_user = user
@@ -390,7 +375,7 @@ class AppController(QObject):
                 refreshed = {**data["user"], "session_token": user.get("session_token")}
                 if json.dumps(refreshed, sort_keys=True) != json.dumps(user, sort_keys=True):
                     self.set_signed_in(refreshed)
-        run_bg(fetch, on_ok=ok, on_err=lambda e: None)   # keep the session if the check is unavailable
+        run_bg(fetch, on_ok=ok, on_err=lambda e: None)
 
     def refresh_scan_privilege(self, on_result: Callable[[bool], None]) -> None:
         """``refreshScanPrivilege``: current-account role >= SuperUser, active, not expired."""
@@ -425,7 +410,6 @@ class AppController(QObject):
             on_result(False)
         run_bg(fetch, on_ok=ok, on_err=err)
 
-    # ------------------------------------------------------------------ equipment
 
     def _stored_equipment_id(self) -> Optional[int]:
         try:
@@ -461,7 +445,6 @@ class AppController(QObject):
             self.notify("equipment")
         run_bg(fetch, on_ok=ok, on_err=err)
 
-    # ------------------------------------------------------------------ dimension calibration / geometry
 
     def restore_dimension_calibration(self) -> None:
         if self.dim_cal_persisted:
@@ -522,7 +505,6 @@ class AppController(QObject):
     def persist_step_delta(self, value: int) -> None:
         self.p.set(STEP_DELTA_KEY, str(clamp_gray_scale_step_delta(value)))
 
-    # ------------------------------------------------------------------ frames
 
     def _poll_frames(self) -> None:
         changed = []
@@ -553,7 +535,6 @@ class AppController(QObject):
         self.engine.vector.reset()
         self.notify("frame:vector")
 
-    # ------------------------------------------------------------------ scan lifecycle
 
     def _line_shift(self) -> float:
         raw = ((self.defaults or {}).get("vector") or {}).get("lineShiftPerXRow")
@@ -591,10 +572,10 @@ class AppController(QObject):
                       line_shift_per_x_row=self._line_shift() if kind == "vector" else 0.0)
         self._job = job
 
-        def frame_start(index: int) -> None:           # engine thread
+        def frame_start(index: int) -> None:
             self.engine.post(lambda: self._on_frame_start(job, index))
 
-        def frame_done(index: int, result: dict) -> None:  # engine thread (before the next frame starts)
+        def frame_done(index: int, result: dict) -> None:
             if needs_artifacts and self.engine.svc.has_last():
                 result["snapshot"] = self.engine.svc.last_snapshot()
 
@@ -636,8 +617,6 @@ class AppController(QObject):
                                 result.get("snapshot"),
                                 on_names=lambda c, i, k=kind: self._set_output_names(k, c, i))
         if job.live and not result.get("last"):
-            # Infinite / Repeat N: the frame is complete, the session keeps streaming.
-            # The last frame of Repeat N falls through and completes like a run.
             self.scan.lastOutput = {"kind": kind, "csv_filename": csv_name, "image_filename": png_name}
             self.scan_event.emit({"event": "frame", "kind": kind, "index": index, "perf": result.get("perf")})
             self.notify("scan", "frame-complete")
@@ -663,11 +642,9 @@ class AppController(QObject):
         elif event == "error":
             message = outcome.get("message") or outcome.get("detail") or "stream error"
             if outcome.get("recoverable") and not self._auto_reconnect_attempted and not self._closure_stop:
-                # useScanStream: one automatic reconnect + restart on transport failures.
                 self._auto_reconnect_attempted = True
                 fut = self.engine.reconnect()
 
-                # Restart a Repeat N session with only the frames it still owes.
                 remaining = None if job.max_frames is None else max(1, job.max_frames - job.frames_done)
 
                 def after(_f, kind=job.kind, req=job.request, live=job.live, max_frames=remaining):
@@ -708,7 +685,6 @@ class AppController(QObject):
     def stream_active(self) -> bool:
         return self._job is not None
 
-    # ------------------------------------------------------------------ validated runs
 
     def run_validated(self, kind: str, req: dict) -> None:
         self.scan.validated_pending()
@@ -783,7 +759,6 @@ class AppController(QObject):
         self.server_figure[kind] = png if png else ("error", err)
         self.notify("server-figure")
 
-    # ------------------------------------------------------------------ recording (wsProxy / proxyScanRun semantics)
 
     def _record_start(self, kind: str, req: dict) -> RecordHandle:
         handle = RecordHandle()
@@ -849,7 +824,6 @@ class AppController(QObject):
                    on_err=lambda e: log.warning("[operation-data] failed to record %s scan output: %s", kind, e))
         handle.when_ready(go)
 
-    # ------------------------------------------------------------------ preferences
 
     def set_theme(self, name: str) -> None:
         theme.apply(name)
@@ -861,7 +835,6 @@ class AppController(QObject):
         self.p.set(LOCALE_KEY, i18n.locale())
         self.notify("locale")
 
-    # ------------------------------------------------------------------ shutdown
 
     def shutdown(self) -> None:
         self._status_timer.stop()

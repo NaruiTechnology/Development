@@ -55,7 +55,6 @@ class AdcLauncher(IobeamLauncher):
         )
 
         async def prepare(device):
-            # Keep capture disabled throughout interface/FIFO reset.
             await device.write_register(applet.addr_capture_enable, 0)
 
         iface, programmed = await self._launch_applet(
@@ -66,9 +65,6 @@ class AdcLauncher(IobeamLauncher):
         iface.adc_pin_diagnostic_addresses = applet.pin_diagnostic_addresses
         iface.adc_duration_minutes = self.duration_minutes
         try:
-            # Start only after _activate has reset the FIFOs, queued USB reads
-            # and released the multiplexer reset. Verify the producer instead
-            # of discovering a failed start through a bulk-transfer timeout.
             await iface.device.write_register(applet.addr_capture_enable, 1)
             status = 0
             for _ in range(20):

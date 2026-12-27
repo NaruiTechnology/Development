@@ -18,9 +18,6 @@ from IobeamControl.sysControl.stepper.sampleStageSubtarget import SampleStageSub
 
 warnings.filterwarnings("ignore", category=UnusedElaboratable)
 
-# ---------------------------------------------------------------------------
-# Helper: Mock lower interface
-# ---------------------------------------------------------------------------
 class MockLower:
     def __init__(self):
         self.commands = []
@@ -33,9 +30,6 @@ class MockLower:
         self._flushed = True
 
 
-# ---------------------------------------------------------------------------
-# TestCase for Stepper classes
-# ---------------------------------------------------------------------------
 class ControlStepperTest(unittest.TestCase):
     def test_sample_stage_subtarget_tracks_axis(self):
         ports = SimpleNamespace(
@@ -98,7 +92,6 @@ class ControlStepperTest(unittest.TestCase):
                 self.assertEqual(ctx.get(dut.dir_out), 1)
                 self.assertEqual(ctx.get(dut.en_out), 1)
 
-            # Drive the 'sync' clock
             sim.add_clock(1e-6, domain="sync")
             sim.add_testbench(bench)
 
@@ -117,25 +110,19 @@ class ControlStepperTest(unittest.TestCase):
                 mock = MockLower()
                 iface = ControlStepperInterface(mock, logging.getLogger("test"))
 
-                # Enable / disable
                 await iface.enable(True)
                 await iface.disable()
 
-                # Direction
                 await iface.set_direction(1)
 
-                # Period
                 await iface.set_period_us(1234)
 
-                # Steps
                 await iface.run_steps(500)
 
-                # Continuous
                 await iface.run_continuous(True)
                 await iface.run_continuous(False)
 
-                # Assertions: each command was emitted at least once
-                cmds = [c[0] for c in mock.commands]  # first byte of each command list
+                cmds = [c[0] for c in mock.commands]
                 self.assertIn(ControlStepperSubtarget.Command.Enable.value, cmds)
                 self.assertIn(ControlStepperSubtarget.Command.Disable.value, cmds)
                 self.assertIn(ControlStepperSubtarget.Command.SetDirection.value, cmds)
@@ -176,7 +163,6 @@ class ControlStepperTest(unittest.TestCase):
         try:
             target = DummyTarget()
             applet = ControlStepperApplet(None)
-            # Should not raise
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 applet.build(target, args)

@@ -1,23 +1,4 @@
-# Ref: IEEE Std 1149.1-2001
-# Accession: G00018
 
-# Transport layers
-# ----------------
-#
-# The industry has defined a number of custom JTAG transport layers, such as cJTAG, Spy-Bi-Wire,
-# and so on. As long as these comprise a straightforward serialization of the four JTAG signals,
-# it is possible to reuse most of this applet by defining a TransportLayerProbeAdapter, with
-# the same interface as JTAGProbeAdapter.
-#
-# Sideband signals
-# ----------------
-#
-# Devices using JTAG for programming and debugging (as opposed to boundary scan) often define
-# a number of sideband input or output signals, such as a reset signal or a program success signal.
-# The probe driver allows setting or retrieving the state of up to 8 auxiliary signals provided
-# by the probe adapter, synchronized to the normal JTAG command stream.
-#
-# By convention, aux[0:1] are {TRST#.Z, TRST#.O} if the probe adapter provides TRST#.
 
 import struct
 import logging
@@ -35,7 +16,6 @@ from ... import *
 
 
 class JTAGState(str, enum.Enum):
-    # The names are JTAG SVF state names; the values are IEEE names.
     UNKNOWN = "Unknown"
     RESET = "Test-Logic-Reset"
     IDLE = "Run-Test/Idle"
@@ -159,11 +139,9 @@ CMD_SHIFT_TMS  = 0b00000000
 CMD_SHIFT_TDIO = 0b00010000
 CMD_GET_AUX    = 0b10000000
 CMD_SET_AUX    = 0b10010000
-# CMD_SHIFT_{TMS,TDIO}
 BIT_DATA_OUT   =     0b0001
 BIT_DATA_IN    =     0b0010
 BIT_LAST       =     0b0100
-# CMD_SHIFT_TMS
 BIT_TDI        =     0b1000
 
 
@@ -331,7 +309,6 @@ class JTAGProbeInterface:
     def _log_h(self, message, *args):
         self._logger.log(self._level, "JTAG-H: " + message, *args)
 
-    # Low-level operations
 
     async def flush(self):
         self._log_l("flush")
@@ -451,7 +428,6 @@ class JTAGProbeInterface:
             await self.lower.write(struct.pack("<BH",
                 CMD_SHIFT_TDIO, count))
 
-    # State machine transitions
 
     def _state_error(self, new_state, old_state=None):
         if old_state is None:
@@ -615,13 +591,10 @@ class JTAGProbeInterface:
         await self.shift_tms(bits)
         self._state = state
 
-    # High-level register manipulation
 
     async def pulse_trst(self):
         self._log_h("pulse trst")
         await self.set_trst(True)
-        # IEEE 1149.1 3.6.1 (d): "To ensure deterministic operation of the test logic, TMS should
-        # be held at 1 while the signal applied at TRST* changes from [active] to [inactive]."
         await self.shift_tms((1,))
         await self.set_trst(False)
         self._current_ir = None
@@ -710,7 +683,6 @@ class JTAGProbeInterface:
             await self.shift_tdi(data, prefix=prefix, suffix=suffix)
         await self.enter_update_dr()
 
-    # Shift chain introspection
 
     async def _scan_xr(self, xr, *, max_length=None, check=True, idempotent=True):
         assert xr in ("ir", "dr")
@@ -730,7 +702,6 @@ class JTAGProbeInterface:
         if xr == "dr":
             await self.enter_shift_dr()
 
-        # Add 1 so that registers of exactly `max_length` could be scanned successfully.
         data_0 = await self.shift_tdio((0,) * (max_length + 1), last=False)
         data_1 = await self.shift_tdio((1,) * (max_length + 1), last=not idempotent)
 
@@ -758,10 +729,8 @@ class JTAGProbeInterface:
         finally:
             if idempotent:
                 if value is None or length == 0:
-                    # Idempotent scan requested, but isn't possible: finish shifting.
                     await self.shift_tdi((1,), last=True)
                 else:
-                    # Idempotent scan is possible: shift scanned data back.
                     await self.shift_tdi(value, last=True)
 
             await self.enter_run_test_idle()
@@ -782,12 +751,10 @@ class JTAGProbeInterface:
         """Capture IR values and IDCODE/BYPASS DR values using Test-Logic-Reset."""
 
         await self.test_reset()
-        # Scan DR chain first, since scanning IR chain will latch BYPASS into every IR.
         dr_value = await self._scan_xr("dr", idempotent=False)
         ir_value = await self._scan_xr("ir", idempotent=False)
         return (dr_value, ir_value)
 
-    # Blind interrogation
 
     def interrogate_dr(self, dr_value, *, check=True):
         """Split DR value captured after TAP reset into IDCODE/BYPASS chunks."""
@@ -826,8 +793,6 @@ class JTAGProbeInterface:
         """Split IR value captured after TAP reset to determine IR boundaries."""
         assert tap_count > 0
 
-        # Each captured IR value in a chain must start with <10>. However, the rest of captured
-        # IR bits has unspecified value, which may include <10>.
         ir_starts = []
         while True:
             ir_start = ir_value.find((1,0), start=ir_starts[-1] + 1 if ir_starts else 0)
@@ -835,21 +800,18 @@ class JTAGProbeInterface:
                 break
             ir_starts.append(ir_start)
 
-        # There must be at least as many captured IRs in the chain as there are IDCODE/BYPASS DRs.
         if tap_count > len(ir_starts):
             self._log_h("invalid ir taps=%d starts=%d", tap_count, len(ir_starts))
             if check:
                 raise JTAGProbeError("IR capture has fewer <10> transitions than TAPs")
             return
 
-        # The chain must start with a valid captured IR value.
         if ir_starts[0] != 0:
             self._log_h("invalid ir starts[0]=%d", ir_starts[0])
             if check:
                 raise JTAGProbeError("IR capture does not start with <10> transition")
             return
 
-        # If IR lengths are specified explicitly, use them but validate first.
         if ir_lengths is not None:
             if len(ir_lengths) != tap_count:
                 self._log_h("invalid ir taps=%d user-lengths=%d", tap_count, len(ir_lengths))
@@ -879,14 +841,11 @@ class JTAGProbeInterface:
 
             return list(ir_lengths)
 
-        # If there's only one device in the chain, then the entire captured IR belongs to it.
         elif tap_count == 1:
             ir_length = len(ir_value)
             self._log_h("found ir length=%d (single tap)", ir_length)
             return [ir_length]
 
-        # If there are no more captured IRs than devices in the chain, then IR lengths can be
-        # determined unambiguously.
         elif tap_count == len(ir_starts):
             ir_layout = []
             for ir_start0, ir_start1 in zip(ir_starts, ir_starts[1:] + [len(ir_value)]):
@@ -895,7 +854,6 @@ class JTAGProbeInterface:
                 ir_layout.append(ir_length)
             return ir_layout
 
-        # Otherwise IR lengths are ambiguous.
         else:
             ir_chunks = []
             for ir_start0, ir_start1 in zip(ir_starts, ir_starts[1:] + [len(ir_value)]):
@@ -1193,7 +1151,6 @@ class JTAGProbeApplet(GlasgowApplet):
 
     @classmethod
     def add_repl_arguments(cls, parser):
-        # Inheriting from the JTAG probe applet does not inherit the REPL.
         if cls is not JTAGProbeApplet:
             return super().add_repl_arguments(parser)
 
@@ -1202,7 +1159,6 @@ class JTAGProbeApplet(GlasgowApplet):
             help="select TAP #INDEX instead of the full chain")
 
     async def repl(self, device, args, jtag_iface):
-        # See explanation in add_repl_arguments().
         if type(self) is not JTAGProbeApplet:
             return await super().repl(device, args, jtag_iface)
 

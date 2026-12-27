@@ -18,7 +18,6 @@ def configure(vm, serial, run):
         raise ValueError("Power off the target VM before installing the USB filter.")
     if not re.search(r'^(?:usb|ohci|ehci|xhci)="on"$', info, re.M | re.I):
         raise ValueError("Enable the VM USB controller in VirtualBox settings first.")
-    # VBoxManage reports one-based filter numbers but accepts zero-based indices.
     indices = re.findall(r'^USBFilterName(\d+)="' + re.escape(name) + '"$', info, re.M)
     if len(indices) > 1:
         raise ValueError("Duplicate managed filters. Review the VM USB settings.")

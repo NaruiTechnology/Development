@@ -61,8 +61,6 @@ def create_app() -> FastAPI:
         if not isinstance(runtime, VacuumFailoverRuntime):
             raise HTTPException(status_code=503, detail="executor is starting")
         status = runtime.status()
-        # A fenced executor is alive but cannot safely participate in failover;
-        # report it unready so systemd/load monitors surface the dependency fault.
         if not executor_state_is_ready(str(status["state"])):
             raise HTTPException(status_code=503, detail=status)
         return {"status": "ready", **status}

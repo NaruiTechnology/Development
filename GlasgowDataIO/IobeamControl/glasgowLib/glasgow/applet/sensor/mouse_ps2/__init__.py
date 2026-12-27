@@ -1,23 +1,4 @@
-# Ref: IBM PS/2 Hardware Technical Reference ­- Keyboards (101- and 102-Key)
-# Accession: G00037
-# Ref: UTC UT84520 PS/2 SCROLLING MOUSE CONTROLLER
-# Accession: G00036
 
-# The PS/2 mouse is kind of weird because while the IBM PS/2 Technical Reference does specify that
-# it *exists* (along with touchpads and trackballs), it does not specify its protocol at all,
-# leaving it at just "auxiliary device commands". It is not completely clear where does the common
-# PS/2 mouse command set originate from, but it is likely one of these early devices. As a result,
-# the commands here are referenced from a datasheet from an arbitrarily chosen mouse controller.
-#
-# It should be noted that many of the PS/2 mouse commands (FF, FE, F6, F5, F4, F2) are essentially
-# identical to the respective keyboard commands. The command F3 has different semantics
-# (the interpretation of the data byte is changed), but is similar in spirit: F3 in mice changes
-# sample rate, whereas F3 in keyboards changes typematic repeat rate and delay. The command EE
-# has different semantics (the data is echoed until the command EC is received), but is similar in
-# spirit: EE in mice returns the input bytes until EC is received, whereas EE in keyboards returns
-# the input byte once.
-#
-# See also the note on the i8042 controller in the ps2-host applet.
 
 from collections import namedtuple
 import logging
@@ -30,7 +11,7 @@ from ...interface.ps2_host import PS2HostApplet
 CMD_RESET               = 0xff
 CMD_RESEND              = 0xfe
 CMD_SET_DEFAULTS        = 0xf6
-CMD_DISABLE_REPORTING   = 0xf5 # default
+CMD_DISABLE_REPORTING   = 0xf5
 CMD_ENABLE_REPORTING    = 0xf4
 CMD_SET_SAMPLE_RATE     = 0xf3
 ARG_SAMPLE_RATES        = (10, 20, 40, 60, 80, 100, 200)
@@ -39,20 +20,19 @@ CMD_SET_REMOTE_MODE     = 0xf0
 CMD_SET_WRAP_MODE       = 0xee
 CMD_RESET_WRAP_MODE     = 0xec
 CMD_READ_DATA           = 0xeb
-CMD_SET_STREAM_MODE     = 0xea # default
+CMD_SET_STREAM_MODE     = 0xea
 CMD_STATUS_REQUEST      = 0xe9
-CMD_SET_RESOLUTION      = 0xe8 # default: 4
+CMD_SET_RESOLUTION      = 0xe8
 ARG_RESOLUTIONS         = (1, 2, 4, 8)
 CMD_ENABLE_AUTOSPEED    = 0xe7
-CMD_DISABLE_AUTOSPEED   = 0xe6 # default
+CMD_DISABLE_AUTOSPEED   = 0xe6
 
 ID_MOUSE_STANDARD       = 0x00
 ID_MOUSE_WHEEL          = 0x03
-SEQ_ENABLE_WHEEL        = (200, 100, 80) # for CMD_SET_RESOLUTION
+SEQ_ENABLE_WHEEL        = (200, 100, 80)
 ID_MOUSE_5_BUTTON       = 0x04
-SEQ_ENABLE_5_BUTTON     = (200, 200, 80) # for CMD_SET_RESOLUTION
+SEQ_ENABLE_5_BUTTON     = (200, 200, 80)
 
-# 1st byte
 REP_LEFT_BUTTON         =         0b001
 REP_RIGHT_BUTTON        =         0b010
 REP_MIDDLE_BUTTON       =         0b100
@@ -60,7 +40,6 @@ REP_X_SIGN              =    0b01_0_000
 REP_Y_SIGN              =    0b10_0_000
 REP_X_OVERFLOW          = 0b01_00_0_000
 REP_Y_OVERFLOW          = 0b10_00_0_000
-# 3rd byte
 REP_4TH_BUTTON          = 0b01_0000
 REP_5TH_BUTTON          = 0b10_0000
 
@@ -87,7 +66,7 @@ class SensorMousePS2Interface:
         bat_result, = await self.lower.send_command(CMD_RESET, ret=1)
         self._log("reset bat-result=%02x", bat_result)
         if bat_result == 0xaa:
-            pass # passed
+            pass
         elif bat_result == 0xfc:
             raise SensorMousePS2Error("Basic Assurance Test failed")
         else:

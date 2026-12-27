@@ -1,9 +1,5 @@
-# Ref: ARM® Architecture Reference Manual ARMv7-A and ARMv7-R edition
-# Document Number: DDI 0406C
-# Accession: G00094
 
 __all__ = [
-    # Thumb instructions
     "T_MOV",
     "T_EOR",
     "T_LDR_LIT",
@@ -12,7 +8,6 @@ __all__ = [
     "T_BX",
     "T_BKPT",
 
-    # ARM instructions
     "A_MOV",
     "A_STR",
     "A_STRH",
@@ -29,7 +24,6 @@ __all__ = [
     "A_MSR_LIT",
     "A_BKPT",
 
-    # PSR mode fields
     "M_usr",
     "M_fiq",
     "M_irq",
@@ -40,7 +34,6 @@ __all__ = [
 ]
 
 
-# Thumb instructions
 
 def T_EOR(rdn, rm):
     return 0x4040 | ((rm & 0x7) << 3) | (rdn & 0x7)
@@ -64,7 +57,6 @@ def T_BKPT(imm):
     return 0xbe00 | (imm & 0xff)
 
 
-# ARM instructions
 
 def A_MOV(rd, rm):
     return 0xe1a00000 | ((rd & 0xf) << 12) | (rm & 0xf)
@@ -120,7 +112,6 @@ def A_BKPT(imm):
     return 0xe1200070 | ((imm & 0xfff0) << 4) | (imm & 0xf)
 
 
-# xPSR mode field
 
 M_usr = 0b10000
 M_fiq = 0b10001

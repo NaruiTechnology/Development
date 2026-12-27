@@ -47,7 +47,6 @@ def _setup_logging(args) -> Path:
 
 
 def main(argv=None) -> int:
-    # pythonw.exe (Windows Start-menu shortcut) has no console streams
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
@@ -57,7 +56,6 @@ def main(argv=None) -> int:
     ensure_import_paths()
     if args.api_url:
         os.environ["IONBEAM_API_URL"] = args.api_url
-    # glasgow_service loggers write their *.log files into the cwd; keep them with ours
     os.chdir(log_dir)
 
     import json
@@ -82,7 +80,6 @@ def main(argv=None) -> int:
         return 2
     stream_config = json.loads(config_path.read_text(encoding="utf-8"))
     if args.emulator and stream_config.get("IsProduction") is not True:
-        # the emulator replaces USB on the hardware path, so run that path
         stream_config["IsProduction"] = True
         config_path = log_dir / "emulator-streamData.json"
         config_path.write_text(json.dumps(stream_config, indent=2), encoding="utf-8")
@@ -128,7 +125,6 @@ def main(argv=None) -> int:
 
     app.aboutToQuit.connect(_shutdown)
     signal.signal(signal.SIGINT, lambda *_: app.quit())
-    # let Python see SIGINT while Qt spins
     tick = QTimer()
     tick.timeout.connect(lambda: None)
     tick.start(250)

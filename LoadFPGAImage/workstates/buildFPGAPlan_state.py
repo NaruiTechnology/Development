@@ -23,17 +23,7 @@ class buildFPGAPlan_state(loadFpgaImage_state):
     @overrides(loadFpgaImage_state)
     async def DoWork(self):
         args = SimpleNamespace(
-            port="A"#,
-            #x_pins=[f"{self.port}0"], # PinArgument(0)
-            #y_pins=[f"{self.port}1"], # PinArgument(1)
-            #operation="run",
-            #loopback = True,
-            #out_only = False,
-            #xflip = False, 
-            #yflip = False, 
-            #rotate90 = False,
-            #ext_switch_delay = 0.5,
-            #benchmark = True         
+            port="A"
         )
         args = self._findDeviceConfigById(self.ParentWorkThread._device.serial)
         try:

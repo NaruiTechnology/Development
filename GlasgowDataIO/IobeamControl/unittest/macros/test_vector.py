@@ -51,9 +51,6 @@ class VectorScanTest(unittest.TestCase):
         except KeyError:
             self.beam_type = BeamType.Ion
 
-    # ------------------------------------------------------------------ #
-    # Mock / simulation test (no hardware).                              #
-    # ------------------------------------------------------------------ #
     async def scan(self):
         try:
             output_mode = OutputMode[self.params.output_mode]
@@ -182,9 +179,6 @@ class VectorScanTest(unittest.TestCase):
 
         asyncio.run(run_scan())
 
-    # ------------------------------------------------------------------ #
-    # Wet-run test: real Glasgow hardware.                               #
-    # ------------------------------------------------------------------ #
     async def scan_wet_run(self):
         self.chunks = []
         self.chunks_received = 0
@@ -216,8 +210,6 @@ class VectorScanTest(unittest.TestCase):
               f"drain_floor={self.params.effective_drain_floor_pixels} ===",
               flush=True)
 
-        # Pre-processing is host-side CPU work, independent of the USB
-        # transfer itself, so time it separately.
         start_process = time.perf_counter()
         test_cmd._pre_process_chunks(latency=self.params.latency_bytes)
         end_process = time.perf_counter()
@@ -236,8 +228,6 @@ class VectorScanTest(unittest.TestCase):
                     test_cmd, latency=self.params.latency_bytes):
                 self.chunks.append(chunk)
                 self.chunks_received += 1
-                # Sparse preview so the log doesn't drown on large streams:
-                # first 3 chunks, then every 128th.
                 if (self.chunks_received <= 3
                         or self.chunks_received % 128 == 0):
                     preview = (dump_hex(bytes(chunk)[:16])
@@ -261,8 +251,6 @@ class VectorScanTest(unittest.TestCase):
     def test_scan_wet_run(self):
         asyncio.run(self.scan_wet_run())
 
-        # Dump received chunks before assertions so we still get the file
-        # even if a check below fails. Skipped if the scan aborted early.
         if self.chunks:
             self._exportDataToCsvFile()
 
@@ -271,16 +259,12 @@ class VectorScanTest(unittest.TestCase):
             f"expected at least one chunk, got {self.chunks_received}",
         )
 
-        # Every chunk should be non-empty.
         for i, chunk in enumerate(self.chunks):
             self.assertGreater(
                 len(chunk), 0,
                 f"chunk {i} is empty",
             )
 
-        # MockConnection intentionally returns zero-filled reads. The unit
-        # contract here is command chunking and transfer completion; pattern
-        # content is covered by the service simulation tests.
         self.assertTrue(all(all(v == 0 for v in chunk) for chunk in self.chunks))
 
     async def scan_wet_run_adaptive_smoke(self):

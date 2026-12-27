@@ -124,8 +124,6 @@ class Frame:
         """
         newframe = np.zeros((y_res, x_res))
         for (x, y, dwell), data in zip(iterpoints, pixels):
-            # iterpoints are DAC codes, not frame indices, so scale them
-            # into the frame grid before writing.
             x_idx = min(x_res - 1, int((x * x_res) / 16384))
             y_idx = min(y_res - 1, int((y * y_res) / 16384))
             newframe[y_idx, x_idx] = data
@@ -147,7 +145,6 @@ class Frame:
                             scalebar_HFOV=None):
         img_name = save_path + " saved " + datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
         if not scalebar_HFOV==None:
-            #draw_scalebar(np.fliplr(self.as_uint8()), scalebar_HFOV, img_name)
             pass
         else:
             if bit_depth_8:
@@ -205,14 +202,13 @@ class FrameBuffer:
             x_res: Number of pixels in X
             y_res: Number of pixels in Y
         """
-        # if resolution is exactly the same
         if (self.current_frame is not None):
             if (x_res == self.current_frame._x_count) & (y_res == self.current_frame._y_count):
-                self.current_frame.y_ptr = 0 #reset to top
+                self.current_frame.y_ptr = 0
             else:
-                self.current_frame = Frame(x_res, y_res) #Create new empty frame
+                self.current_frame = Frame(x_res, y_res)
         else:
-            self.current_frame = Frame(x_res, y_res) #Create new empty frame
+            self.current_frame = Frame(x_res, y_res)
     
     def abort_scan(self):
         """Stop the scan without completing a frame
@@ -265,12 +261,6 @@ class FrameBuffer:
 
         await self.conn.transfer(BlankCommand(enable=False, inline=True))
 
-        # cookie / output_mode / frame_blank now flow through as explicit
-        # params (with sensible defaults) instead of being baked into a
-        # `cookie=123` literal here. Callers that don't care still get
-        # exactly the previous behavior; callers that do pass their own
-        # values (the service, validated tests) now have those values
-        # respected end-to-end.
         cmd = RasterScanCommand(
             cookie=cookie,
             x_range=x_range,
@@ -282,7 +272,6 @@ class FrameBuffer:
             frame_blank=frame_blank,
         )
         self.abort = cmd.abort
-        #self.conn._synchronized = False
         async for chunk in self.conn.transfer_multiple(cmd, latency=latency):
             self._logger.debug(f"{len(res)} old pixels + {len(chunk)} new pixels -> {len(res)+len(chunk)} total in buffer. {latency=}")
             res.extend(chunk)
@@ -350,7 +339,7 @@ class FrameBuffer:
         x_range = DACCodeRange.from_roi(x_res, x_start, x_count)
         y_range = DACCodeRange.from_roi(y_res, y_start, y_count)
         roi_frame = Frame.from_DAC_ranges(x_range, y_range)
-        roi_frame.canvas = self.current_frame.canvas[y_start:(y_start+y_count),x_start:(x_start+x_count)] #copy frame underneath
+        roi_frame.canvas = self.current_frame.canvas[y_start:(y_start+y_count),x_start:(x_start+x_count)]
         print(f"{y_start}:{y_start+y_count}, {x_start}:{x_start+x_count}")
         async for roi_frame in self._capture_frame_iter_fill(frame=roi_frame, x_range=x_range, y_range=y_range,**kwargs):
             print(f"{roi_frame=}")
@@ -411,5 +400,4 @@ class FrameBuffer:
         newframe = Frame.fill_vector(res, recv_iter, x_res, y_res)
         end_process = time.perf_counter()
         print(f"pre-process time: {end_proc-start_proc:04f}, send time: {stop_send-start_send:04f}, process time: {end_process-start_process:04f}")
-        #self.current_frame.canvas = newframe
         return newframe

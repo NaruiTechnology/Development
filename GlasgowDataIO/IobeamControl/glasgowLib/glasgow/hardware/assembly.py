@@ -33,54 +33,10 @@ __all__ = ["HardwareAssembly"]
 logger = logging.getLogger(__name__)
 
 
-# On Linux, the total amount of in-flight USB requests for the entire system is limited
-# by usbfs_memory_mb parameter of the module usbcore; it is 16 MB by default. This
-# limitation was introduced in commit add1aaeabe6b08ed26381a2a06e505b2f09c3ba5, with
-# the following (bullshit) justification:
-#
-#   While it is generally a good idea to avoid large transfer buffers
-#   (because the data has to be bounced to/from a contiguous kernel-space
-#   buffer), it's not the kernel's job to enforce such limits.  Programs
-#   should be allowed to submit URBs as large as they like; if there isn't
-#   sufficient contiguous memory available then the submission will fail
-#   with a simple ENOMEM error.
-#
-#   On the other hand, we would like to prevent programs from submitting a
-#   lot of small URBs and using up all the DMA-able kernel memory. [...]
-#
-# In other words, there is a platform-specific limit for USB I/O size, which is not discoverable
-# via libusb, and hitting which does not result in a sensible error returned  from libusb
-# (it returns LIBUSB_ERROR_IO even though USBDEVFS_SUBMITURB ioctl correctly returns -ENOMEM),
-# so it is not even possible to be optimistic and back off after hitting it.
-#
-# To deal with this, use requests of at most 1024 EP buffer sizes (512 KiB with the FX2) as
-# an arbitrary cutoff, and hope for the best.
 _max_packets_per_ep = 4096
 
-# USB has the limitation that all transactions are host-initiated. Therefore, if we do not queue
-# reads for the IN endpoints quickly enough, the HC will not even poll the device, and the buffer
-# will quickly overflow (provided it is being filled with data). To address this, we issue many
-# pipelined reads, to compensate for the non-realtime nature of Python and the host OS.
-#
-# This, however, has an inherent tradeoff. If we submit small reads (down to a single EP buffer
-# size), we get the data back as early as possible, but the CPU load is much higher, and we have
-# to submit many more buffers to tolerate the same amount of scheduling latency. If we submit large
-# reads, it's much easier to service the device quickly enough, but the maximum latency of reads
-# rises.
-#
-# The relationship between buffer size and latency is quite complex. If only one 512-byte buffer
-# is available but a 10240-byte read is requested, the read will finish almost immediately with
-# those 512 bytes. On the other hand, if 20 512-byte buffers are available and the HC can read one
-# each time it sends an IN token, they will all be read before the read finishes; if we request
-# a read of dozens of megabytes, this can take seconds.
-#
-# To try and balance these effects, we choose a medium buffer size that should work well with most
-# applications. It's possible that this will need to become customizable later, but for now
-# a single fixed value works.
 _packets_per_xfer = 128
 
-# Queue as many transfers as we can, but no more than 16, as the returns beyond that point
-# are diminishing.
 _xfers_per_queue = min(32, _max_packets_per_ep // _packets_per_xfer)
 
 
@@ -112,7 +68,6 @@ class HardwareRWRegister(HardwareRORegister, AbstractRWRegister):
 
 
 def _check_detach():
-    # See the comment in `HardwareAssembly.start()`.
     if os.name == "nt":
         raise NotImplementedError("pipe detaching is not supported on Windows due to WinUSB limitations")
 
@@ -122,7 +77,7 @@ class HardwareInPipe(AbstractInPipe):
         self._logger            = logger
         self._parent            = parent
 
-        self._in_interface      = None # allocated later
+        self._in_interface      = None
         self._in_ep_address     = None
         self._in_packet_size    = None
 
@@ -173,7 +128,6 @@ class HardwareInPipe(AbstractInPipe):
     async def recv(self, length) -> memoryview:
         assert length > 0
 
-        # Return exactly the requested length.
         while len(self._in_buffer) < length:
             self._logger.info(f"IN pipe {self._in_interface}: need %d bytes",
                 length - len(self._in_buffer))
@@ -194,7 +148,6 @@ class HardwareInPipe(AbstractInPipe):
                     self._in_pushback.notify_all()
                 chunks.append(chunk)
                 length -= len(chunk)
-            # Always return a memoryview object, to avoid hard to detect edge cases downstream.
             result = memoryview(b"".join(chunks))
 
         self._logger.info(f"IN pipe {self._in_interface}: read <%s>", dump_hex(result))
@@ -250,7 +203,7 @@ class HardwareOutPipe(AbstractOutPipe):
         self._logger            = logger
         self._parent            = parent
 
-        self._out_interface     = None # allocated later
+        self._out_interface     = None
         self._out_ep_address    = None
         self._out_packet_size   = None
 
@@ -280,14 +233,10 @@ class HardwareOutPipe(AbstractOutPipe):
         self._out_running = False
 
     def _out_slice(self):
-        # Fast path: read as much contiguous data as possible, up to our transfer size.
         size = self._out_packet_size * _packets_per_xfer
         data = self._out_buffer.read(size)
 
         if len(data) < self._out_packet_size:
-            # Slow path: USB is very inefficient with small packets, so if we only got a few
-            # bytes from the FIFO, and there is more in it, spend CPU time to aggregate that
-            # into a larger transfer, as this is likely to result in overall speedup.
             data = bytearray(data)
             while len(data) < self._out_packet_size and self._out_buffer:
                 data += self._out_buffer.read(self._out_packet_size - len(data))
@@ -311,7 +260,6 @@ class HardwareOutPipe(AbstractOutPipe):
         finally:
             self._out_inflight -= len(data)
 
-        # See the comment in `write` below for an explanation of the following code.
         if len(self._out_buffer) >= self._out_threshold:
             self._out_tasks.submit(self._out_task(self._out_slice()))
 
@@ -323,61 +271,29 @@ class HardwareOutPipe(AbstractOutPipe):
 
     async def send(self, data):
         if self._out_buffer_size is not None:
-            # If write buffer is bounded, and we have more inflight requests than the configured
-            # write buffer size, then wait until the inflight requests arrive before continuing.
             if self._out_inflight >= self._out_buffer_size:
                 self._out_stalls += 1
             while self._out_inflight >= self._out_buffer_size:
                 self._logger.info(f"OUT pipe {self._out_interface}: write pushback")
                 await self._out_tasks.wait_one()
 
-        # Eagerly check if any of our previous queued writes errored out.
         await self._out_tasks.poll()
 
         self._logger.info(f"OUT pipe {self._out_interface}: write <%s>", dump_hex(data))
         self._out_buffer.write(data)
 
-        # The write scheduling algorithm attempts to satisfy several partially conflicting goals:
-        #  * We want to schedule writes as early as possible, because this reduces buffer bloat and
-        #    can dramatically improve responsiveness of the system.
-        #  * We want to schedule writes that are as large as possible, up to _packets_per_xfer,
-        #    because this reduces CPU utilization and improves latency.
-        #  * We never want to automatically schedule writes smaller than _out_packet_size,
-        #    because they occupy a whole microframe anyway.
-        #
-        # We use an approach that performs well when fed with a steady sequence of very large
-        # FIFO chunks, yet scales down to packet-size and byte-size FIFO chunks as well.
-        #  * We only submit a write automatically once the buffer level crosses the threshold of
-        #    `_out_packet_size * _packets_per_xfer`. In this case, _slice_packet always returns
-        #    `_out_packet_size * n` bytes, where n is between 1 and _packet_per_xfer.
-        #  * We submit enough writes that there is at least one write for each transfer worth
-        #    of data in the buffer, up to _xfers_per_queue outstanding writes.
-        #  * We submit another write once one finishes, if the buffer level is still above
-        #    the threshold, even if no more explicit write calls are performed.
-        #
-        # This provides predictable write behavior; only _packets_per_xfer packet writes are
-        # automatically submitted, and only the minimum necessary number of tasks are scheduled on
-        # calls to `write`.
         while len(self._out_tasks) < _xfers_per_queue and \
                     len(self._out_buffer) >= self._out_threshold:
             self._out_tasks.submit(self._out_task(self._out_slice()))
 
-    # TODO: we should not in principle need `_wait=False` as flushes of large batches of data
-    # should happen automatically as data is sent
     async def flush(self, *, _wait=True):
         self._logger.info(f"OUT pipe {self._out_interface}: flush")
 
-        # First, we ensure we can submit one more task. (There can be more tasks than
-        # _xfers_per_queue because a task may spawn another one just before it terminates.)
         if len(self._out_tasks) >= _xfers_per_queue:
             self._out_stalls += 1
         while len(self._out_tasks) >= _xfers_per_queue:
             await self._out_tasks.wait_one()
 
-        # At this point, the buffer can contain at most _packets_per_xfer packets worth
-        # of data, as anything beyond that crosses the threshold of automatic submission.
-        # So, we can simply submit the rest of data, which by definition fits into a single
-        # transfer.
         assert len(self._out_buffer) <= self._out_packet_size * _packets_per_xfer
         if self._out_buffer:
             data = bytearray()
@@ -477,15 +393,15 @@ class HardwareAssembly(AbstractAssembly):
             self._revision  = self._device.revision
 
         self._platform      = self._create_platform(self._revision)
-        self._registers     = [] # (register, signal, domain)
-        self._domains       = [] # domain
-        self._modules       = [] # (domain, elaboratable, name)
-        self._in_streams    = [] # (domain, in_stream, in_flush, fifo_depth)
-        self._out_streams   = [] # (domain, out_stream, fifo_depth)
-        self._pipes         = [] # in_pipe|out_pipe|inout_pipe
-        self._resets        = [] # (signal, when)
-        self._voltages      = {} # {port: vio}
-        self._pulls         = {} # {(port, number): state}
+        self._registers     = []
+        self._domains       = []
+        self._modules       = []
+        self._in_streams    = []
+        self._out_streams   = []
+        self._pipes         = []
+        self._resets        = []
+        self._voltages      = {}
+        self._pulls         = {}
 
         self._logger        = logger
         self._applet        = None
@@ -523,7 +439,6 @@ class HardwareAssembly(AbstractAssembly):
 
     def add_platform_pin(self, pin: GlasgowPin, port_name: str) -> io.PortLike:
         assert self._artifact is None, "cannot add a port to a sealed assembly"
-        # TODO: make this a proper error and not an assertion
         pin_name = f"{pin.port}{pin.number}"
         assert pin_name in self._platform.glasgow_pins, f"unknown or already used pin {pin_name}"
         self._logger.debug(f"assigning pin {port_name!r} to {pin_name}")
@@ -621,12 +536,9 @@ class HardwareAssembly(AbstractAssembly):
         m.submodules.i2c_registers = i2c_registers = I2CRegisters(i2c_target)
         m.d.comb += i2c_target.address.eq(0b0001000)
 
-        # always add a register at address 0x00, to be able to check that the FPGA configuration
-        # succeeded and that I2C communication works; some 1b2 production devices fail this check
         health_addr = i2c_registers.add_existing_ro(C(0xa5, 8))
         assert health_addr == self._HEALTH_ADDR
 
-        # always add a per-FX2-endpoint pipe reset register at address 0x01
         pipe_rst, pipe_rst_addr = i2c_registers.add_rw(4, init=0b1111)
         assert pipe_rst_addr == self._PIPE_RST_ADDR
 
@@ -635,8 +547,6 @@ class HardwareAssembly(AbstractAssembly):
             m.d.comb += domain.clk.eq(ClockSignal())
             with m.If(ResetSignal()):
                 m.d.comb += domain.rst.eq(1)
-            # Applet domain reset is also asserted below, whenever any of the pipes associated with
-            # the applet is held in reset.
 
         for domain, elaboratable, name in self._modules:
             if domain is None:
@@ -682,27 +592,18 @@ class HardwareAssembly(AbstractAssembly):
                 with m.If(out_ep.reset):
                     m.d.comb += domain.rst.eq(1)
 
-        # /!\ IMPORTANT /!\
-        # tie off output enables of unused pins to zero, or they will strongly drive high
         for idx, unused_pins in enumerate(self._platform.glasgow_pins.values()):
             m.submodules[f"unused_pin_{idx}"] = io.Buffer("io", unused_pins)
 
         try:
-            # See note in `rev_c.py`.
             unused_balls = self._platform.request("unused", dir="-")
             m.submodules["unused_balls"] = io.Buffer("io", unused_balls)
         except ResourceError:
             pass
 
         self._artifact = GlasgowBuildPlan(self._platform.prepare(m,
-            # always emit complete build log to stdout; whether it's displayed is controlled by
-            # the usual logging options, e.g. `-vv` or `-v -F build`
             verbose=True,
-            # don't invalidate cache if all that's changed is the location of a Signal; nobody
-            # really looks at the RTLIL src attributes anyway
             emit_src=False,
-            # latest yosys and nextpnr versions default to this configuration, but we support some
-            # older ones in case yowasp isn't available and this keeps the configuration consistent
             synth_opts="-abc9",
             nextpnr_opts="--placer heap",
         ), find_toolchain())
@@ -739,7 +640,6 @@ class HardwareAssembly(AbstractAssembly):
 
     @property
     def _iface_count(self):
-        # TODO: this isn't really accurate, but requires rework of the firmware to fix
         return max(len(self._in_streams), len(self._out_streams))
 
     async def __aenter__(self):
@@ -755,7 +655,6 @@ class HardwareAssembly(AbstractAssembly):
         if self._device is None:
             raise Exception("no device provided")
 
-        # Load the bitstream first, since the FX2 needs to be able to access PIPE_RST register.
         if _bitstream_file is not None:
             await self._device.download_prebuilt(self.artifact(), _bitstream_file)
         else:
@@ -763,10 +662,7 @@ class HardwareAssembly(AbstractAssembly):
 
         if len(self._in_streams) <= 1 and len(self._out_streams) <= 1:
             try:
-                # Neither WinUSB, nor libusbK, nor libusb0 allow selecting any configuration
-                # that is not the 1st one. This is a limitation of the KMDF USB target.
                 self._device.usb_handle.setConfiguration(2)
-            # Some libusb versions report InvalidParam and some NotSupported.
             except (usb1.USBErrorInvalidParam, usb1.USBErrorNotSupported):
                 self._device.usb_handle.setConfiguration(1)
         elif len(self._in_streams) <= 2 and len(self._out_streams) <= 2:
@@ -798,15 +694,8 @@ class HardwareAssembly(AbstractAssembly):
             out_pipe._out_ep_address = endpoint.getAddress()
             out_pipe._out_packet_size = endpoint.getMaxPacketSize()
 
-        self._running = True # can access `self.device` after this point
+        self._running = True
 
-        # Claim all of the interfaces first. On Linux it doesn't matter when this is done, but
-        # on Windows claiming an interface resets all of the other configured interfaces.
-        #
-        # This also means that currently an applet calling `.detach()` will break all of
-        # the other applets, but since the only user of this API, `probe-rs`, isn't able to
-        # attach to the device directly on Windows anyway (due to an nusb bug), this is probably
-        # okay for now.
         for pipe in self._pipes:
             pipe._attach()
 

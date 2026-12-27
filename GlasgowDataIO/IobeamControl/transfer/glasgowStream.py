@@ -19,7 +19,7 @@ async def log_power_good(logger, device, address, when):
         return None
     try:
         value = await device.read_register(address)
-    except Exception as e:  # diagnostics only
+    except Exception as e:
         logger.warning("Unable to read power_good register (%s): %s", when, e)
         return None
     configured, level = bool(value & 0x02), bool(value & 0x01)
@@ -119,7 +119,6 @@ class GlasgowConnection(Connection):
         super(GlasgowConnection, self).__init__(config)
         self._stream = None
         self._config = config
-        #self._logger = AutomationLog.GetLogger(config.LogName)
 
     def connect(self, stream):
         self._stream = stream
@@ -136,7 +135,6 @@ class GlasgowConnection(Connection):
             await log_power_good(self._logger, iface.device,
                                  getattr(iface, "iobeam_power_good_addr", None), "connect")
         except BaseException:
-            # Release the claimed USB interface; see IobeamLauncher._launch_applet.
             if self._stream is not None:
                 await self._hard_close()
             else:
@@ -154,9 +152,6 @@ class GlasgowConnection(Connection):
         iface = self._stream.lower
         device = iface.device
 
-        # Read sticky FPGA observations before cancelling USB access. This
-        # logs actual internal bus ownership activity from the completed
-        # transfer without producing a line on every 48 MHz clock cycle.
         await log_power_good(self._logger, device,
                              getattr(iface, "iobeam_power_good_addr", None), "close")
         ownership_addr = getattr(iface, "iobeam_bus_ownership_addr", None)
@@ -185,9 +180,6 @@ class GlasgowConnection(Connection):
                 self._logger.warning(
                     "Unable to read FPGA bus ownership diagnostics: %s", e)
 
-        # 1) Cancel in-flight bulk_read/bulk_write tasks cleanly, before yanking
-        #    the USB handle out from under them. iface.cancel() is the library's
-        #    documented way to do this and awaits the cancellations to settle.
         try:
             self._logger.debug("[CLEANUP] hard_close: cancelling demultiplexer tasks")
             await iface.cancel()
@@ -195,13 +187,8 @@ class GlasgowConnection(Connection):
             self._logger.debug(f"[CLEANUP] hard_close: iface.cancel() raised "
                 f"{type(e).__name__}: {e} (continuing)")
 
-        # 2) Yield once so any orphan background tasks (e.g. the sender task
-        #    spawned by RasterScanCommand.transfer via asyncio.create_task) get
-        #    a chance to observe the cancelled transfers and exit before the
-        #    USB context goes away.
         await asyncio.sleep(0)
 
-        # 3) Now actually close the USB device.
         try:
             self._logger.debug("[CLEANUP] hard_close: calling GlasgowDevice.close()")
             device.close()
@@ -236,6 +223,5 @@ class GlasgowConnection(Connection):
         except Exception as e:
             self._logger.debug(f"[CLEANUP] _post_transfer_cleanup unexpected error "
                   f"{type(e).__name__}: {e}")
-            # Force-clear references regardless.
             self._stream = None
             self._synchronized = False

@@ -8,11 +8,6 @@ from GlasgowDataIO.IobeamControl.applet.busController import BusController
 
 class BusControllerAdcCaptureTest(unittest.TestCase):
     def test_clocked_external_register_preserves_samples_during_stalls(self):
-        # Independent board-side model: latch X/Y from the shared bus,
-        # advance conversions on the physical clock edge, capture the ADC
-        # register only on LE, and expose it only while OE is enabled.
-        # adc_latency models the configured complete path (including DAC
-        # and analog delay); it is not the ADC silicon latency alone.
         for half_period, settle, width in ((4, 1, 1),):
             with self.subTest(half_period=half_period, settle=settle, width=width):
                 latency = 8
@@ -26,16 +21,11 @@ class BusControllerAdcCaptureTest(unittest.TestCase):
                 async def bench(ctx):
                     count = 48
                     sent, expected, received = 0, [], []
-                    # OBI accepts a DAC request before the next physical
-                    # conversion edge. Its 8-cycle tag delay includes that
-                    # request-to-conversion interval: seven board stages here.
                     pipeline = [0] * (latency - 1)
                     x = y = register = 0
                     prev_clock = prev_le = 0
                     period = half_period * 2
                     for tick in range(period * 240):
-                        # Long stalls force all pending conversions to drain
-                        # into the skid buffer before new work is accepted.
                         ctx.set(dut.adc_stream.ready,
                                 not (period * 15 <= tick < period * 40 or
                                      period * 55 <= tick < period * 80))
@@ -57,7 +47,6 @@ class BusControllerAdcCaptureTest(unittest.TestCase):
                         if ctx.get(dut.bus.dac_y_le_clk):
                             self.assertEqual(ctx.get(dut.bus.data_oe), 1)
                             y = ctx.get(dut.bus.data_o)
-                        # A read outside the enabled window sees poison.
                         ctx.set(dut.bus.data_i, register if ctx.get(dut.bus.adc_oe)
                                 and not ctx.get(dut.bus.data_oe) else 0x3fff)
                         if valid and ctx.get(dut.dac_stream.ready):
@@ -81,10 +70,6 @@ class BusControllerAdcCaptureTest(unittest.TestCase):
         dut = BusController(adc_half_period=4, adc_latency=8, bus_turnaround_cycles=1)
         sim = Simulator(dut)
         sim.add_clock(1 / 48e6)
-        # Columns: logical CLK, LE, logical OE, FPGA OE, X LE, Y LE.
-        # Safe steady-state sequence. There is a high-impedance cycle between
-        # ADC ownership and FPGA ownership, plus the remaining period slot
-        # releases the FPGA before the next ADC window.
         expected = [(1,1,1,0,0,0), (1,0,1,0,0,0),
                     (1,0,0,0,0,0), (1,0,0,1,0,0),
                     (0,0,0,1,1,0), (0,0,0,1,0,0),

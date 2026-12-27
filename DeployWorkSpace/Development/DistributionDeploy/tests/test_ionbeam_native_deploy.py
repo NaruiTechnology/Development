@@ -75,8 +75,6 @@ class AptRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state = installIonbeamNative_state(SimpleNamespace())
             log = Path(tmp) / "calls"
-            # Stub sudo rather than touching the host package manager. Fail the
-            # initial configure, or apt install, to exercise real shell flow.
             stub = """sudo() {
                 echo "$*" >> "$CALL_LOG"
                 case "$*" in
@@ -152,7 +150,7 @@ class InstallStateTests(unittest.IsolatedAsyncioTestCase):
             self._layout(root)
             state = self._state(root, {"aptPackages": ["libxcb-cursor0"], "desktopEntry": False,
                                        "runSmokeTest": False})
-            state.commandAsyncio = AsyncMock(return_value=True)   # dpkg check passes -> no apt-get
+            state.commandAsyncio = AsyncMock(return_value=True)
             await state.DoWork()
             self.assertTrue(state._success)
             commands = [c.args[0] for c in state.commandAsyncio.call_args_list]
@@ -166,7 +164,6 @@ class InstallStateTests(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             self._layout(root)
             state = self._state(root, {"aptPackages": ["libxcb-cursor0"]})
-            # dpkg check fails -> apt path; apt + installer succeed
             state.commandAsyncio = AsyncMock(side_effect=[False, True, True])
             await state.DoWork()
             self.assertTrue(state._success)
@@ -189,7 +186,7 @@ class InstallStateTests(unittest.IsolatedAsyncioTestCase):
             state._stderr = b"E: Unmet dependencies."
             await state.DoWork()
             self.assertFalse(state._success)
-            self.assertEqual(state.commandAsyncio.call_count, 2)   # installer never runs
+            self.assertEqual(state.commandAsyncio.call_count, 2)
             self.assertIn("libgl1 : Depends", errors[-1])
 
     async def test_failure_and_missing_inputs_fail_the_state(self):
@@ -197,16 +194,16 @@ class InstallStateTests(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             state = self._state(root, {"aptPackages": []})
             state.commandAsyncio = AsyncMock(return_value=True)
-            await state.DoWork()                       # installer missing
+            await state.DoWork()
             self.assertFalse(state._success)
             self._layout(root)
             state = self._state(root, {"aptPackages": []})
             state.commandAsyncio = AsyncMock(return_value=False)
-            await state.DoWork()                       # installer fails
+            await state.DoWork()
             self.assertFalse(state._success)
             state = self._state(root, {"aptPackages": ["bad;rm -rf /"]})
             state.commandAsyncio = AsyncMock(return_value=True)
-            await state.DoWork()                       # unsafe package name
+            await state.DoWork()
             self.assertFalse(state._success)
             state.commandAsyncio.assert_not_called()
 

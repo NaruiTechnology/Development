@@ -21,7 +21,6 @@ class RelayPulse(Elaboratable):
         remaining = Signal(range(self.cycles + 1))
         previous = Signal()
         m.d.sync += previous.eq(self.trigger)
-        # A stalled host cannot extend a pulse by leaving trigger asserted.
         with m.If(~self.trigger):
             m.d.sync += remaining.eq(0)
         with m.Elif(~previous):

@@ -1,10 +1,4 @@
 
-# Ref: Microchip MEC1618 Low Power 32-bit Microcontroller with Embedded Flash
-# Document Number: DS00002339A
-# Accession: G00005
-# Ref: Microchip MEC1609 Mixed Signal Mobile Embedded Flash ARC EC BC-Link/VLPC Base Component
-# Document Number: DS00002485A
-# Accession: G00006
 
 import logging
 import argparse
@@ -54,16 +48,6 @@ class MEC16xxInterface(aobject):
     async def emergency_mass_erase(self):
         tap_iface = self.lower.lower
 
-        # This sequence difference from the emergency mass erase sequence
-        # that is described in the following ways:
-        # * The polarity of VTR_POR and VCC_POR are described in contradic-
-        #   tory ways in the datasheet. The emergency erase sequence describes
-        #   it as active high, while the register description says it's active
-        #   low. Experiments on MEC1663 show that it's really active-low
-        # * The datasheet doesn't spell this out but the following sequence
-        #   initializes VTR_POR and VCC_POR to its deasserted state before
-        #   beginning the sequence
-        # * At the end we also restore ME, and POR_EN.
 
         await tap_iface.write_ir(IR_RESET_TEST)
         dr_reset_test = DR_RESET_TEST(VTR_POR=1, VCC_POR=1)
@@ -81,13 +65,9 @@ class MEC16xxInterface(aobject):
         dr_reset_test.VTR_POR = 1
         await tap_iface.write_dr(dr_reset_test.to_bits())
 
-        # The following flush is needed to ensure that we don't simply spend
-        # the next sleep with the command that causes the mass erase queued up
-        # but not executed
         await tap_iface.flush()
 
         WAIT_SECONDS = 1
-        # In practice it has been observed that waiting 0.1 seconds is plenty
         self._logger.info(f"waiting {WAIT_SECONDS} second(s) to make sure emergency mass erase is complete")
         await asyncio.sleep(WAIT_SECONDS)
 
@@ -133,8 +113,6 @@ class MEC16xxInterface(aobject):
         await tap_iface.flush()
 
     async def test_lock_data_block(self):
-        # This will immediately cause flash_status.Data_Block to be asserted
-        # because we're talking to the MEC over JTAG
         flash_config = Flash_Config.from_int(
             await self.lower.read(Flash_Config_addr, space="memory"))
         flash_config.Data_Protect = 1
@@ -147,23 +125,18 @@ class MEC16xxInterface(aobject):
         flash_config.Boot_Protect_En = 1
         self._log("write Flash_Config %s", flash_config.bits_repr(omit_zero=True))
         await self.lower.write(Flash_Config_addr, flash_config.to_int(), space="memory")
-        # The following read will cause flash_status.Boot_Block to be asserted:
         await self.lower.read(4096, space="memory")
 
     async def enable_flash_access(self, enabled):
-        # Enable access to Reg_Ctl bit.
         flash_config = Flash_Config(Reg_Ctl_En=enabled)
         self._log("write Flash_Config %s", flash_config.bits_repr(omit_zero=True))
         await self.lower.write(Flash_Config_addr, flash_config.to_int(), space="memory")
 
     async def _flash_clean_start(self):
-        # Enable access to Flash controller registers. Also, bring Flash controller to standby
-        # mode if it wasn't already in it, since otherwise it will refuse commands.
         flash_command = Flash_Command(Reg_Ctl=1, Flash_Mode=Flash_Mode_Standby)
         self._log("write Flash_Command %s", flash_command.bits_repr(omit_zero=True))
         await self.lower.write(Flash_Command_addr, flash_command.to_int(), space="memory")
 
-        # Clear Flash controller error status.
         flash_clear_status = Flash_Status(Busy_Err=1, CMD_Err=1, Protect_Err=1)
         self._log("clear Flash_Status %s", flash_clear_status.bits_repr(omit_zero=True))
         await self.lower.write(Flash_Status_addr, flash_clear_status.to_int(), space="memory")
@@ -212,12 +185,6 @@ class MEC16xxInterface(aobject):
             self._log("read Flash_Address=%05x Flash_Data=%08x",
                       address + offset * 4, data_1)
 
-            # This is hella cursed. In theory, we should be able to just enable Burst in
-            # Flash_Command and do a long series of reads from Flash_Data. However, sometimes
-            # we silently get zeroes back for no discernible reason. Since data never gets
-            # corrupted during programming, the most likely explanation is a silicon bug where
-            # the debug interface is not correctly waiting for the Flash memory to acknowledge
-            # the read.
             await self.lower.write(Flash_Address_addr, address + offset * 4, space="memory")
             data_2 = await self.lower.read(Flash_Data_addr, space="memory")
             self._log("read Flash_Address=%05x Flash_Data=%08x",
@@ -226,7 +193,6 @@ class MEC16xxInterface(aobject):
             if data_1 == data_2:
                 data = data_1
             else:
-                # Third time's the charm.
                 await self.lower.write(Flash_Address_addr, address + offset * 4, space="memory")
                 data_3 = await self.lower.read(Flash_Data_addr, space="memory")
                 self._log("read Flash_Address=%05x Flash_Data=%08x",
@@ -259,8 +225,6 @@ class MEC16xxInterface(aobject):
             words.append(data)
         await self._flash_command(mode=Flash_Mode_Standby)
 
-        # The last 2 words should be read out in non-burst mode, to prevent touching a potentially
-        # protected Data Block region, and avoid causing a protection error
 
         for offset in range(count - 2, count):
             await self._flash_command(mode=Flash_Mode_Read, address=address + offset * 4, burst = 0)
@@ -306,7 +270,6 @@ class MEC16xxInterface(aobject):
         self._log("write EEPROM_Command %s", eeprom_command.bits_repr(omit_zero=True))
         await self.lower.write(EEPROM_Command_addr, eeprom_command.to_int(), space="memory")
 
-        # Clear EEPROM controller error status.
         eeprom_clear_status = EEPROM_Status(Busy_Err=1, CMD_Err=1)
         self._log("clear EEPROM_Status %s", eeprom_clear_status.bits_repr(omit_zero=True))
         await self.lower.write(EEPROM_Status_addr, eeprom_clear_status.to_int(), space="memory")
@@ -619,8 +582,7 @@ class ProgramMEC16xxApplet(DebugARCApplet):
                     self.logger.warning("the specified flash image has non-empty Boot Block (the first 4KiB). that area will not be written.")
             toflash_bytes = file_bytes[starting_address:flash_size - final_bytes_to_skip]
             if len(toflash_bytes) % 4:
-                # Make sure we pad everything to a multiple of 4 byte words
-                toflash_bytes += (4 - (len(toflash_bytes) % 4)) * b'\xff' # 0xff is the empty state of flash memory
+                toflash_bytes += (4 - (len(toflash_bytes) % 4)) * b'\xff'
             words = [word[0] for word in struct.iter_unpack("<L", toflash_bytes)]
 
             await mec_iface.enable_flash_access(enabled=True)

@@ -19,8 +19,6 @@ class Tickable(Protocol):
 class VirtualClock:
     """Monotonic emulated time in seconds, with ordered tick subscribers."""
 
-    #: Largest integration step handed to subscribers.  Relay timing (5-10 ms)
-    #: and the watchdog RC (100 ms) are resolved well at 2 ms.
     MAX_STEP = 0.002
 
     def __init__(self, max_step: float | None = None) -> None:
@@ -28,15 +26,11 @@ class VirtualClock:
             self.MAX_STEP = max_step
         self._now = 0.0
         self._subscribers: list[Tickable] = []
-        # Re-entrant: HAL calls made from a thread hold the lock while the
-        # board model may call back into the clock.
         self.lock = threading.RLock()
 
     def now(self) -> float:
         return self._now
 
-    # ``monotonic`` alias so the clock can be injected wherever
-    # ``time.monotonic`` is expected.
     monotonic = now
 
     def subscribe(self, component: Tickable) -> None:
@@ -101,18 +95,11 @@ class RealtimeRunner:
         last = self._wall()
         while not self._stop.wait(self.period):
             now = self._wall()
-            # Bound a single catch-up so a stalled host does not freeze the
-            # GIL for seconds integrating physics.
             elapsed = min(now - last, 0.25)
             last = now
             self._advance(elapsed * self.speed)
 
     def _advance(self, seconds: float) -> None:
-        # Each advance holds the rig lock while integrating the whole plant.
-        # At accelerated speeds, catching up in one batch can starve GPIO/ADC
-        # reads and the controller long enough to trip its wall-time watchdog.
-        # Release the lock and yield between small batches, including when
-        # the host resumes after a scheduling delay.
         while seconds > 1e-12 and not self._stop.is_set():
             step = min(seconds, 0.05)
             self.clock.advance(step)

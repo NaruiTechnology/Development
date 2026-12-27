@@ -10,11 +10,6 @@ and this file just re-exports it.
 
 import struct
 
-# Use the `GlasgowDataIO.IobeamControl.*` prefix consistently. Running
-# under uvicorn (the FastAPI service), the working directory is the
-# project root and only `GlasgowDataIO` is on sys.path as a top-level
-# package — unprefixed `IobeamControl.*` imports fail at startup with
-# `ModuleNotFoundError: No module named 'IobeamControl'`.
 from GlasgowDataIO.IobeamControl.commands import DwellTime, DACCodeRange, OutputMode
 from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     BaseCommand, VectorPixelCommand, RasterRegionCommand,
@@ -22,8 +17,6 @@ from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
 )
 from GlasgowDataIO.IobeamControl.commands.structs import u16
 
-# Canonical class — see macros/raster.py for the implementation and the
-# rationale behind the sender's per-chunk flush and pipeline-drain padding.
 from .raster import RasterScanCommand  # noqa: F401
 
 BIG_ENDIAN = (struct.pack('@H', 0x1234) == struct.pack('>H', 0x1234))

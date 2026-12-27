@@ -96,7 +96,7 @@ def test_circle_is_a_solid_disk():
 def test_ring_is_two_concentric_circles():
     _, m = load_models(processing_patterns_path())
     ring = m["ring"]
-    ring.set_roi({"cx": 5, "cy": 5, "r_inner": 4, "r_outer": 2})      # swapped on purpose
+    ring.set_roi({"cx": 5, "cy": 5, "r_inner": 4, "r_outer": 2})
     assert ring.roi["r_inner"] == 2 and ring.roi["r_outer"] == 4
     assert math.isclose(ring.area(), math.pi * 12)
     assert ring.contains(5, 8) and not ring.contains(5, 5) and not ring.contains(5, 10)
@@ -127,7 +127,6 @@ def test_line_width_and_four_vertex_polygon():
     assert math.isclose(line.area(), 20)
     with pytest.raises(ValueError):
         line_roi((0, 0), (0, 0), 1)
-    # Polygon is not in the shipped stock; its reusable geometry remains testable.
     from ionbeam_native.processing.models import PolygonModel
     poly = PolygonModel("polygon", [])
     poly.set_roi({"points": [[0, 0], [4, 0], [1, 1], [0, 4]]})
@@ -145,7 +144,7 @@ def test_line_and_polygon_pointer_gestures():
     from ionbeam_native.processing.models import line_endpoints
     _, models = load_models(processing_patterns_path())
     from ionbeam_native.processing.models import PolygonModel
-    models["polygon"] = PolygonModel("polygon", [])  # explicit test-only catalogue entry
+    models["polygon"] = PolygonModel("polygon", [])
     panel = SimpleNamespace(active_model=lambda: models["line"], models=models)
     tool = PatternTool(panel)
     canvas = SimpleNamespace(disabled=False, view=SimpleNamespace(setFocus=lambda: None, update=lambda: None),

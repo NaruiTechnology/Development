@@ -36,7 +36,6 @@ def Led(ref, color, a, k, desc=""):
 def Dio(ref, v, k, a, fp=SOD123, mpn=None, desc=""):
     comp(ref, "Device:D", v, fp, {"1": k, "2": a}, mpn=mpn or v, desc=desc)
 
-# ================================================================ power
 comp("J1", "Connector_Generic:Conn_01x02", "24VDC_IN", MSTB2, {"1": "+24V_RAW", "2": "GND"},
      mpn="Phoenix 1757242 (MSTBA 2,5/2-G-5,08); plug 1757019", desc="24 V DC field supply input")
 comp("F1", "Device:Fuse", "4A T", "Fuse:Fuse_Littelfuse_395Series", {"1": "+24V_RAW", "2": "+24V_F"},
@@ -51,7 +50,6 @@ comp("F2", "Device:Polyfuse", "0.5A 30V", "Fuse:Fuse_1812_4532Metric", {"1": "+2
 R("R1", "4.7k", "+24V", "LED_24V", fp=R1206); Led("D3", "GRN", "LED_24V", "GND", desc="24 V present")
 Cap("C3", "10uF", "+3V3", "GND", mpn="0805 10uF 16V X5R", desc="3V3 bulk (3V3 comes from the Pi)")
 
-# ================================================================ E-stop and watchdog rails
 comp("J2", "Connector_Generic:Conn_01x02", "ESTOP", MC % (2, 2) if False else "Connector_Phoenix_MC:PhoenixContact_MC_1,5_2-G-3.5_1x02_P3.50mm_Horizontal",
      {"1": "+24V_AUX", "2": "ESTOP_RET"}, mpn="Phoenix 1844210; plug 1840366", desc="E-stop NC loop (or safety-relay output)")
 comp("K9", "Relay:G5LE-1", "G5LE-1 24VDC", RELAY,
@@ -76,7 +74,6 @@ Cap("C6", "10uF", "+24V_ESTOP", "GND", fp=C1210, mpn="1210 10uF 50V X7R")
 Cap("C7", "10uF", "+24V_SAFE", "GND", fp=C1210, mpn="1210 10uF 50V X7R")
 R("R4", "4.7k", "+24V_ESTOP", "LED_EST", fp=R1206); Led("D9", "YEL", "LED_EST", "GND", desc="E-stop rail live")
 R("R5", "4.7k", "+24V_SAFE", "LED_SAFE", fp=R1206); Led("D10", "GRN", "LED_SAFE", "GND", desc="Output rail live (E-stop + watchdog OK)")
-# rail status back to the Pi (opto, active low)
 comp("U13", "Isolator:TLP291-4", "TLP291-4", "Package_SO:SOIC-16_4.55x10.3mm_P1.27mm",
      {"1": "ST_A1", "2": "GND", "16": "ESTOP_OK_N", "15": "GND",
       "3": "ST_A2", "4": "GND", "14": "SAFE_OK_N", "13": "GND",
@@ -86,7 +83,6 @@ comp("U13", "Isolator:TLP291-4", "TLP291-4", "Package_SO:SOIC-16_4.55x10.3mm_P1.
 R("R6", "10k", "+24V_ESTOP", "ST_A1", fp=R1206); R("R7", "10k", "+24V_SAFE", "ST_A2", fp=R1206)
 R("R8", "10k", "+3V3", "ESTOP_OK_N"); R("R9", "10k", "+3V3", "SAFE_OK_N")
 
-# ================================================================ Raspberry Pi header
 PI = {1: "+3V3", 17: "+3V3", 3: "SDA", 5: "SCL", 8: "RS485_TX", 10: "RS485_RX", 12: "RS485_DE",
       13: "DI_INT", 15: "IO_RESET_N", 16: "ADC_ALRT", 29: "ESTOP_OK_N", 31: "SAFE_OK_N",
       32: "RS232_TX", 33: "RS232_RX", 35: "WDT_HB", 37: "RUN_LED"}
@@ -97,7 +93,6 @@ comp("J3", "Connector_Generic:Conn_02x20_Odd_Even", "RPI5_40PIN", "Connector_IDC
 R("R10", "10k", "IO_RESET_N", "GND", desc="Holds MCP23017s in reset (all outputs off) until the Pi drives GPIO22 high")
 R("R11", "1k", "RUN_LED", "LED_RUN"); Led("D11", "BLU", "LED_RUN", "GND", desc="Software RUN (GPIO26)")
 
-# ================================================================ output expander + relay drivers
 comp("U1", "Interface_Expansion:MCP23017_SO", "MCP23017", "Package_SO:SOIC-28W_7.5x17.9mm_P1.27mm",
      dict({"9": "+3V3", "10": "GND", "12": "SCL", "13": "SDA", "15": "GND", "16": "GND", "17": "GND",
            "18": "IO_RESET_N", "19": "NC", "20": "NC", "11": "NC", "14": "NC"},
@@ -109,7 +104,6 @@ comp("U2", "Transistor_Array:ULN2803A", "ULN2803A", "Package_SO:SOIC-18W_7.5x11.
      dict({"9": "GND", "10": "+24V_ESTOP"}, **{str(1 + i): f"RLY_IN{i+1}" for i in range(8)},
           **{str(18 - i): f"RLY_L{i+1}" for i in range(8)}),
      mpn="TI ULN2803ADWR", desc="Relay coil drivers")
-# Matches glasgow_service vacuumSystem.json and the SBC Vacuum Controller dashboard (A0..A4).
 RELAY_USE = ["A0 MechanicalVacuumPump", "A1 TurboVacuumPump", "A2 UHVacuumPump_1 (turbo)", "A3 UHVacuumPump_2 (turbo)",
              "A4 HighVoltageTransformer", "A5 gauge HV / spare", "A6 spare", "A7 spare"]
 for i in range(8):
@@ -128,7 +122,6 @@ for i in range(8):
          {"1": f"K{n}_COM", "2": f"K{n}_NO", "3": f"K{n}_NC"},
          mpn="Phoenix 1757255 (MSTBA 2,5/3-G-5,08); plug 1757022", desc=f"Relay {n} contacts COM/NO/NC")
 
-# ================================================================ solenoid drivers
 SOL_USE = ["V1 ROUGH", "V2 CHAMBER", "V3 VENT", "V4 COLUMN", "V5 GUN", "V6 BYPASS", "V7 CYL", "V8 SPARE"]
 for i in range(8):
     n = i + 1
@@ -145,7 +138,6 @@ for g in range(4):
          {"1": "+24V_SAFE", "2": f"SOL_D{a}", "3": "+24V_SAFE", "4": f"SOL_D{b}"},
          mpn="Phoenix 1844236; plug 1840382", desc=f"Solenoid outputs {a},{b} (+24V, OUT-)")
 
-# ================================================================ isolated digital inputs
 comp("U3", "Interface_Expansion:MCP23017_SO", "MCP23017", "Package_SO:SOIC-28W_7.5x17.9mm_P1.27mm",
      dict({"9": "+3V3", "10": "GND", "12": "SCL", "13": "SDA", "15": "+3V3", "16": "GND", "17": "GND",
            "18": "IO_RESET_N", "19": "NC", "20": "DI_INT", "11": "NC", "14": "NC"},
@@ -176,7 +168,6 @@ for n in range(1, 17):
     Dio(f"D{120+n}", "1N4148W", f"DI_L{n}", f"DI_COM{q}", desc="Reverse-polarity bypass")
     R(f"R{120+n}", "10k", "+3V3", f"DI_N{n}", desc="Opto collector pull-up")
 
-# ================================================================ analog gauge inputs
 comp("U9", "Analog_ADC:ADS1115IDGS", "ADS1115", "Package_SO:TSSOP-10_3x3mm_P0.5mm",
      {"1": "GND", "2": "ADC_ALRT", "3": "GND", "4": "AI_S1", "5": "AI_S2", "6": "AI_S3", "7": "AI_S4",
       "8": "+3V3", "9": "SDA", "10": "SCL"}, mpn="TI ADS1115IDGSR", desc="Gauges 1-4, I2C 0x48")
@@ -198,7 +189,6 @@ for g in range(2):
          {str(2 * k + 1): f"AI{4*g+k+1}" for k in range(4)} | {str(2 * k + 2): "GND" for k in range(4)},
          mpn="Phoenix 1844278 (MC 1,5/8-G-3,5); plug 1840421", desc="Analog in / AGND pairs")
 
-# ================================================================ RS-485
 comp("U11", "Interface_UART:MAX3485", "MAX3485", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
      {"1": "RS485_RX", "2": "RS485_DE", "3": "RS485_DE", "4": "RS485_TX", "5": "GND",
       "6": "RS485_A", "7": "RS485_B", "8": "+3V3"}, mpn="MAX3485ESA+ (or SP3485EN)", desc="RS-485 half duplex, UART0 - multi-drop bus to the three turbo pump controllers")
@@ -212,7 +202,6 @@ comp("D13", "Device:D_TVS", "SMAJ12CA", SMA, {"1": "RS485_B", "2": "GND"}, mpn="
 comp("J4", "Connector_Generic:Conn_01x03", "RS485", MC % (3, 3), {"1": "RS485_A", "2": "RS485_B", "3": "GND"},
      mpn="Phoenix 1844223; plug 1840379", desc="RS-485 A/B/GND")
 
-# ================================================================ RS-232
 comp("U12", "Interface_UART:MAX3232", "MAX3232", "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm",
      {"1": "C1P", "3": "C1N", "4": "C2P", "5": "C2N", "2": "VSP", "6": "VSN", "16": "+3V3", "15": "GND",
       "11": "RS232_TX", "12": "RS232_RX", "14": "RS232_TXD", "13": "RS232_RXD",
@@ -222,7 +211,6 @@ Cap("C15", "100nF", "VSP", "GND"); Cap("C16", "100nF", "VSN", "GND"); Cap("C17",
 comp("J5", "Connector_Generic:Conn_01x03", "RS232", MC % (3, 3), {"1": "RS232_TXD", "2": "RS232_RXD", "3": "GND"},
      mpn="Phoenix 1844223; plug 1840379", desc="RS-232 TXD(out)/RXD(in)/GND")
 
-# ================================================================ flags, holes
 comp("#FLG01", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "+24V"})
 comp("#FLG02", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "GND"})
 comp("#FLG03", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "+3V3"})

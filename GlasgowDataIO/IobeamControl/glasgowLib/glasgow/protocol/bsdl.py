@@ -1,16 +1,4 @@
-# Ref: IEEE 1149.1-2013 - IEEE Standard for Test Access Port and Boundary-Scan Architecture
-# Accession: G00096
 
-# This is not a good BSDL parser. This is fine, because BSDL is an absolutely atrocious format.
-# This parser attempts to parse correct BSDL files right, and to provide some degree of error
-# reporting for incorrect BSDL files (at a minimum, source locations), but it does absolutely no
-# attempt at validating semantic correctness in the many edge cases BSDL has because this is a huge
-# waste of time. Moreover, the semantic model contains only the features needed to use boundary
-# scan for IC and board level reverse engineering; it does not attempt to capture the full breadth
-# of what the BSDL format defines.
-#
-# This parser has been validated on a large test set of BSDL files from Xilinx, Lattice, Altera,
-# other vendors.
 
 from typing import Optional, Literal
 from collections import defaultdict
@@ -46,7 +34,7 @@ class BSDLScanCell:
                       "clock", "bidir", "observe_only"]
     safe:     Optional[int]
 
-    control:  Optional[int] = None # index into cell list
+    control:  Optional[int] = None
     disable:  Optional[int] = None
 
 
@@ -228,8 +216,6 @@ class BSDLOpcodeMap(BSDLParserBase):
                 case BSDLToken("punct", ")"):
                     self._opcodes[name] = bits(int(opcode, 2), len(opcode))
                 case BSDLToken("punct", ","):
-                    # The standard allows for multiple opcodes, but we just ignore the entire
-                    # instruction in this case.
                     while True:
                         match self._lex():
                             case BSDLToken("punct", ")"):

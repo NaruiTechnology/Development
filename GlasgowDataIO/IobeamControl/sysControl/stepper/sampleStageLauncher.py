@@ -59,7 +59,6 @@ class SampleStageLauncher:
                 raise ValueError("sample-stage Glasgow pins must be unique")
             applet = SampleStageApplet(self.axes)
             applet.build(target, args_by_axis)
-            # Reuse the running image when its deterministic plan ID matches.
             image_programmed = await device.download_target(
                 target.build_plan(), reload=False
             )

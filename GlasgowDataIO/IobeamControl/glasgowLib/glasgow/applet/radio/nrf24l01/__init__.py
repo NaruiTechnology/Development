@@ -1,5 +1,3 @@
-# Reference: https://infocenter.nordicsemi.com/pdf/nRF24L01P_PS_v1.0.pdf
-# Accession: G00044
 
 import math
 import asyncio
@@ -65,7 +63,7 @@ class RadioNRF24L01Interface:
 
     async def pulse(self):
         await self.enable()
-        await asyncio.sleep(0.1) # 10 µs
+        await asyncio.sleep(0.1)
         await self.disable()
 
     async def read_register_wide(self, address, length):
@@ -129,7 +127,6 @@ class RadioNRF24L01Interface:
             await self.flush_rx()
 
     async def poll_tx_status(self, delay=0.010):
-        # Don't clear MAX_RT, since it prevents REUSE_TX_PL and clears ARC_CNT.
         poll_bits  = REG_STATUS(TX_DS=1, MAX_RT=1).to_int()
         clear_bits = REG_STATUS(TX_DS=1).to_int()
         while True:
@@ -201,7 +198,6 @@ class RadioNRF24L01Applet(GlasgowApplet):
     def add_build_arguments(cls, parser, access):
         access.add_build_arguments(parser)
 
-        # Order matches the pin order, in clockwise direction.
         access.add_pins_argument(parser, "ce",   default=True)
         access.add_pins_argument(parser, "cs",   default=True)
         access.add_pins_argument(parser, "sck",  default=True)
@@ -256,8 +252,6 @@ class RadioNRF24L01Applet(GlasgowApplet):
                     f"invalid channel: {value} (choose from 0..125)")
             return value
         def address(value):
-            # In our API, byte 0 is LSB (which matches the order of writes to registers).
-            # But in our CLI, byte 0 is MSB (which matches the on-air format).
             return bytes(reversed(bytes.fromhex(value)))
         def length(value):
             value = int(value, 10)
@@ -410,7 +404,7 @@ class RadioNRF24L01Applet(GlasgowApplet):
                 await nrf24l01_iface.write_register_wide(ADDR_RX_ADDR_Pn(0), args.address)
             else:
                 await nrf24l01_iface.write_register(ADDR_EN_AA,
-                    REG_EN_AA().to_int()) # disable on all pipes to release EN_CRC
+                    REG_EN_AA().to_int())
                 await nrf24l01_iface.write_register(ADDR_SETUP_RETR,
                     REG_SETUP_RETR().to_int())
             if en_dpl:
@@ -463,7 +457,7 @@ class RadioNRF24L01Applet(GlasgowApplet):
                     REG_EN_AA(ENAA_P0=1).to_int())
             else:
                 await nrf24l01_iface.write_register(ADDR_EN_AA,
-                    REG_EN_AA().to_int()) # disable on all pipes to release EN_CRC
+                    REG_EN_AA().to_int())
             await nrf24l01_iface.write_register(ADDR_EN_RXADDR,
                 REG_EN_RXADDR(ERX_P0=1).to_int())
             await nrf24l01_iface.write_register_wide(ADDR_RX_ADDR_Pn(0), args.address)
@@ -520,7 +514,7 @@ class RadioNRF24L01Applet(GlasgowApplet):
             await nrf24l01_iface.write_register(ADDR_FEATURE,
                 REG_FEATURE(EN_DPL=0, EN_DYN_ACK=0).to_int())
             await nrf24l01_iface.write_register(ADDR_EN_AA,
-                REG_EN_AA().to_int()) # disable on all pipes to release EN_CRC
+                REG_EN_AA().to_int())
             await nrf24l01_iface.write_register(ADDR_EN_RXADDR,
                 REG_EN_RXADDR(ERX_P0=1).to_int())
             await nrf24l01_iface.write_register_wide(ADDR_RX_ADDR_Pn(0), args.address)

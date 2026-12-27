@@ -173,14 +173,10 @@ class SelfTestApplet(GlasgowApplet):
                 if mode == "pins-int":
                     await device.set_voltage("AB", 0)
 
-                    # disable the IO-buffers (FXMA108) on revAB to not influence the external ports
-                    # no effect on other revisions
                     await device._iobuf_enable(False)
                 elif mode in ("pins-ext", "pins-pull"):
                     await device.set_voltage("AB", 3.3)
 
-                    # re-enable the IO-buffers (FXMA108) on revAB
-                    # no effect on other revisions
                     await device._iobuf_enable(True)
                 use_pull = (mode == "pins-pull")
 
@@ -214,8 +210,6 @@ class SelfTestApplet(GlasgowApplet):
 
                 await device.set_voltage("AB", 0)
 
-                # re-enable the IO-buffers (FXMA108) on revAB, they are on by default
-                # no effect on other revisions
                 await device._iobuf_enable(True)
 
             if mode == "pins-loop":

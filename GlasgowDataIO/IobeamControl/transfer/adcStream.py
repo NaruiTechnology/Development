@@ -69,8 +69,6 @@ class AdcConnection:
         read_task = None
         try:
             while stop is None or not stop.is_set():
-                # Consume available USB data instead of waiting for 64 KiB.
-                # Carry odd packet tails so sample/sentinel alignment survives.
                 read_task = asyncio.create_task(self.iface.read())
                 if stop_task is not None:
                     await asyncio.wait((read_task, stop_task), return_when=asyncio.FIRST_COMPLETED)
@@ -129,9 +127,6 @@ class AdcConnection:
             try:
                 await iface.cancel()
             except Exception as exc:
-                # TaskQueue.cancel re-raises errors from already-failed USB
-                # transfers. The read path reports those with FPGA status;
-                # cleanup must not replace that error or a normal user stop.
                 self._logger.warning("ADC USB cleanup: %s: %s", type(exc).__name__, exc)
             finally:
                 iface.device.close()

@@ -82,7 +82,6 @@ class AdcDataSubtarget(Elaboratable):
         self.latch_phase, self.sample_phase = self.timing.capture_phases(
             latch_phase, sample_phase)
 
-        # Public signals make the no-DAC invariants directly testable.
         self.adc_oe = Signal()
         self.adc_clk = Signal()
         self.adc_le_clk = Signal()
@@ -109,8 +108,6 @@ class AdcDataSubtarget(Elaboratable):
                 m.d.comb += self.power_good_status.eq(Cat(pg, Const(1, 1)))
             for name in ("adc_clk", "adc_le_clk", "adc_oe"):
                 if hasattr(control, name):
-                    # platform.request(dir=...) installs PinBuffer and
-                    # applies Pins(..., invert=True) at the pad boundary.
                     m.d.comb += getattr(control, name).o.eq(getattr(self, name))
         if platform is not None and "adc_data" in resource_names:
             data_port = platform.request("adc_data", dir="-")
@@ -131,8 +128,6 @@ class AdcDataSubtarget(Elaboratable):
         fifo_stalled = Signal()
         sample_dropped = Signal()
 
-        # adc_oe is the logical active-high signal. The production pin is
-        # inverted in streamData.json, so logical 1 is physical OE low.
         m.d.comb += [
             self.adc_oe.eq(self.running),
             self.adc_clk.eq(self.running &
@@ -148,9 +143,6 @@ class AdcDataSubtarget(Elaboratable):
 
         if self.pin_diagnostics is not None:
             raw_last, seen_low, seen_high, sampled_low = self.pin_diagnostics
-            # Independent of the sample register, serializer and USB FIFO.
-            # Observe every sync edge while OE is asserted. These masks are
-            # diagnostic observations, not a synchronized analog measurement.
             with m.If(~self.capture_enable):
                 m.d.sync += [raw_last.eq(0), seen_low.eq(0), seen_high.eq(0), sampled_low.eq(0)]
             with m.Elif(self.running):
@@ -180,10 +172,6 @@ class AdcDataSubtarget(Elaboratable):
             with m.Else():
                 m.d.sync += conversion_counter.eq(conversion_counter + 1)
 
-        # One sample register and byte serializer. If USB backpressure lasts
-        # across a sample point, that point is dropped while ADC timing and OE
-        # remain uninterrupted. Complete mode emits an aligned 0xffff marker
-        # repeatedly so a fixed-size host read always terminates.
         IDLE, SAMPLE_HI, SAMPLE_LO, END_HI, END_LO = range(5)
         writer_state = Signal(range(5), reset=IDLE)
         with m.If(~self.capture_enable):
@@ -269,12 +257,7 @@ class AdcDataStreamApplet(GlasgowApplet):
         self.pin_diagnostics = tuple(signal for signal, _ in diagnostics)
         self.pin_diagnostic_addresses = tuple(address for _, address in diagnostics)
         self.mux_interface = iface = target.multiplexer.claim_interface(self, args)
-        # Continuous acquisition must fill USB packets, rather than flushing
-        # a short packet each time the two-byte serializer pauses. Repeated
-        # end markers also fill the final transfer, including short captures.
         in_fifo = iface.get_in_fifo(auto_flush=False)
-        # Claim the OUT FIFO as well so the direct multiplexer pipe layout is
-        # identical to the normal applet, although this applet never consumes it.
         iface.get_out_fifo()
 
         action = getattr(args, "action_data", None)

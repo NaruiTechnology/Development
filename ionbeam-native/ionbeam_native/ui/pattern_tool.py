@@ -25,30 +25,29 @@ from PyQt6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 from ..core.geometry import image_world_bounds, viewport_bounds, world_to_canvas_x, world_to_canvas_y
 from ..processing.models import CleaningLineModel, OpenBoxModel, StairCutModel, LineModel, PolygonModel, line_roi
 
-DRAG_THRESHOLD = 8          # canvas px (same as the ROI rectangle tool)
+DRAG_THRESHOLD = 8
 ACTIVE_COLOR = "#ffd400"
 OTHER_COLOR = "#4cc9f0"
 
 
 class PatternTool:
     def __init__(self, panel):
-        self.panel = panel          # needs .active_model() and .models
+        self.panel = panel
         self.enabled = False
         self.reset()
 
-    # ------------------------------------------------------------------ state
     def reset(self) -> None:
         self.rect_start: Optional[tuple] = None
         self.rect_draft: Optional[dict] = None
         self.ring_drag = False
-        self.ring_stage = 0                     # 0 idle/dragging, 1 waiting for the inner-circle click
-        self.ring_center: Optional[tuple] = None        # world
+        self.ring_stage = 0
+        self.ring_center: Optional[tuple] = None
         self.ring_center_canvas: Optional[tuple] = None
-        self.ring_outer = 0.0                   # world length
+        self.ring_outer = 0.0
         self.ring_inner = 0.0
         self.line_start = self.line_end = None
         self.poly_hover = None
-        self.poly: Optional[list] = None        # canvas points
+        self.poly: Optional[list] = None
 
     def cancel(self) -> None:
         self.reset()
@@ -62,7 +61,6 @@ class PatternTool:
     def drawing(self) -> bool:
         return bool(self.line_start or self.rect_start or self.ring_drag or self.ring_stage or self.poly)
 
-    # ------------------------------------------------------------------ helpers
     @staticmethod
     def _scales(canvas) -> tuple:
         """Canvas px per world unit along x and y."""
@@ -87,9 +85,8 @@ class PatternTool:
         try:
             model.set_roi(roi)
         except ValueError:
-            pass                                  # degenerate shape: keep the previous ROI
+            pass
 
-    # ------------------------------------------------------------------ mouse (return value unused: tool owns the canvas)
     def mouse_press(self, canvas, e) -> None:
         if e.button() == Qt.MouseButton.RightButton:
             self.cancel()
@@ -172,7 +169,7 @@ class PatternTool:
                 self._commit(model, line_roi(canvas._to_dut(self.line_start), canvas._to_dut(pt), float(model.parameters.get("lineWidth", 0.5))))
             self.reset()
         elif isinstance(model, PolygonModel):
-            pass  # vertices are committed on clicks, never on a freehand release
+            pass
         elif kind == "rect" and self.rect_start is not None:
             if self.rect_draft is not None:
                 self._commit(model, self.rect_draft)
@@ -200,7 +197,6 @@ class PatternTool:
         canvas.view.update()
 
     def mouse_leave(self, canvas) -> None:
-        # a pending inner-circle placement survives the cursor leaving; drags do not
         model = self.panel.active_model()
         if isinstance(model, PolygonModel) and not isinstance(model, LineModel):
             return
@@ -215,7 +211,6 @@ class PatternTool:
             self.cancel()
             canvas.view.update()
 
-    # ------------------------------------------------------------------ painting (640 x 640 canvas space)
     def paint(self, p, canvas) -> None:
         if not self.enabled:
             return

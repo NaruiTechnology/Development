@@ -1,63 +1,4 @@
-# Ref: IBM PS/2 Hardware Technical Reference ­- Keyboard and Auxiliary Device Controller
-# Accession: G00031
-# Ref: IBM PS/2 Hardware Technical Reference ­- Keyboards (101- and 102-Key)
-# Accession: G00037
 
-# PS/2 Physical Layer
-# -------------------
-#
-# The physical layer as described in IBM PS/2 Hardware Technical Reference is reminiscent of
-# half-duplex SPI, but this comparison is misleading. In fact, tracing the communication of PS/2
-# devices, one can notice that sample/setup points appear to be shifted 90° in phase compared to
-# the clock, i.e. they are not edge triggered. This is similar to how an I²C master should be
-# implemented (but often isn't). The IBM keyboard reference describes that "Data is valid before
-# the trailing edge and beyond the leading edge of the clock pulse", so the host may sample at
-# either edge or anywhere during the low half-period of the clock.
-#
-# PS/2 Protocol Framing
-# ---------------------
-#
-# It is often asserted in materials about the PS/2 protocol with varying degrees of confidence
-# that the protocol is byte-oriented. This is, essentially, false. The protocol is packet-oriented,
-# with the host always sending 1-byte packets, and the device responding with fixed-size packets,
-# although the packet size is not always known in advance, e.g. in case of the identification data
-# and keyboard scan codes.
-#
-# The host and the device may synchronize by using the fact that the device will always interrupt
-# the current packet it is sending, whether solicited or unsolicited, and start processing
-# the newly sent command. While well-defined on protocol level, lack of explicit frame boundaries
-# is a significant problem for a system employing extensive device-, OS- and application-level
-# buffering like Glasgow, since it is impossible to say apriori whether the byte that was just
-# received is in response to a command or not. (Explicit sequence points would fix a half of this
-# problem, but are not completely robust when combined with variable length responses and packets
-# sent unsolicited by the device.)
-#
-# The Intel 8042 controller fixes, or rather works around, this problem by completely encapsulating
-# the handling of PS/2. In fact many (if not most) PS/2 commands that are sent to i8042 result in
-# no PS/2 traffic at all, with their response being either synthesized on the fly on the i8042, or,
-# even worse, them being an in-band commands to i8042 itself. This lead mice developers to a quite
-# horrifying response: any advanced settings are conveyed to the mouse and back by abusing
-# the sensitivity adjustment commands as 2-bit at a time a communication channel; keyboards use
-# similar hacks.
-#
-# In this applet, we solve this problem by treating the PS/2 device rather harshly: it is only
-# allowed to speak when we permit it to, i.e. all communication is host-initiated. (This is quite
-# awkward when combined with the clock being device-generated...) Each time the host initiates
-# a communication, it optionally sends a command byte (all commands are single byte), and receives
-# exactly as many response bytes as a higher layer determines is necessary, then inhibits
-# the clock. As a result, the command responses that are longer than expected are cut short (but
-# the higher layer cannot process them anyway), and unsolicited packets are dropped when they are
-# not actively polled by a higher layer. In exchange, the communication is always deterministic.
-#
-# PS/2 Command Assignment
-# -----------------------
-#
-# Observing the assignment of keyboard and mouse commands in PS/2, it might be deduced that in-band
-# i8042 controller commands were assigned from 00 upwards, that keyboard commands were assigned
-# from FF downwards, and the auxiliary device (mouse, etc) commands were assigned the same numbers
-# as keyboard commands when there was an equivalent one, or from EB downwards, lowest assigned
-# keyboard command being EC (Reset Wrap Mode). See the respective keyboard and mouse applets for
-# details on the command set.
 
 import logging
 import asyncio
@@ -139,15 +80,15 @@ class PS2HostController(Elaboratable):
     def __init__(self, bus):
         self.bus = bus
 
-        self.en      = Signal()  # whether communication should be allowed or inhibited
-        self.stb     = Signal()  # strobed for 1 cycle after each stop bit to indicate an update
+        self.en      = Signal()
+        self.stb     = Signal()
 
-        self.i_valid = Signal()  # whether i_data is to be transmitted
-        self.i_data  = Signal(8) # data byte written to device
-        self.i_ack   = Signal()  # whether the device acked the data ("line control" bit)
+        self.i_valid = Signal()
+        self.i_data  = Signal(8)
+        self.i_ack   = Signal()
 
-        self.o_valid = Signal()  # whether o_data has been received correctly
-        self.o_data  = Signal(8) # data byte read from device
+        self.o_valid = Signal()
+        self.o_data  = Signal(8)
 
     def elaborate(self, platform):
         m = Module()
@@ -184,7 +125,6 @@ class PS2HostController(Elaboratable):
                         m.next = "RECV-BIT"
                 with m.Else():
                     m.d.sync += [
-                        # Inhibit clock
                         self.bus.clock_o.eq(0),
                         self.bus.data_o.eq(1),
                     ]
@@ -199,7 +139,6 @@ class PS2HostController(Elaboratable):
                     m.d.comb += self.stb.eq(1)
                     m.d.sync += [
                         bitno.eq(0),
-                        # Device acknowledgement ("line control" bit)
                         self.i_ack.eq(~self.bus.data_i),
                     ]
                     m.next = "RECV-BIT"
@@ -271,9 +210,6 @@ class PS2HostSubtarget(Elaboratable):
                 with m.If(ctrl.stb):
                     m.next = "WRITE-CHECK"
             with m.State("WRITE-CHECK"):
-                # Writability not checked to avoid dealing with overflows on host controller side.
-                # You better be reading from that FIFO. (But the FIFO is 4× larger than the largest
-                # possible command response, so it's never a race.)
                 m.d.comb += [
                     self.in_fifo.w_en.eq(1),
                     self.in_fifo.w_data.eq(ctrl.i_ack),
@@ -296,7 +232,6 @@ class PS2HostSubtarget(Elaboratable):
                 with m.If(~ctrl.o_valid & (error == 0)):
                     m.d.sync += error.eq(count)
                 with m.If(count != 0x7f):
-                    # Maximum count means an infinite read.
                     m.d.sync += count.eq(count - 1)
                 m.next = "READ-WAIT"
 
@@ -308,8 +243,6 @@ class PS2HostSubtarget(Elaboratable):
                 m.next = "INHIBIT"
 
             with m.State("INHIBIT"):
-                # Make sure the controller has time to react to clock inhibition, in case we are
-                # sending two back-to-back commands (or a command and a read, etc).
                 m.d.sync += [
                     ctrl.en.eq(0),
                     timer.eq(self.inhibit_cyc),
@@ -354,17 +287,9 @@ class PS2HostInterface:
         if error > 0:
             raise PS2HostError("parity error in byte {} in response to command {:#04x}"
                                .format(error - 1, cmd))
-        if cmd_ack in (0xfa, 0xee): # ACK
+        if cmd_ack in (0xfa, 0xee):
             pass
-        elif cmd_ack in (0xfe, 0xfc, 0xfd): # NAK
-            # Response FE means resend according to the protocol, but really it means that
-            # the peripheral did not like our command. Parity errors are rare, so resending
-            # the command is probably a waste of time and we'll just get FC in response
-            # the second time anyway; and after getting FC (unlike FE) we are required to reset
-            # the device and try again, which the downstream code probably doesn't want in
-            # the first place. (Some devices will reset themselves after sending FC.)
-            #
-            # In practice treating FE and FC the same seems to be the best option.
+        elif cmd_ack in (0xfe, 0xfc, 0xfd):
             raise PS2HostError(f"peripheral did not accept command {cmd:#04x}")
         else:
             raise PS2HostError(f"peripheral returned unknown response {cmd:#04x}")

@@ -36,7 +36,6 @@ class RecordingStream(Stream):
     async def readuntil(self, separator=b"\n", *, flush=True, max_count=False):
         if self.hang:
             await asyncio.Event().wait()
-        # Pretend queued pixels precede the cookie, as after a Stop.
         return memoryview(b"\x12\x34" * 8 + (separator if self.reply else b""))
 
 
@@ -51,7 +50,6 @@ class RecordingConnection(Connection):
         raise AssertionError("already connected")
 
     async def _post_transfer_cleanup(self):
-        # Mirrors GlasgowConnection: USB is closed after every transfer.
         self.closed += 1
         self._stream = None
         self._synchronized = False
@@ -67,7 +65,7 @@ class FakeScan:
         for i in range(self.frames):
             if i == self.fail_at:
                 raise RuntimeError("ADC presence check failed")
-            await stream.write(b"\xaa\xaa")  # stands in for pixel commands
+            await stream.write(b"\xaa\xaa")
             yield i
 
 
@@ -80,7 +78,6 @@ class ExternalControlReleaseTest(unittest.TestCase):
         tail = bytes(stream.writes)
         start = tail.rfind(RELEASE)
         self.assertNotEqual(start, -1, "Blank(on) + ExternalCtrl(off) not sent")
-        # Nothing but the Synchronize/Flush handshake may follow the release.
         self.assertNotIn(b"\xaa\xaa", tail[start:])
         self.assertEqual(conn.closed, 1)
 
@@ -103,7 +100,7 @@ class ExternalControlReleaseTest(unittest.TestCase):
             async for x in gen:
                 if x == 1:
                     break
-            await gen.aclose()  # what the WebSocket handler does
+            await gen.aclose()
 
         run(go())
         self.assert_released_last(stream, conn)
@@ -164,7 +161,6 @@ class ExternalControlReleaseTest(unittest.TestCase):
                 self.flushed = asyncio.Event()
 
             async def write(self, data):
-                # A full USB output queue can block write as well as flush.
                 await self.draining.wait()
                 await super().write(data)
 

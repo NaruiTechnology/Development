@@ -30,7 +30,6 @@ from ..i18n import t
 from ..paths import resource
 from . import theme
 
-# --------------------------------------------------------------------------- icons
 
 _PNG_ICONS = {
     "scan": "images/Scan.png", "calibrate": "images/Calibrate.png", "ruler": "images/ruler.png",
@@ -65,7 +64,6 @@ def icon_pixmap(name: str, color: str, size: int = 18) -> QPixmap:
     return pm
 
 
-# --------------------------------------------------------------------------- threads
 
 class _Signals(QObject):
     done = pyqtSignal(object, object)
@@ -80,13 +78,13 @@ class _Job(QRunnable):
     def run(self):
         try:
             result, error = self.fn(*self.args, **self.kwargs), None
-        except BaseException as exc:  # delivered to the error callback
+        except BaseException as exc:
             exc.__traceback_text__ = traceback.format_exc()
             result, error = None, exc
         try:
             self.signals.done.emit(result, error)
         except RuntimeError:
-            pass  # application shutting down: the receiver is already gone
+            pass
 
 
 _pool = QThreadPool()
@@ -131,7 +129,6 @@ class UiPoster(QObject):
         self._call.emit(fn)
 
 
-# --------------------------------------------------------------------------- prefs
 
 class Prefs:
     """localStorage equivalent (same key names as the browser app)."""
@@ -172,7 +169,6 @@ def prefs() -> Prefs:
     return PREFS
 
 
-# --------------------------------------------------------------------------- widgets
 
 def set_prop(widget: QWidget, name: str, value) -> None:
     """Set a dynamic property and re-polish so the stylesheet picks it up."""
@@ -316,7 +312,7 @@ class HelpDialog(QDialog):
 class HelpButton(QPushButton):
     """The web ``*Help`` shells: title/aria from ``help.<topic>.*``, body from help.json."""
 
-    locked = False            # set while a scan runs (help is disabled then, as in the web UI)
+    locked = False
     _instances: list = []
 
     def __init__(self, topic: str, parent=None, *, title_key: Optional[str] = None,

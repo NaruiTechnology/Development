@@ -328,7 +328,6 @@ class ManagementReport(Panel):
         self._load_equipment()
         self._load()
 
-    # ------------------------------------------------------------------ layout
     def _build(self) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -405,7 +404,6 @@ class ManagementReport(Panel):
         lay.addLayout(kpis)
         grid = QGridLayout()
         grid.setSpacing(14)
-        # scan mix
         self.mix_card = Card("")
         mix = QHBoxLayout()
         self.pie = _Pie()
@@ -431,7 +429,6 @@ class ManagementReport(Panel):
         self.mix_card.body.addWidget(self.mix_sub)
         self.mix_card.body.addLayout(mix)
         grid.addWidget(self.mix_card, 0, 0)
-        # usage trend
         self.usage_card = Card("")
         self.usage_sub = label("", "muted")
         self.period_btns = {}
@@ -449,14 +446,12 @@ class ManagementReport(Panel):
         self.usage_list = QVBoxLayout()
         self.usage_card.body.addLayout(self.usage_list)
         grid.addWidget(self.usage_card, 0, 1)
-        # sites
         self.geo_card = Card("")
         self.geo_sub = label("", "muted")
         self.geo_card.body.addWidget(self.geo_sub)
         self.geo_list = QVBoxLayout()
         self.geo_card.body.addLayout(self.geo_list)
         grid.addWidget(self.geo_card, 1, 0)
-        # ranking
         self.rank_card = Card("")
         self.rank_sub = label("", "muted")
         self.rank_card.body.addWidget(self.rank_sub)
@@ -466,7 +461,6 @@ class ManagementReport(Panel):
         self.rank_table.setMinimumHeight(220)
         self.rank_card.body.addWidget(self.rank_table)
         grid.addWidget(self.rank_card, 1, 1)
-        # recent
         self.recent_card = Card("")
         self.recent_sub = label("", "muted")
         self.recent_card.body.addWidget(self.recent_sub)
@@ -478,7 +472,6 @@ class ManagementReport(Panel):
         lay.addLayout(grid)
         lay.addStretch(1)
 
-    # ------------------------------------------------------------------ data
     def _set(self, attr, value, reload=False):
         setattr(self, attr, value)
         if reload:
@@ -557,7 +550,6 @@ class ManagementReport(Panel):
             self.refresh()
         run_bg(call, on_ok=ok, on_err=err)
 
-    # ------------------------------------------------------------------ derived
     def _derived(self) -> dict:
         rep = self.report or {}
         totals = rep.get("totals", [])
@@ -587,7 +579,6 @@ class ManagementReport(Panel):
         return t({"site": "report.table.site", "equipment": "report.table.equipment"}.get(self.group,
                                                                                             "report.table.account"))
 
-    # ------------------------------------------------------------------ view
     def retranslate(self):
         self.eyebrow.setText(t("report.eyebrow"))
         self.title.setText(t("report.title"))
@@ -626,7 +617,6 @@ class ManagementReport(Panel):
         rep = self.report
         d = self._derived()
         busy = self.loading
-        # selectors
         self.acc.blockSignals(True)
         self.acc.clear()
         self.acc.addItem(t("report.account.all"), "all")
@@ -683,7 +673,6 @@ class ManagementReport(Panel):
             n.setText(a)
             v.setText(b)
             det.setText(c)
-        # mix
         pal = PALETTES.get(self.group, PALETTES["account"])
         self.pie.palette = pal
         self.pie.values = (tot["raster_scans"], tot["vector_scans"], tot["other_activity"])
@@ -701,7 +690,6 @@ class ManagementReport(Panel):
             pl.setText(f"{js_round(pct)}%")
         self.pie.setToolTip(t("report.mix.aria", raster=js_round(rp), vector=js_round(vp),
                               other=js_round(max(0, 100 - rp - vp))))
-        # usage
         for m, b in self.period_btns.items():
             b.setChecked(m == self.period)
         self.usage_sub.setText(t(f"report.usage.subtitle.{self.period}"))
@@ -725,7 +713,6 @@ class ManagementReport(Panel):
                 line.addWidget(bar, 1)
                 line.addWidget(label(fmt(r["total_scans"]), "title"))
                 self.usage_list.addLayout(line)
-        # geo
         self._clear(self.geo_list)
         spal = PALETTES["site"]
         sites = d["site_rows"]
@@ -744,7 +731,6 @@ class ManagementReport(Panel):
             line.addWidget(bar, 1)
             line.addWidget(label(fmt(r.get("total_scans", 0)), "title"))
             self.geo_list.addLayout(line)
-        # ranking
         self.rank_sub.setText(t({"site": "report.ranking.subtitle.site",
                                  "equipment": "report.ranking.subtitle.equipment"}.get(self.group,
                                                                                         "report.ranking.subtitle.account")))
@@ -759,7 +745,6 @@ class ManagementReport(Panel):
         for i, r in enumerate(ranking):
             for c, v in enumerate((r["label"], fmt(r["raster_scans"]), fmt(r["vector_scans"]), fmt(r["total_scans"]))):
                 self.rank_table.setItem(i, c, QTableWidgetItem(str(v)))
-        # recent
         self._clear(self.recent_list)
         recent = d["recent"]
         if not recent:
@@ -778,7 +763,6 @@ class ManagementReport(Panel):
             line.addLayout(col, 1)
             self.recent_list.addLayout(line)
 
-    # ------------------------------------------------------------------ export
     def _context(self) -> dict:
         d = self._derived()
         return {**d, "generated_at": (self.report or {}).get("generated_at", "")}

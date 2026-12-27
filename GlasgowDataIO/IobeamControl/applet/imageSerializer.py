@@ -20,7 +20,7 @@ class ImageSerializer(wiring.Component):
         with m.FSM():
             with m.State("High"):
                 with m.If(self.output_mode == OutputMode.NoOutput):
-                    m.d.comb += self.img_stream.ready.eq(1) #consume and destroy image stream
+                    m.d.comb += self.img_stream.ready.eq(1)
                 with m.Else():
                     m.d.comb += self.usb_stream.payload.eq(self.img_stream.payload[8:16])
                     m.d.comb += self.usb_stream.valid.eq(self.img_stream.valid)
@@ -39,4 +39,3 @@ class ImageSerializer(wiring.Component):
                     m.next = "High"
 
         return m
-

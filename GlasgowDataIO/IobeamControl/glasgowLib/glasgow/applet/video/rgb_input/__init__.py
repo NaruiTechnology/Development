@@ -121,7 +121,7 @@ class VideoRGBInputSubtarget(Elaboratable):
                         m.d.fsm += col.eq(col + 1),
                         m.next = "REPORT-1"
 
-        vblank_cyc = math.ceil(self.vblank * 0.9 * self.sys_clk_freq) # reset at 90% vblank
+        vblank_cyc = math.ceil(self.vblank * 0.9 * self.sys_clk_freq)
         timer      = Signal(range(vblank_cyc))
         with m.If(dck):
             with m.If(timer != vblank_cyc):

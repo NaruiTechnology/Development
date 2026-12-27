@@ -26,7 +26,6 @@ class I2CInitiatorSubtarget(Elaboratable):
 
         m.submodules.i2c_initiator = i2c_initiator = I2CInitiator(self.ports, self.period_cyc)
 
-        ###
 
         cmd   = Signal(8)
         count = Signal(16)
@@ -237,21 +236,15 @@ class I2CInitiatorInterface:
         return (manufacturer, part_ident, revision)
 
     async def scan(self, addresses=range(0b0001_000, 0b1111_000), *, read=True, write=True):
-        # default address range: don't scan reserved I2C addresses
         found = set()
         for addr in addresses:
-            # Do write scanning before read scanning to reduce the likeliness of possible
-            # side effects due to really reading 1 byte in the read scan
             if write:
                 if await self.write(addr, [], stop=True) is True:
                     self._logger.log(self._level, "I2C scan: found write address %s",
                                         f"{addr:#09b}")
                     found.add(addr)
-                    # After a successful write detection no read scan is done anymore
                     continue
             if read:
-                # We need to read at least one byte in order to transmit a NAK bit
-                # so that the addressed device releases SDA.
                 if await self.read(addr, 1, stop=True) is not None:
                     self._logger.log(self._level, "I2C scan: found read address %s",
                                         f"{addr:#09b}")
@@ -327,7 +320,6 @@ class I2CInitiatorApplet(GlasgowApplet):
 
     async def interact(self, device, args, i2c_iface):
         if args.operation == "scan":
-            # read/write is the default option
             if not args.read and not args.write:
                 args.read  = True
                 args.write = True

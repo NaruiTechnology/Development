@@ -146,13 +146,10 @@ def test_host_activity_never_disturbs_the_sbc(stack):
         assert stack["profile"].read_bytes() == profile_bytes
         return now_runtime
 
-    # The host reads the SBC directly.
     status, via_host = wait_for(f"{stack['web_url']}/api/vacuum", stack["backend"])
     assert status == 200 and via_host["running"] is True
     runtime = assert_sbc_undisturbed(runtime)
 
-    # Save the scan configuration twice, switching the host's vacuum setting
-    # off and on: the host's reset hook runs each time, the SBC is untouched.
     config_url = f"{stack['web_url']}/api/admin/config"
     for enabled in (False, True):
         code, body = post_json(config_url, {
@@ -161,11 +158,10 @@ def test_host_activity_never_disturbs_the_sbc(stack):
         if not enabled:
             with pytest.raises(urllib.error.HTTPError) as hidden:
                 get_json(f"{stack['web_url']}/api/vacuum")
-            assert hidden.value.code == 404           # host hides vacuum ...
-        runtime = assert_sbc_undisturbed(runtime)       # ... the SBC carries on
+            assert hidden.value.code == 404
+        runtime = assert_sbc_undisturbed(runtime)
     assert stack["resets"].read_text().count("reset") == 2
 
-    # Stop the whole host backend, then bring it back.
     stop(stack["backend"])
     time.sleep(1.0)
     runtime = assert_sbc_undisturbed(runtime)
@@ -174,5 +170,4 @@ def test_host_activity_never_disturbs_the_sbc(stack):
     assert status == 200 and via_host["running"] is True
     assert_sbc_undisturbed(runtime)
 
-    # One SBC controller start for the whole session.
     assert stack["sbc_log"].read_text().count("controller started") == 1

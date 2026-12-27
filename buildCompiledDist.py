@@ -23,19 +23,13 @@ REQUIRED_SBC_RUNTIME_PACKAGES = ('smbus2', 'pyserial')
 REQUIRED_LOCAL_REDIS_APT_PACKAGES = (
     'redis-server', 'redis-sentinel', 'redis-tools')
 
-# Files (by name or glob) to copy verbatim into dist
 ASSET_PATTERNS = [
     '*.ihex', '*.toml', 'requirements.txt', 'README.md', '*.service',
     '*.service.in', '*.env.example', '*.env.in', '*.local.env', '*.sh', '*.rules', '*.md'
 ]
 
-# Files to exclude from any copied tree or asset sweep.
 EXCLUDE_PATTERNS = ['*.log']
 
-# Directories to skip when walking the source tree for the per-file passes
-# (.py/.pyc packaging and ASSET_PATTERNS scan). Non-Python source projects
-# listed in COPY_TREES are excluded here because they're handled wholesale
-# by copy_source_trees().
 SKIP_DIRS = {
     '__pycache__',
     '.venv',
@@ -44,7 +38,7 @@ SKIP_DIRS = {
     '.codex',
     '.pytest_cache',
     'node_modules',
-    'work',  # QEMU disk/kernel scratch files are not distribution inputs.
+    'work',
     'dist_app',
     'EsmBeamController',
     'Open-Beam-Interface',
@@ -55,10 +49,6 @@ SKIP_DIRS = {
 
 PROFILE_REPLAY_DIR = os.path.join('Development', 'unitest', 'Profile')
 
-# Non-Python source trees copied verbatim. Paths are relative to src_dir.
-# Anything in here is packaged in full, preserving every file regardless of
-# extension (package.json, package-lock.json, tsconfig.json, vite.config.*,
-# .env.example, index.html, src/, public/, etc.).
 COPY_TREES = [
     'Scripts',
     os.path.join('Development', 'glasgow_service', 'deploy'),
@@ -69,25 +59,16 @@ COPY_TREES = [
         'Development', 'GlasgowDataIO', 'IobeamControl', 'unittest', 'testData'),
 ]
 
-# Selected source trees have a different required location in the deployed
-# topology. manage-local-system.sh walks ../.. from Development/Scripts to
-# derive DeployRoot, so moving it to archive-root Scripts breaks path discovery.
 COPY_TREE_DESTINATIONS = {
     'Scripts': os.path.join('Development', 'Scripts'),
 }
 
-# Patterns excluded while copying a tree from COPY_TREES. Keeps the zip
-# small by dropping dependency installs and build output -- the deploy
-# host will regenerate node_modules via `npm install`.
 TREE_COPY_IGNORE = (
     '__pycache__', '.git', '.venv', '.cache', '.pytest_cache',
     'node_modules', 'dist', '.test-dist', 'build', '.next', '.turbo', '.env',
     '*.log', '*.tsbuildinfo',
 )
 
-# Non-Python data inside Python packages. The per-file pass above only packages
-# .py sources (as .pyc) plus ASSET_PATTERNS, so package data (icons, images,
-# translation tables) is copied here, without any .py source.
 PACKAGE_DATA_TREES = [
     os.path.join('Development', 'ionbeam-native', 'ionbeam_native', 'resources'),
     os.path.join('Development', 'ionbeam-native', 'ionbeam_native', 'i18n'),
@@ -99,26 +80,17 @@ PACKAGE_DATA_IGNORE = ('*.py', '*.pyc', '__pycache__', '*.log')
 STREAM_DATA_JSON = os.path.join(
     'Development', 'GlasgowDataIO', 'Json', 'streamData.json')
 
-# Shared credential resolver (Development/secretstore). Packaged into the
-# distribution like any module, and vendored as source into the
-# DeployWorkspace handoff so provisionSecrets can run before dist_app.zip is
-# extracted (see DistributionDeploy/secretsSupport.py).
 SECRETSTORE_PARTS = ('Development', 'secretstore')
 SECRETSTORE_SOURCES = ('__init__.py', '__main__.py')
 SECRETSTORE_VENDOR_PARTS = (
     'Development', 'DeployWorkSpace', 'Development', 'DistributionDeploy',
     'vendor', 'secretstore')
 
-# The verifier/producer shared with the deploy workflow (see that file's
-# docstring). It lives in the workspace that ships to the deploy host.
 MANIFEST_MODULE_PARTS = (
     'DeployWorkSpace', 'Development', 'DistributionDeploy',
     'distributionManifest.py')
 
-# Modules a working deployment cannot do without. Packaged as .pyc when
-# compiled and as .py in raw mode, so they are named without an extension.
 REQUIRED_DIST_MODULES = (
-    # Credential resolver used by the ionbeam-native app and setup scripts.
     'Development/secretstore/__init__',
     'Development/secretstore/__main__',
     'Development/GlasgowDataIO/IobeamControl/IobeamLauncher',
@@ -130,10 +102,6 @@ REQUIRED_DIST_MODULES = (
     'Development/GlasgowDataIO/IobeamControl/applet/adcTiming',
     'Development/GlasgowDataIO/IobeamControl/applet/iobeamDataSubtarget',
     'Development/GlasgowDataIO/IobeamControl/applet/commandExecutor',
-    # Scan path.  These carry the beam-unblank commands, the IN-endpoint flush
-    # (DAC staircase fix) and the [link] timing summary; a distribution built
-    # without any of them silently reverts to the blank-image / staircase
-    # behaviour, so their absence must fail the build and the deploy verifier.
     'Development/GlasgowDataIO/IobeamControl/applet/DataStreamApplet',
     'Development/GlasgowDataIO/IobeamControl/macros/raster',
     'Development/GlasgowDataIO/IobeamControl/macros/vector',
@@ -151,8 +119,6 @@ REQUIRED_DIST_MODULES = (
     'Development/glasgow_service/glasgow_service/service',
     'Development/glasgow_service/glasgow_service/device_lock',
     'Development/glasgow_service/glasgow_service/admin_database_sync',
-    # Native desktop client (ionbeam-native): entry point, persistent Glasgow
-    # session and main window. Installed by the installIonbeamNative action.
     'Development/ionbeam-native/ionbeam_native/__main__',
     'Development/ionbeam-native/ionbeam_native/engine/engine',
     'Development/ionbeam-native/ionbeam_native/engine/persistent',
@@ -168,7 +134,6 @@ REQUIRED_DIST_FILES = (
     'Development/GlasgowDataIO/Hardware/SMHDeflection/README.md',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design-and-readme.pdf',
     'Development/GlasgowDataIO/Hardware/SMHDeflection/glasgow-eight-pole-design-and-readme.zh-CN.pdf',
-    # Shared Processing catalogue and the solid Circle tool's native artwork.
     'Development/GlasgowDataIO/Json/processingPatterns.json',
     'Development/GlasgowDataIO/Json/stepReceipes.json',
     'Development/GlasgowDataIO/Calibration/LENS 1 PRELENS.xls',
@@ -176,7 +141,6 @@ REQUIRED_DIST_FILES = (
     'Development/ionbeam-web/frontend/src/lib/lensLookup.ts',
     'Development/ionbeam-web/frontend/src/lib/patternExposure.ts',
     'Development/ionbeam-web/frontend/src/lib/profileGray.ts',
-    # Ship the executable classifier specification with the implementation.
     'Development/ionbeam-web/verification/layer-parser/Conformance.lean',
     'Development/ionbeam-web/verification/layer-parser/Counterexamples.lean',
     'Development/ionbeam-web/verification/layer-parser/LayerParser.lean',
@@ -363,9 +327,6 @@ def validate_glasgow_runtime_dependencies(src_dir):
             dependencies = tomllib.load(stream).get('project', {}).get(
                 'dependencies', [])
     else:
-        # The deployed project still supports Python 3.10. Parse only quoted
-        # entries inside the project dependencies array rather than requiring
-        # the third-party ``tomli`` package in the build environment.
         with open(pyproject_path, 'r', encoding='utf-8') as stream:
             pyproject_text = stream.read()
         match = re.search(
@@ -385,8 +346,6 @@ def validate_glasgow_runtime_dependencies(src_dir):
         raise ValueError(
             'glasgow_service/pyproject.toml is missing: ' +
             ', '.join(missing_metadata))
-    # Hardware drivers are optional project extras, but the deployment installs
-    # requirements.txt directly and must receive them before starting services.
     with open(pyproject_path, 'r', encoding='utf-8') as stream:
         metadata = stream.read()
     optional_dependencies = re.search(
@@ -488,7 +447,6 @@ def validate_local_admin_database_workflow(src_dir):
     by_name = {next(iter(action), None): next(iter(action.values())) for action in actions}
     if 'setupIobeamAdminDb' not in by_name or 'provisionLocalAdminDb' not in by_name:
         raise ValueError('DistributionDeploy.json must include both admin DB workstates')
-    # Both first installation and backend startup must provision the calibration table.
     migration = '026_tech_node_calibration.sql'
     for loader in (
         os.path.join(workflow_root, 'workstates', 'setupIobeamAdminDb_state.py'),
@@ -664,11 +622,6 @@ def copy_source_trees(src_dir, dist_dir, trees):
     """
     for rel_tree in trees:
         src_tree = os.path.join(src_dir, rel_tree)
-        # The builder is supported from either the repository root
-        # (Development/) or its parent workspace. In the latter layout the
-        # operational Scripts source is Development/Scripts, but it must
-        # always be emitted as Development/Scripts because the deployed
-        # workflow and the script's ../.. root discovery require that depth.
         if os.path.normpath(rel_tree) == 'Scripts':
             parent_layout = os.path.join(src_dir, 'Development', 'Scripts')
             if os.path.isdir(parent_layout):
@@ -746,7 +699,6 @@ def _tree_copy_ignore_for(rel_tree, src_tree=None):
                     ignored.add(name)
                     continue
                 if rel_dir == os.path.join('verification', 'layer-parser') and name.endswith(('.json', '.olean')):
-                    # Local profile exports and Lean build products stay on the developer machine.
                     ignored.add(name)
                 if name == 'deploy':
                     if rel_dir != 'backend':
@@ -801,7 +753,6 @@ def copy_matching_assets(src_dir, dist_dir, patterns, package_roots=None):
     """Walk src_dir (or only package_roots under it) and copy files matching patterns."""
     abs_dist = os.path.abspath(dist_dir)
     for root, dirs, files in _walk_roots(src_dir, package_roots):
-        # Prune skipped dirs in-place
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
 
         if os.path.abspath(root).startswith(abs_dist):
@@ -843,27 +794,19 @@ def build_compiled_dist(src_dir, dist_dir, deliver_raw=False, package_roots=None
     validate_glasgow_runtime_dependencies(src_dir)
     validate_local_redis_distribution_workflow(src_dir)
     validate_local_admin_database_workflow(src_dir)
-    # Compile each included source directly to its destination below. Do not
-    # sweep __pycache__: it can contain stale copies for several interpreters.
     if deliver_raw:
         print("Raw delivery mode: skipping byte-compilation.")
 
-    # 2. Refresh the dist folder
     if os.path.exists(dist_dir):
         shutil.rmtree(dist_dir, ignore_errors=True) 
     os.makedirs(dist_dir, exist_ok=True)
 
-    # 2.5. Copy non-Python source trees wholesale (Node projects, etc.)
-    # Done before the .py walk so SKIP_DIRS cleanly excludes these paths
-    # from per-file processing.
     copy_source_trees(src_dir, dist_dir, COPY_TREES)
     copy_preserved_files(src_dir, dist_dir, [
         (
             os.path.join('Development', 'GlasgowDataIO', 'Calibration', 'LENS 1 PRELENS.xls'),
             os.path.join('Development', 'GlasgowDataIO', 'Calibration', 'LENS 1 PRELENS.xls'),
         ),
-        # Keep this command-line test runnable by its documented .py path,
-        # including in compiled distributions.
         (
             os.path.join('Development', 'glasgow_service', 'scripts', 'vacuum_excursion_test.py'),
             os.path.join('Development', 'glasgow_service', 'scripts', 'vacuum_excursion_test.py'),
@@ -886,18 +829,16 @@ def build_compiled_dist(src_dir, dist_dir, deliver_raw=False, package_roots=None
         ),
     ])
 
-    # 3. Package source files: raw .py files OR freshly compiled .pyc files
     abs_dist = os.path.abspath(dist_dir)
-    compiled_sources = {}  # packaged .pyc path -> sha256 of the source it came from
+    compiled_sources = {}
     for root, dirs, files in _walk_roots(src_dir, package_roots):
         if os.path.abspath(root).startswith(abs_dist):
-            dirs[:] = []  # don't descend into the dist tree
+            dirs[:] = []
             continue
 
         rel_path = os.path.relpath(root, src_dir)
 
         if deliver_raw:
-            # Copy .py source files directly, preserving directory structure
             py_files = [f for f in files if f.endswith('.py')]
             if py_files:
                 target_folder = os.path.join(dist_dir, rel_path)
@@ -922,10 +863,8 @@ def build_compiled_dist(src_dir, dist_dir, deliver_raw=False, package_roots=None
                         _file_sha256(os.path.join(root, filename))
                     print(f"Packaged: {os.path.join(rel_path, clean_name)}")
 
-        # Prune dirs for the next iteration
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
 
-    # 4. Copy specific configuration and database setup folders
     json_sources = [
         r'Development/GlasgowDataIO/Json',
         r'Development/LoadFPGAImage/Json',
@@ -946,19 +885,15 @@ def build_compiled_dist(src_dir, dist_dir, deliver_raw=False, package_roots=None
             shutil.copytree(sql_src, sql_dist, dirs_exist_ok=True)
             print(f"Copied SQL folder: {sx}")
 
-    # 5. Copy assets (includes README.md) and package data
     copy_matching_assets(src_dir, dist_dir, ASSET_PATTERNS, package_roots)
     copy_package_data(src_dir, dist_dir, PACKAGE_DATA_TREES)
 
-    # The script must retain Development/Scripts depth so its ../.. root
-    # discovery resolves to DeployRoot.
     make_shell_scripts_executable(dist_dir)
     validate_packaged_local_system_manager(dist_dir)
     validate_dist_contents(dist_dir, deliver_raw)
     assert_no_literal_credentials(src_dir, dist_dir, 'dist_app')
     write_dist_manifest(src_dir, dist_dir, deliver_raw, compiled_sources)
 
-    # 6. Zip the output content (distinct names so raw/compiled don't overwrite)
     zip_name = "dist_app_raw" if deliver_raw else "dist_app"
     print(f"\nCreating archive {zip_name}.zip...")
     if os.path.exists(f"{zip_name}.zip"):
@@ -967,12 +902,10 @@ def build_compiled_dist(src_dir, dist_dir, deliver_raw=False, package_roots=None
     try:
         verify_built_archive(src_dir, f"{zip_name}.zip")
     except Exception:
-        # Never leave a zip that failed its own verification lying around.
         os.remove(f"{zip_name}.zip")
         raise
     print(f"Archive created successfully.")
 
-    # 7. Final Cleanup: Remove the dist_dir tree
     print(f"Removing temporary build folder {dist_dir}...")
     shutil.rmtree(dist_dir, ignore_errors=True)
 
@@ -1000,7 +933,6 @@ def clean_pycache_under(folder):
         print(f"Cleanup target not found, skipping: {folder}")
         return
     pyc_count, cache_count = 0, 0
-    # topdown=False so we delete inner __pycache__ before walking past them
     for root, dirs, files in os.walk(folder, topdown=False):
         for fn in files:
             if fn.endswith('.pyc'):
@@ -1066,7 +998,7 @@ def zip_folder(folder, archive_base=None):
         raise FileNotFoundError(f"Cannot zip missing folder: {folder}")
     base = os.path.basename(folder)
     parent = os.path.dirname(folder) or '.'
-    archive_base = archive_base or base  # writes <archive_base>.zip in cwd
+    archive_base = archive_base or base
     if os.path.exists(f"{archive_base}.zip"):
         os.remove(f"{archive_base}.zip")
     print(f"\nCreating workspace archive {archive_base}.zip from {folder}...")
@@ -1118,16 +1050,12 @@ def post_build_deploy(zip_name, deploy_dir, workspace_dir, workspace_archive_bas
     """
     archive_name = f"{zip_name}.zip"
 
-    # Check first: never delete the last good archive when there is no new one.
     if not os.path.isfile(archive_name):
         raise FileNotFoundError(f"Build output not found: {archive_name}")
 
-    # 1. Clear existing zips from the deploy slot
     print(f"\n--- Post-build: clearing zips in {deploy_dir} ---")
     clear_zips_in(deploy_dir)
 
-    # Carry target credentials as a separate, manifest-referenced item in the
-    # handoff. Never add them to dist_app.zip or leave a copy in the checkout.
     staged_secrets = os.path.join(deploy_dir, 'secrets.env')
     if secrets_file:
         shutil.copyfile(secrets_file, staged_secrets)
@@ -1135,22 +1063,17 @@ def post_build_deploy(zip_name, deploy_dir, workspace_dir, workspace_archive_bas
 
     moved_path = os.path.join(deploy_dir, archive_name)
     try:
-        # 2. Move freshly built archive into the deploy slot
         shutil.move(archive_name, moved_path)
         print(f"Moved {archive_name} -> {moved_path}")
 
-        # 3. Strip bytecode droppings from the workspace before zipping it
         print(f"\n--- Post-build: cleaning bytecode under {workspace_dir} ---")
         clean_pycache_under(workspace_dir)
 
-        # 4. Zip the workspace, then inventory the exact archive contents.
         final_archive = zip_folder(workspace_dir, archive_base=workspace_archive_base)
         write_handoff_manifest(workspace_dir, final_archive)
         if secrets_file:
             os.chmod(final_archive, 0o600)
 
-        # Keep the intermediate archive on packaging failure so the build can
-        # be recovered. The successful handoff already contains this archive.
         os.remove(moved_path)
         print(f"Removed intermediate archive: {moved_path}")
         return final_archive
@@ -1188,8 +1111,6 @@ def main(argv=None, script_path=None):
             print(f"Verification failed: {e}")
             return 1
 
-    # Every relative path below (dist_app, the deploy slot, the handoff
-    # archive) is relative to the workspace root, wherever we were launched.
     original_cwd = os.getcwd()
     os.chdir(workspace)
     exit_code = 0
@@ -1201,8 +1122,6 @@ def main(argv=None, script_path=None):
         archive = f"{zip_name}.zip"
         print(f"\nBuild complete ({mode})! The final package is '{archive}'.")
 
-        # Post-build deploy: drop the dist archive into DistributionDeploy,
-        # scrub bytecode, then zip the whole DeployWorkSpace for handoff.
         deploy_dir = os.path.join('.', 'Development', 'DeployWorkSpace',
                                   'Development', 'DistributionDeploy')
         workspace_dir = os.path.join('.', 'Development', 'DeployWorkSpace')
@@ -1215,7 +1134,6 @@ def main(argv=None, script_path=None):
                 zip_name, deploy_dir, workspace_dir, workspace_archive_base,
                 secrets_file=secrets_file)
         finally:
-            # The vendored copy exists only inside the handoff archive.
             shutil.rmtree(os.path.dirname(vendor_dir), ignore_errors=True)
         print(f"Final handoff archive: {final_archive}")
         print("\nAll steps complete.")
@@ -1225,9 +1143,6 @@ def main(argv=None, script_path=None):
     finally:
         os.chdir(original_cwd)
 
-    # Flush so any final output reaches the terminal even if the runner is
-    # buffering, then return an explicit code. Some launchers won't release
-    # the terminal until the process delivers a definitive exit signal.
     sys.stdout.flush()
     sys.stderr.flush()
     return exit_code

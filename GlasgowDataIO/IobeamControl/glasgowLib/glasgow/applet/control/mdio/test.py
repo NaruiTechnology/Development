@@ -9,7 +9,6 @@ class ControlMDIOAppletTestCase(GlasgowAppletV2TestCase, applet=ControlMDIOApple
     def test_build(self):
         self.assertBuilds()
 
-    # Requires a Microchip LAN8670 PHY connected, with a 50 MHz clock provided at REF_CLK pin.
     @applet_v2_hardware_test(mock="mdio_iface._pipe", args="-V A=3.3")
     async def test_microchip_lan8670(self, applet: ControlMDIOApplet):
         assert await applet.mdio_iface.c22_read(0, REG_PHY_ID1_addr) == 0x0007

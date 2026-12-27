@@ -61,9 +61,6 @@ async def _commission(args) -> None:
 
     rig = VacuumRig(spec=make_spec(args.model), tool_connected=False)
     config = load_config(args.config, args.model)
-    # WIRING.md step 12: with no gauges connected the pumps can never reach
-    # their configured readings, so the jumper test runs with the gauge
-    # interlock off (and it goes back on before the tool is connected).
     for gauge in config.sbc.gauges.values():
         gauge.interlock = False
     controller = VacuumController(config, emulator=rig)

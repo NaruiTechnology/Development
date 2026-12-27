@@ -73,11 +73,20 @@ class MockBackend:
         self.url = f"http://127.0.0.1:{self.port}"
         self._thread: Optional[threading.Thread] = None
 
-    # signed-in user blob as the web app keeps it in localStorage
     def signed_in_user(self) -> dict:
         return {**self.user, "session_token": "mock-token"}
 
     def route(self, method: str, path: str, body):
+        if method == "GET" and path == "/api/processing/catalogue":
+            from ..paths import processing_patterns_path
+
+            catalogue = processing_patterns_path()
+            document = json.loads(catalogue.read_text(encoding="utf-8"))
+            recipes = document.get("StairReceipes")
+            if isinstance(recipes, dict) and "$ref" in recipes:
+                source = catalogue.parent / recipes["$ref"]
+                document["StairReceipes"] = json.loads(source.read_text(encoding="utf-8"))
+            return 200, {"ok": True, "document": document}
         if path == "/api/status":
             return 200, {"ok": True, "vacuum_enabled": self.vacuum_enabled}
         if path == "/api/vacuum":

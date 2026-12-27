@@ -52,27 +52,24 @@ class BitmapVectorPattern:
             invert: Invert grayscale levels
         """
         im = self.im
-        im = im.convert("L") #TODO: handle 16 bit grayscale
-        ## scale dwell times 
+        im = im.convert("L")
         def level_adjust(pixel_value):
             return int((pixel_value/255)*max_dwell)
         pixel_range = im.getextrema()
         im = im.point(lambda p: level_adjust(p))
         print(f"{pixel_range=} -> scaled_pixel_range= (0,{max_dwell})")
         
-        ## scale to resolution
         x_pixels, y_pixels = im._size
         scale_factor = resolution/max(x_pixels, y_pixels)
         scaled_y_pixels = int(y_pixels*scale_factor)
         scaled_x_pixels = int(x_pixels*scale_factor)
 
-        # https://pillow.readthedocs.io/en/stable/_modules/PIL/Image.html#Image.resize
         im = im.resize((scaled_x_pixels, scaled_y_pixels), resample = Image.Resampling.NEAREST)
         print(f"input image: {x_pixels=}, {y_pixels=} -> {scaled_x_pixels=}, {scaled_y_pixels=}")
 
         self.processed_im = im
 
-    def vector_convert(self, progress_fn=lambda p: print(p)): #progress fn input: int from 0 to 100
+    def vector_convert(self, progress_fn=lambda p: print(p)):
         """
         Args:
             progress_fn (function, optional): Function that accepts a value from 0 to 100 \
@@ -81,7 +78,6 @@ class BitmapVectorPattern:
         pattern_array = np.asarray(self.processed_im)
         seq = bytearray()
 
-        ## Prepare to unblank with beam at the first vector pixel
         seq.extend(bytes(SynchronizeCommand(raster=False, output=OutputMode.NoOutput, cookie=123)))
         seq.extend(bytes(FlushCommand()))
         seq.extend(bytes(BeamSelectCommand(beam_type = BeamType.Ion)))

@@ -1,5 +1,3 @@
-# Ref: https://www.rfc-editor.org/rfc/rfc1761
-# Accession: G00088
 
 import enum
 import struct
@@ -18,21 +16,13 @@ class SnoopError(Exception):
 
 
 class SnoopDatalinkType(enum.IntEnum):
-    #: IEEE Ethernet
     IEEE_802_3 = 0
-    #: IEEE Token Bus
     IEEE_802_4 = 1
-    #: IEEE Metro Net
     IEEE_802_5 = 2
-    #: Ethernet II
     Ethernet   = 4
-    #: High-Level Data Link Control; ISO/IEC 13239
     HDLC       = 5
-    #: Synchronous Data Link Control; Character Synchronous;
     SDLC       = 6
-    #: IBM Channel-to-Channel
     FICON_CTC  = 7
-    #: Fiber Distributed Data Interface
     FDDI       = 8
     Other      = 9
 
@@ -77,19 +67,19 @@ class SnoopWriter:
         assert isinstance(datalink_type, SnoopDatalinkType)
         self.file = file
         self.file.write(struct.pack(">8sLL",
-            SNOOP_IDENT, # Identification Pattern
-            SNOOP_VERSION, # Version Number
-            datalink_type, # Datalink Type (Ethernet)
+            SNOOP_IDENT,
+            SNOOP_VERSION,
+            datalink_type,
         ))
 
     def write(self, packet: SnoopPacket):
         self.file.write(struct.pack(">LLLLLL",
-            packet._orig_length, # Original Length
-            packet._length, # Included Length
-            24 + len(packet._payload), # Packet Record Length
-            0, # Cumulative Drops (ignored by Wireshark)
-            packet._timestamp_ns // 1_000_000_000, # Timestamp Seconds
-            packet._timestamp_ns // 1_000 % 1_000_000, # Timestamp Microseconds
+            packet._orig_length,
+            packet._length,
+            24 + len(packet._payload),
+            0,
+            packet._timestamp_ns // 1_000_000_000,
+            packet._timestamp_ns // 1_000 % 1_000_000,
         ) + packet._payload)
 
 

@@ -1,5 +1,3 @@
-# Reference: https://infocenter.nordicsemi.com/pdf/nRF24LE1_PS_v1.6.pdf
-# Accession: G00035
 
 import os
 import math
@@ -89,7 +87,7 @@ class ProgramNRF24Lx1Interface:
 
     async def _reset(self):
         await self._device.write_register(self._addr_dut_reset, 1)
-        await asyncio.sleep(0.001) # 0.1 us
+        await asyncio.sleep(0.001)
         await self._device.write_register(self._addr_dut_reset, 0)
 
     async def reset_program(self):
@@ -184,7 +182,6 @@ class ProgramNRF24Lx1Applet(GlasgowApplet):
     def add_build_arguments(cls, parser, access):
         access.add_build_arguments(parser)
 
-        # Order matches the pin order, in clockwise direction.
         access.add_pins_argument(parser, "prog",  default=True)
         access.add_pins_argument(parser, "sck",   default=True)
         access.add_pins_argument(parser, "copi",  default=True)
@@ -396,7 +393,7 @@ class ProgramNRF24Lx1Applet(GlasgowApplet):
                     if args.info_page:
                         self.logger.info("restoring info page DSYS area")
                         await nrf24lx1_iface.write_enable()
-                        await nrf24lx1_iface.program(0, info_page[:32]) # DSYS only
+                        await nrf24lx1_iface.program(0, info_page[:32])
                         await nrf24lx1_iface.wait_status()
                 except:
                     if args.info_page:

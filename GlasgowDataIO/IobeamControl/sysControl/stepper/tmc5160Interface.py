@@ -57,7 +57,6 @@ class TMC5160Interface:
         await self._exchange(address, value, write=True)
 
     async def read_register(self, address, *, signed=False):
-        # TMC5160 read data is returned by the following 40-bit transaction.
         await self._exchange(address)
         value = await self._exchange(address)
         if signed and value & 0x80000000:

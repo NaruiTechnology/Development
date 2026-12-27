@@ -42,16 +42,14 @@ SERVICE_USER = "vacuum"
 SERVICE_GROUPS = ("gpio", "i2c", "dialout")
 SERIAL_CONSOLE_RE = re.compile(r"(?:^|\s)console=(?:serial0|serial1|ttyAMA\d+|ttyS0)(?:,\S*)?")
 
-# Power-on register values used by the probe.
-MCP23017_IODIR_RESET = 0xFF          # IODIRA / IODIRB: all pins inputs
-ADS1115_CONFIG_RESET = 0x8583        # config register after power-on / general-call reset
+MCP23017_IODIR_RESET = 0xFF
+ADS1115_CONFIG_RESET = 0x8583
 
 
-# --------------------------------------------------------------------------- results
 
 @dataclass
 class Finding:
-    level: str          # "ok" | "warn" | "error" | "info"
+    level: str
     check: str
     message: str
 
@@ -99,7 +97,6 @@ class Report:
                 "findings": [f.__dict__ for f in self.findings]}
 
 
-# --------------------------------------------------------------------------- map
 
 class WiringMap:
     def __init__(self, data: dict, path: Path | None = None) -> None:
@@ -195,7 +192,6 @@ def render_markdown(wmap: WiringMap) -> str:
     return "\n".join(lines) + "\n"
 
 
-# --------------------------------------------------------------------------- model / files
 
 def model_from_string(text: str) -> str | None:
     """``/proc/device-tree/model`` text -> ``"4B"``, ``"5"`` or None."""
@@ -286,7 +282,6 @@ def active_config_lines(text: str, model: str | None = None) -> list[str]:
     return out
 
 
-# --------------------------------------------------------------------------- profile vs map
 
 def check_profile(wmap: WiringMap, payload: dict, model: str | None = None) -> Report:
     """Check a ``vacuumSystem.json`` payload against the connection map."""
@@ -298,7 +293,7 @@ def check_profile(wmap: WiringMap, payload: dict, model: str | None = None) -> R
         from .vacuum import VacuumConfig
         VacuumConfig.model_validate(payload)
         r.ok("profile", "validates against the controller's schema")
-    except Exception as exc:  # pydantic ValidationError or ValueError
+    except Exception as exc:
         r.error("profile", f"does not validate: {str(exc).splitlines()[0]}")
 
     if "GPIO" in sbc and sbc.get("GPIO"):
@@ -383,9 +378,9 @@ def profile_for_model(template: dict, model: str, wmap: WiringMap, rs232_node: s
     if node:
         serial["RS232"] = node
     sbc.setdefault("KeepBackingPumpOnRestart", False)
-    payload["Enable"] = False          # WIRING.md: keep control off until commissioning
+    payload["Enable"] = False
     payload["Simulate"] = False
-    payload.pop("IsProduction", None)  # discard legacy mode flag from old templates
+    payload.pop("IsProduction", None)
     msgs = [m for m in payload.get("Message", []) if "IsProduction" not in m and "Enable:" not in m
             and not m.startswith("    true") and not m.startswith("    false")
             and not m.startswith("    Read at service")]
@@ -396,7 +391,6 @@ def profile_for_model(template: dict, model: str, wmap: WiringMap, rs232_node: s
     return payload
 
 
-# --------------------------------------------------------------------------- host checks
 
 def check_host(wmap: WiringMap, host: Host, model: str | None = None) -> Report:
     r = Report()
@@ -481,13 +475,12 @@ def check_serial_nodes(wmap: WiringMap, payload: dict, host: Host, model: str | 
     return r
 
 
-# --------------------------------------------------------------------------- hardware probe
 
 @dataclass
 class ProbeIO:
     """What the probe needs: the board driver's GPIO HAL and an SMBus."""
-    gpio: object                        # GpioHAL: setup_output/setup_input/write/read/close
-    bus: object                         # smbus2.SMBus-like
+    gpio: object
+    bus: object
     sleep: Callable[[float], None]
     close: Callable[[], None] = lambda: None
 
@@ -508,7 +501,6 @@ def probe_board(wmap: WiringMap, io: ProbeIO) -> Report:
     reset = wmap.header_line("IO_RESET_N")["bcm"]
     took_reset = False
     try:
-        # Rails first: inputs only, nothing changes.
         for net, rail in (("ESTOP_OK_N", "E-stop rail (+24V_ESTOP, D9)"),
                           ("SAFE_OK_N", "output rail (+24V_SAFE, D10)")):
             bcm = wmap.header_line(net)["bcm"]
@@ -516,8 +508,6 @@ def probe_board(wmap: WiringMap, io: ProbeIO) -> Report:
             live = not io.gpio.read(bcm)
             r.info("rails", f"{rail}: {'live' if live else 'off'} (GPIO{bcm})")
         if any(_acks(io.bus, a) for a in expanders):
-            # Expanders already out of reset: something is holding IO_RESET_N
-            # high (a latched backing pump across a restart).  Read only.
             r.warn("probe", "expanders already out of reset (IO_RESET_N held high); reading without "
                             "touching IO_RESET_N so latched outputs stay as they are")
         else:
@@ -580,7 +570,6 @@ def service_active(unit: str = "sbc-vacuum") -> bool:  # pragma: no cover - syst
         return False
 
 
-# --------------------------------------------------------------------------- CLI
 
 def _load_profile(path: Path) -> dict:
     return json.loads(Path(path).read_text())

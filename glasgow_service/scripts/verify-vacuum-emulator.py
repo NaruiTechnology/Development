@@ -72,8 +72,6 @@ def verify(seconds: float, cycles: int, speed: float) -> list[dict]:
                     time.sleep(0.1)
                 assert ready_at is not None, "emulator never completed pump-down"
                 assert state["connected"] and state["isVacuumSystemReady"], state
-                # Match executor release followed by service shutdown. The
-                # lifespan closes the same board again on context exit.
                 response = client.post("/vacuum/release", headers={"Authorization": "Bearer soak-only-token"})
                 assert response.status_code == 200, response.text
             result = {"cycle": cycle, "duration_seconds": round(time.monotonic() - started, 3),

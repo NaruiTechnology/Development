@@ -1,8 +1,3 @@
-#-------------------------------------------------------------------------------
-# launchIonbeamWebFrontend_state.py
-#
-# Start `npm run dev` in ionbeam-web/frontend, detached.
-#-------------------------------------------------------------------------------
 from .detachedShellLaunch_state import detachedShellLaunch_state
 
 

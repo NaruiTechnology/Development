@@ -11,10 +11,6 @@ from .device import GlasgowDeviceError
 import logging
 logger = logging.getLogger(__name__)
 
-# Per-transfer FIFO messages were raised to INFO during USB bring-up. At scan
-# rates they cost tens of thousands of log records per frame on the host path
-# that must keep the FPGA fed, so they go back to upstream Glasgow's TRACE
-# level. Enable with logging.getLogger(...).setLevel(5) when debugging USB.
 _TRACE = 5
 if logging.getLevelName(_TRACE) != "TRACE":
     logging.addLevelName(_TRACE, "TRACE")
@@ -177,11 +173,6 @@ class DirectDemultiplexerInterface(AccessDemultiplexerInterface):
             self._endpoint_in,  self._in_interface,
             self.device.usb_handle.getConfiguration())
 
-        # A new host connection may reuse an already-running bitstream. In
-        # that case the gateware is not reset by FPGA configuration, so its
-        # command parser and FIFOs may still contain state from the previous
-        # connection. Always assert the interface reset before activating the
-        # USB endpoints; it is deasserted below after the read queue is ready.
 
         await self.device.write_register(self._addr_reset, 1)
 
@@ -209,9 +200,6 @@ class DirectDemultiplexerInterface(AccessDemultiplexerInterface):
 
         await asyncio.sleep(0)
 
-        # Deassert the multiplexer hardware reset so the subtarget can run.
-        # DirectMultiplexerInterface adds a reset register (init=1) that holds
-        # the subtarget in ResetInserter reset until explicitly cleared here.
         logger.warning("FIFO: deasserting multiplexer reset (addr=%d)", self._addr_reset)
         await self.device.write_register(self._addr_reset, 0)
         logger.warning("FIFO: _activate complete")

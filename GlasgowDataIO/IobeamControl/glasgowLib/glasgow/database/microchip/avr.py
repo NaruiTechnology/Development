@@ -6,11 +6,10 @@ __all__ = ["devices", "devices_by_signature"]
 
 AVRDevice = namedtuple("AVRDevice", (
     "name", "signature",
-    # All sizes in bytes
     "calibration_size", "fuses_size",
     "program_size", "program_page",
     "eeprom_size", "eeprom_page",
-    "erase_time", # None indicates to use polling, otherwise give worst-case duration in ms
+    "erase_time",
 ))
 
 def ATtiny(name, signature, program_size, program_page, eeprom_size, fuses_size=2, erase_time=None):
@@ -29,14 +28,12 @@ def ATmega(name, signature, program_size, program_page, eeprom_size, eeprom_page
 
 
 devices = [
-    # ATtiny series
     ATtiny("13a",  (0x1e, 0x90, 0x07), program_size=1024,  program_page=32,  eeprom_size=64,
                                        fuses_size=2),
     ATtiny("25",   (0x1e, 0x91, 0x08), program_size=1024,  program_page=32,  eeprom_size=128),
     ATtiny("26",   (0x1e, 0x91, 0x09), program_size=2048,  program_page=32,  eeprom_size=128, erase_time=15),
     ATtiny("45",   (0x1e, 0x92, 0x06), program_size=2048,  program_page=64,  eeprom_size=256),
     ATtiny("85",   (0x1e, 0x93, 0x0B), program_size=4096,  program_page=64,  eeprom_size=512),
-    # ATmega series
     ATmega("8",    (0x1e, 0x93, 0x07), program_size=8192,  program_page=64,  eeprom_size=512, erase_time=15),
     ATmega("48",   (0x1e, 0x92, 0x05), program_size=4096,  program_page=64,  eeprom_size=256),
     ATmega("48P",  (0x1e, 0x92, 0x0a), program_size=4096,  program_page=64,  eeprom_size=256),

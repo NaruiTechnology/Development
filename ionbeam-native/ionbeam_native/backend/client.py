@@ -38,7 +38,6 @@ class Backend:
         self._token = token
         self._local = threading.local()
 
-    # one httpx.Client per worker thread (connection reuse, thread safety)
     def _client(self) -> httpx.Client:
         client = getattr(self._local, "client", None)
         if client is None:
@@ -67,7 +66,6 @@ class Backend:
             kwargs["timeout"] = timeout
         return self._client().request(method, path, **kwargs)
 
-    # ---- JSON helpers --------------------------------------------------------
 
     @staticmethod
     def read_json(response: httpx.Response, label: str) -> Any:

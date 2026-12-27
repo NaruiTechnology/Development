@@ -24,8 +24,6 @@ class _RecordingStream:
         self.events.append(("flush", b""))
 
     async def read(self, length):
-        # Real USB reads suspend, allowing the raster sender task to fill the
-        # OUT queue concurrently. Preserve that scheduling behavior here.
         await asyncio.sleep(0)
         return memoryview(bytes(length))
 
@@ -60,7 +58,6 @@ class RasterCommandBatchingTest(unittest.TestCase):
 
 class LinkChunkLatencyTest(unittest.TestCase):
     def test_chunk_covers_min_beam_time(self):
-        # 8 MHz conversions, dwell 16 -> 17 conversions per pixel; 100 ms -> 47059 pixels
         self.assertEqual(_link_chunk_latency(8196, 16, 8e6, 100.0), 47059 * 16)
 
     def test_requested_is_lower_bound(self):
@@ -78,7 +75,6 @@ class LinkChunkLatencyTest(unittest.TestCase):
 
     def test_dac_ramp_uses_one_complete_sweep(self):
         svc = DeviceService(str(CONFIG_PATH))
-        # DacRampRequest's upstream-compatible default is dwell=500.
         ramp = DacRampRequest()
         cmd = svc._build_dac_ramp_cmd(ramp)
         latency = svc._chunk_latency("dac_ramp", ramp.latency_bytes, cmd)
@@ -139,9 +135,6 @@ class SawtoothRoutingTest(unittest.TestCase):
         self.assertEqual(cmd._dwell, 16)
 
     def test_raster_routed_vector_is_not_point_capped(self):
-        # Routed to the raster generator: sized like a raster (100 ms at
-        # 8 MHz / 17 conversions = 47059 pixels), not the 32768-point cap
-        # meant for streamed 6-byte vector points.
         cmd = self.svc._build_vector_cmd(_req())
         self.assertIsInstance(cmd, RasterScanCommand)
         self.assertEqual(self.svc._chunk_latency("vector", 8196, cmd), 47059 * 16)
@@ -177,11 +170,11 @@ class LinkStatsTest(unittest.TestCase):
         self.assertAlmostEqual(s.beam_s(), 1.0, places=5)
 
     def test_link_keeps_up(self):
-        s, wall = self._stats(0.001, 0.001, 1.05)      # beam 1.0 s
+        s, wall = self._stats(0.001, 0.001, 1.05)
         self.assertEqual(s.limit_hint(wall), "none")
 
     def test_out_limited(self):
-        s, wall = self._stats(0.2, 0.001, 2.2)         # 200 ms flush > 100 ms beam/chunk
+        s, wall = self._stats(0.2, 0.001, 2.2)
         self.assertEqual(s.limit_hint(wall), "OUT(flush)")
 
     def test_consumer_limited(self):

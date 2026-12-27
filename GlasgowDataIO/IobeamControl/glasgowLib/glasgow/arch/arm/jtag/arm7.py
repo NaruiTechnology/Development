@@ -1,6 +1,3 @@
-# Ref: ARM7TDMI-S Revision: r4p3 Technical Reference Manual
-# Document Number: DDI 0234B
-# Accession: G00093
 
 import enum
 
@@ -9,15 +6,12 @@ from ....support.bitstruct import *
 
 
 __all__ = [
-    # IR values
     "IR_SCAN_N", "IR_RESTART", "IR_INTEST", "IR_IDCODE", "IR_BYPASS",
 
-    # EICE registers
     "EICE_Reg", "EICE_DBGCTL", "EICE_DBGSTA", "EICE_DCCCTL", "EICE_Wx_CTRL",
 ]
 
 
-# IR values
 
 IR_SCAN_N  = bits("0010")
 IR_RESTART = bits("0100")
@@ -26,7 +20,6 @@ IR_IDCODE  = bits("1110")
 IR_BYPASS  = bits("1111")
 
 
-# EICE registers
 
 class EICE_Reg(enum.IntEnum):
     DBGCTL = 0

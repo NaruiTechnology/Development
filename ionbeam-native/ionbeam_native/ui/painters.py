@@ -150,7 +150,6 @@ def paint_vector_custom(buf: np.ndarray, edge: int, render_index: np.ndarray, po
     low, high = _levels(hist, setting)
     lut = level_lut(low, high)
     rgba = np.zeros((edge * edge, 4), dtype=np.uint8)
-    # draw order: later points overwrite earlier ones (as the JS loop does)
     order_idx = idx[ok]
     px = _gray_rgba(buf[order_idx], lut)
     b = blank[ok]
@@ -158,9 +157,8 @@ def paint_vector_custom(buf: np.ndarray, edge: int, render_index: np.ndarray, po
     px[b, 0], px[b, 1], px[b, 2] = ROI_ACTION_BLANK_COLOR
     sm = s & ~b
     px[sm, 0], px[sm, 1], px[sm, 2] = spot_color
-    rgba[order_idx] = px          # numpy assignment keeps the last write per index
+    rgba[order_idx] = px
     if spot_mask is not None:
-        # spot selections win even when several points collapse onto one pixel
         spot_idx = idx[(spot_mask[:n]) & ~blank & ok]
         if spot_idx.size:
             rgba[spot_idx, 0], rgba[spot_idx, 1], rgba[spot_idx, 2] = spot_color

@@ -23,7 +23,7 @@ DEVELOPMENT = Path(__file__).resolve().parents[3]
 class ScanConfigurationTest(unittest.TestCase):
     def test_configured_y_reflection_at_dac_latches(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
-        config.__dict__["allowExternalTakeover"] = False  # independent of local operator settings
+        config.__dict__["allowExternalTakeover"] = False
         action = GetStateConfigByName(config, "streamData")["actionData"]
         action["transforms"] = {"xflip": False, "yflip": True, "rotate90": False}
         args = configure_scan_args(config, action, SimpleNamespace())
@@ -32,7 +32,6 @@ class ScanConfigurationTest(unittest.TestCase):
         sim.add_clock(1 / 48_000_000)
 
         async def bench(ctx):
-            # Unequal coordinates expose both an axis swap and a reflection.
             ctx.set(dut.dac_stream.payload.dac_x_code, 1234)
             ctx.set(dut.dac_stream.payload.dac_y_code, 5678)
             ctx.set(dut.dac_stream.valid, 1)
@@ -55,15 +54,13 @@ class ScanConfigurationTest(unittest.TestCase):
 
     def test_shipped_instrument_roles_transforms_delay_and_voltage(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
-        config.__dict__["allowExternalTakeover"] = False  # independent of local operator settings
+        config.__dict__["allowExternalTakeover"] = False
         action = GetStateConfigByName(config, "streamData")["actionData"]
         args = configure_scan_args(config, action, SimpleNamespace())
         self.assertTrue(action["simulation"]["enabled"])
         self.assertEqual(action["simulation"]["mode"], "image")
         self.assertEqual(action["simulation"]["patternKind"], "bars")
         self.assertEqual(args.port_spec, "AB" if config.IsProduction else "A")
-        # Single ion column: the scan-select relay is the ion role, so it
-        # follows external control instead of the constant electron enable.
         self.assertEqual([pin.number for pin in args.ibeam_scan_enable], [0, 1])
         self.assertIsNone(args.ebeam_scan_enable)
         self.assertIsNone(args.ebeam_blank_enable)
@@ -77,7 +74,7 @@ class ScanConfigurationTest(unittest.TestCase):
 
     def test_dual_relay_profile_builds_both_active_high_scan_outputs(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
-        config.__dict__["allowExternalTakeover"] = False  # independent of local operator settings
+        config.__dict__["allowExternalTakeover"] = False
         config.LogName = "DualRelayBuildTest"
         action = GetStateConfigByName(config, "streamData")["actionData"]
         args = configure_scan_args(config, action, SimpleNamespace())
@@ -95,8 +92,6 @@ class ScanConfigurationTest(unittest.TestCase):
         self.assertNotIn("set_io port_a_5__io__io ", pcf)
 
     def test_factory_default_matches_single_ion_harness_and_voltage(self):
-        # streamData_default.json is the restore target for Settings; it must
-        # carry the same beam roles and the 3.3 V differential blanker level.
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData_default.json"))
         action = GetStateConfigByName(config, "streamData")["actionData"]
         args = configure_scan_args(config, action, SimpleNamespace())
@@ -246,7 +241,7 @@ class ScanConfigurationTest(unittest.TestCase):
 
     def test_build_files_identical_without_voltage_map_and_named_pins_present(self):
         config = AutomationConfig(str(DEVELOPMENT / "GlasgowDataIO/Json/streamData.json"))
-        config.__dict__["allowExternalTakeover"] = False  # independent of local operator settings
+        config.__dict__["allowExternalTakeover"] = False
         config.LogName = "PinBuildTest"
         for adc in (False, True):
             plans = []

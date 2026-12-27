@@ -9,7 +9,6 @@ class Memory25xAppletTestCase(GlasgowAppletV2TestCase, applet=Memory25xApplet):
     def test_build(self):
         self.assertBuilds()
 
-    # Flash used for testing: Winbond 25Q32FV
     hardware_args = "-V 3.3 --sck A0 --io A1:4 --cs A5"
     dut_ids = (0xef, 0x15, 0x4016)
     dut_page_size   = 0x100
@@ -106,7 +105,6 @@ class Memory25xAppletTestCase(GlasgowAppletV2TestCase, applet=Memory25xApplet):
 
     @applet_v2_hardware_test(prepare=prepare_flash_data, args=hardware_args, mock="m25x_iface.qspi")
     async def test_api_program(self, applet):
-        # crosses the page boundary
         await applet.m25x_iface.write_enable()
         await applet.m25x_iface.program(self.dut_page_size * 2 - 6, b"before/after", page_size=0x100)
         self.assertEqual(await applet.m25x_iface.read(self.dut_page_size * 2 - 6, 12),

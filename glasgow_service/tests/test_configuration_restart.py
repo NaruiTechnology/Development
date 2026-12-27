@@ -25,8 +25,6 @@ def reset_services(tmp_path, **overrides):
 
     executable("id", 'if [[ "$1" == "-un" ]]; then echo operator; else echo sudo; fi\n')
     executable("sleep", "exit 0\n")
-    # INACTIVE_UNIT never becomes active; STOPPED_UNIT is inactive until it is
-    # started; FAIL_UNIT fails its restart/start.
     systemctl = executable("systemctl", '''
 echo "$*" >> "$RESET_LOG"
 unit="${@: -1}"

@@ -1,32 +1,3 @@
-#-------------------------------------------------------------------------------
-# provisionSecrets_state.py
-#
-# Create or complete the owner-only secrets file every Iobeam component reads
-# credentials from (see Development/secretstore), without asking the
-# installer anything. Runs right after stopLocalSystem and BEFORE
-# createDeployFolder deletes DeployRoot, so values can still be carried over
-# from the installation being replaced.
-#
-# Where values come from, first match wins:
-#   1. a prepared file passed with  distributionDeployApp.py --secrets-file F
-#      (or actionData.secretsSeedFile) -- replaces stored values
-#   2. the existing secrets file (kept across deployments)
-#   3. the deploy shell's environment (export NAME=...)
-#   4. what earlier releases left on this host:
-#        - the installation in DeployRoot (JSON files, backend .env)
-#        - DeployWorkspace_* handoff archives / folders of earlier releases
-#          next to this one, in ~ , ~/Downloads and /tmp (deploy manifest
-#          and dist_app.zip)
-#        - ~/.bashrc  (export GLASGOW_TOKEN=... appended by exportEnv)
-#        - /etc/glasgow-svc.env
-#   5. generated: GLASGOW_TOKEN, the local runtime DB password
-#   6. only if actionData.prompt is true and stdin is a terminal: a prompt
-#
-# A value that is still unknown does not stop the deployment: the
-# installation runs without it (local admin database, FTP upload off) and the
-# log ends with a summary of what is not configured and how to set it later.
-# No secret value is ever logged.
-#-------------------------------------------------------------------------------
 import os
 import subprocess
 import sys
@@ -55,8 +26,6 @@ class provisionSecrets_state(distributionDeploy_state):
             secretsFile = actionData.get("secretsFile") or ""
             secretsFile = (os.path.abspath(os.path.expanduser(secretsFile))
                            if secretsFile else store.default_secrets_path())
-            # Later states, child processes and manage-local-system.sh must
-            # all agree on the location.
             os.environ[store.ENV_SECRETS_FILE] = secretsFile
             variables = actionData.get("variables") or store.VARIABLES
 
@@ -115,11 +84,8 @@ class provisionSecrets_state(distributionDeploy_state):
             self.error("[{}] error: {}".format(name, e))
             self._success = False
 
-    # -- sources -----------------------------------------------------------------
     def _harvestEverything(self, store, variables, secretsFile, seed):
         """Values earlier releases left on this host, in priority order."""
-        # Every credential name an earlier release could have used, not only
-        # the provisioned variables (runtime / operation DB logins, SMTP...).
         wanted = ({str(v["name"]) for v in variables} | set(store.LEGACY_ENV_KEYS)
                   | {name for _, _, name in store.SECRET_BINDINGS if not name.endswith("_URL")})
         current = store.read_file(secretsFile)
@@ -159,8 +125,6 @@ class provisionSecrets_state(distributionDeploy_state):
     def _handoffSearchDirs(self):
         dirs = []
         work = os.path.abspath(self.workRoot())
-        # workRoot is <handoff>/DeployWorkSpace/Development: look beside the
-        # folder the current archive was extracted into.
         parts = work.split(os.sep)
         if "DeployWorkSpace" in parts:
             handoff = os.sep.join(parts[:parts.index("DeployWorkSpace")]) or os.sep
@@ -181,7 +145,6 @@ class provisionSecrets_state(distributionDeploy_state):
         except OSError:
             return ""
 
-    # -- reporting ---------------------------------------------------------------
     def _reportUnconfigured(self, store, variables, secretsFile):
         unset = [v for v in store.unresolved_variables(variables, secretsFile) if v.get("unset")]
         if not unset:

@@ -158,7 +158,7 @@ class _bitstruct:
 
 
 def bitstruct(name, size_bits, fields):
-    mod = sys._getframe(1).f_globals["__name__"] # see namedtuple()
+    mod = sys._getframe(1).f_globals["__name__"]
 
     cls = types.new_class(name, (_bitstruct,),
         exec_body=lambda ns: _bitstruct._define_fields_(ns, size_bits, fields))

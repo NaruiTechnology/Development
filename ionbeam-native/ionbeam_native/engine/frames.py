@@ -121,11 +121,11 @@ class VectorFrame:
         self.image = np.zeros(VEC_EDGE * VEC_EDGE, dtype=np.uint16)
         self.value_counts = np.zeros(65536, dtype=np.int64)
         self.index_map: Optional[np.ndarray] = None
-        self.custom_points: Optional[np.ndarray] = None        # (N, 2) float32, DAC coords
-        self.custom_render: Optional[np.ndarray] = None        # (N, 2) float32, render coords
-        self.custom_render_index: Optional[np.ndarray] = None  # (N,) int64, -1 = off-canvas
-        self.custom_blank: Optional[np.ndarray] = None         # (N,) bool
-        self.custom_spot: Optional[np.ndarray] = None          # (N,) bool
+        self.custom_points: Optional[np.ndarray] = None
+        self.custom_render: Optional[np.ndarray] = None
+        self.custom_render_index: Optional[np.ndarray] = None
+        self.custom_blank: Optional[np.ndarray] = None
+        self.custom_spot: Optional[np.ndarray] = None
         self.custom_count = 0
         self.cursor = 0
         self.revision = 0
@@ -133,7 +133,6 @@ class VectorFrame:
         self.nbytes = 0
         self.retain_feedback_on_complete = True
 
-    # ---- setupVector -----------------------------------------------------
 
     def setup(self, *, pattern: str, scan_path: str, points=None, edge: int = VEC_EDGE,
               roi: Optional[dict] = None, simulation_bitmap: Optional[dict] = None) -> None:
@@ -177,7 +176,6 @@ class VectorFrame:
             y0, y1 = min(roi["y_start"], roi["y_end"]), max(roi["y_start"], roi["y_end"])
         else:
             x0, x1, y0, y1 = 0, 16383, 0, 16383
-        # i = x * height + y  (column-major, as imageSlice builds it)
         gx = np.repeat(np.arange(width), height).astype(np.float64)
         gy = np.tile(np.arange(height), width).astype(np.float64)
         xs = x0 + (x1 - x0) * (gx / (width - 1) if width > 1 else 0 * gx)
@@ -196,7 +194,6 @@ class VectorFrame:
         self.custom_spot = spot
         self.custom_count = int(xs.size)
 
-    # ---- appendVectorSamples ---------------------------------------------
 
     def append(self, samples: np.ndarray, nbytes: int) -> None:
         with self.lock:
@@ -320,7 +317,6 @@ class AdcTimeline:
             self.revision += 1
 
 
-# ---- custom point helpers (imageSlice.ts) ------------------------------------
 
 def _point_x(p) -> float:
     return float(p[0]) if isinstance(p, (list, tuple)) else float(p["x"] if isinstance(p, dict) else p.x)

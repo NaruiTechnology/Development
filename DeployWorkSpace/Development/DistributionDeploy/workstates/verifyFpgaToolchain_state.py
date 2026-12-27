@@ -27,8 +27,6 @@ from .distributionDeploy_state import distributionDeploy_state
 
 DEFAULT_TOOLS = ("yosys", "nextpnr-ice40", "icepack")
 
-# Runs inside the deployed venv.  Exit codes: 0 ok, 2 no toolchain, 3 a tool
-# is present but cannot report a version (missing or crashing).
 CHECK_SCRIPT = r'''
 import sys
 import os

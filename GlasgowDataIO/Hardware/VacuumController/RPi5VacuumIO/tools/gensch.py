@@ -63,12 +63,10 @@ def bbox(ref, u):
         xs += [x, x + ox * L]; ys += [-y, -y + oy * L]
     return min(xs), min(ys), max(xs), max(ys)
 
-# flow layout: blocks placed left-to-right in rows; items flow in columns inside a block
 MARGIN, BH_MAX = 20, 150
 placements, block_frames = {}, []
 bx, by, row_h = MARGIN, MARGIN + 5, 0
 for title, items in BLOCKS:
-    # pre-compute block columns
     cols, col, ch, maxh = [], [], 0, 0
     for ref, u in items:
         x1, y1, x2, y2 = bbox(ref, u); h = y2 - y1 + 6

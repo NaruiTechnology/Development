@@ -1,4 +1,3 @@
-# Ref: https://prjunnamed.github.io/prjcombine/xpla3/index.html
 
 import logging
 import argparse
@@ -21,20 +20,17 @@ def jed_bits(device):
         odd = fb % 2
         fb_row = fb // 2 % device.fb_rows
         fb_col = device.fb_cols[fb // 2 // device.fb_rows]
-        # IMUX
         for imux in range(40):
             for j in range(device.imux_width):
                 col = fb_col.imux_col + (device.imux_width - 1 - j)
                 row = fb_row * 52 + (imux + 2 if imux < 20 else imux + 10)
                 yield row, odd ^ 1, col
-        # PLA AND
         for pt in range(48):
             col = fb_col.pt_col + (95 - pt if odd else pt)
             for imux in range(40):
                 row = fb_row * 52 + (imux + 2 if imux < 20 else imux + 10)
                 yield row, 0, col
                 yield row, 1, col
-            # foldback NAND
             for row, plane in [
                 (0, 1),
                 (0, 0),
@@ -46,33 +42,28 @@ def jed_bits(device):
                 (51, 1),
             ]:
                 yield row, plane, col
-        # PLA OR
         for pt in range(48):
             col = fb_col.pt_col + (95 - pt if odd else pt)
             for mc in range(16):
                 row = fb_row * 52 + 22 + mc // 2
                 plane = 1 - mc % 2
                 yield row, plane, col
-        # per-FB misc bits
         for row, plane, col in FB_BITS:
             row = fb_row * 52 + 24 + row
             col = fb_col.mc_col + (9 - col if odd else col)
             yield row, plane, col
-        # per-MC bits (MCs with IOBs)
         for mc in range(16):
             if mc in device.io_mcs:
                 for row, plane, col in MC_BITS_IOB:
                     row = fb_row * 52 + (mc * 3 if mc < 8 else mc * 3 + 4) + row
                     col = fb_col.mc_col + (9 - col if odd else col)
                     yield row, plane, col
-        # per-MC bits (MCs without IOBs)
         for mc in range(16):
             if mc not in device.io_mcs:
                 for row, plane, col in MC_BITS_BURIED:
                     row = fb_row * 52 + (mc * 3 if mc < 8 else mc * 3 + 4) + row
                     col = fb_col.mc_col + (9 - col if odd else col)
                     yield row, plane, col
-    # misc global bits
     for row, plane, col in device.global_bits:
         yield row, plane, col
 

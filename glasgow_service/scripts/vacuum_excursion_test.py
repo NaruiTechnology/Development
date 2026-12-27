@@ -53,14 +53,13 @@ from pathlib import Path
 
 MECHANICAL = "MechanicalVacuumPump"
 RESTART_WORDS = {"r", "restart", "--restart"}
-POLL = 0.5                      # wall seconds between status reads
+POLL = 0.5
 
 GREEN, RED, DIM, BOLD, RESET = "\033[32m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
 if not sys.stdout.isatty():
     GREEN = RED = DIM = BOLD = RESET = ""
 
 
-# --------------------------------------------------------------------- client
 
 class ServiceClient:
     """Thin wrapper over the SBC vacuum HTTP API (httpx or FastAPI TestClient)."""
@@ -80,7 +79,6 @@ class ServiceClient:
         try:
             response = self.http.request(method, path, **kwargs)
         except Exception as exc:
-            # httpx transport errors are not OSError; report them uniformly.
             if type(exc).__module__.startswith("httpx"):
                 raise ConnectionError(str(exc)) from None
             raise
@@ -177,7 +175,6 @@ def local_client(speed: float):
             yield ServiceClient(http, None)
 
 
-# --------------------------------------------------------------------- helpers
 
 def pumps_by_name(state: dict) -> dict[str, dict]:
     return {p["name"]: p for p in state["pumps"]}
@@ -230,7 +227,7 @@ def wait_for(client: ServiceClient, predicate, timeout: float, *, show: str | No
 
 def pick_pump(client: ServiceClient, requested: str | None) -> str:
     """The requested pump, or one picked at random from the configured list."""
-    names = [p["name"] for p in client.vacuum()["pumps"]]       # VacuumPumps, in order
+    names = [p["name"] for p in client.vacuum()["pumps"]]
     if requested:
         match = next((n for n in names if n.lower() == requested.lower()), None)
         if match is None:
@@ -302,14 +299,12 @@ def wait_until_green(client: ServiceClient, pump: str, timeout: float) -> dict |
     return None
 
 
-# --------------------------------------------------------------------- one run
 
 def run_excursion(client: ServiceClient, pump: str, args) -> bool:
     checks = Checks()
     mechanical = pump == MECHANICAL
     print(f"\n{BOLD}=== Vacuum excursion test: {pump}{' (backing pump: restart edge case)' if mechanical else ''} ==={RESET}")
 
-    # 0. The pump must be running and green before the test starts.
     print(" 0. waiting until it is running, valve open, card green ...")
     state = wait_until_green(client, pump, args.timeout)
     if not checks.check(f"{pump} running, valve open, card green", state is not None):
@@ -322,7 +317,6 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
         print(f"   {describe(p)}")
 
     try:
-        # 1. Slow rise until the reading crosses the configured value.
         print(f" 1. raising the {pump} gauge reading over ~{args.ramp_seconds:.0f} s ...")
         start_level, end_level = threshold * 0.02, threshold * 1.10
         started = time.monotonic()
@@ -338,7 +332,7 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
             pct = 100.0 * (p["value"] or 0.0) / threshold
             line = (f"   reading {fmt(p['value'])} / {fmt(threshold)}  ({pct:5.1f} %)  "
                     f"valve {'OPEN' if p.get('valve_open') else 'CLOSED'}  card {p['border']}")
-            if line != last_line:          # the service updates once a second
+            if line != last_line:
                 print(line)
                 last_line = line
             if p["value"] is not None and p["value"] > threshold:
@@ -347,7 +341,6 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
         if not checks.check("reading crossed the configured value", crossed is not None):
             return False
 
-        # 2. Isolation: valve closed (switch off), card red.
         print(" 2. checking isolation ...")
         if mechanical:
             isolated = wait_for(client, lambda s: all(
@@ -382,14 +375,12 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
             print(f"   holding the excursion {args.hold_seconds:.0f} s (watch the dashboard) ...")
             time.sleep(args.hold_seconds)
 
-        # 3. Release: the running pump works the reading back down.
         print(" 3. releasing; the pump works the reading back down ...")
         client.excursion(pump, release=True, recovery_s=args.recovery_s)
         recovered = wait_for(client, lambda s: pumps_by_name(s)[pump]["border"] == "ready"
                              and pumps_by_name(s)[pump].get("valve_open") is True,
                              args.timeout, show=pump)
 
-        # 4. Green again.
         state = recovered or client.vacuum()
         p = pumps_by_name(state)[pump]
         checks.check("reading back at or below the configured value",
@@ -411,7 +402,7 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
             print(f"   {describe(q)}")
     finally:
         try:
-            client.excursion(pump, mbar=0, release=True)     # never leave one behind
+            client.excursion(pump, mbar=0, release=True)
         except Exception as exc:   # pragma: no cover - best effort
             if "HTTP 401" not in str(exc):
                 print(f"   {RED}warning: could not clear the excursion: {exc}{RESET}")
@@ -422,7 +413,6 @@ def run_excursion(client: ServiceClient, pump: str, args) -> bool:
     return checks.passed
 
 
-# --------------------------------------------------------------------- restart
 
 def stages_of(state: dict) -> list[list[str]]:
     """Cascade stages: consecutive pumps sharing a groupName."""
@@ -440,7 +430,6 @@ def run_restart(client: ServiceClient, args) -> bool:
     checks = Checks()
     print(f"\n{BOLD}=== Mechanical pump restart test: {MECHANICAL} ==={RESET}")
 
-    # 0. Start from a fully running system.
     print(" 0. waiting until every pump is running, valves open, cards green ...")
     deadline = time.monotonic() + args.timeout
     resumed = False
@@ -460,7 +449,6 @@ def run_restart(client: ServiceClient, args) -> bool:
         print(f"   {describe(q)}")
     stages = stages_of(state)
 
-    # 1. Request the restart: the stop phase is applied before the call returns.
     print(f" 1. restarting {MECHANICAL} (OFF for {args.off_seconds:g} s) ...")
     requested_at = time.monotonic()
     state = client.restart(MECHANICAL, args.off_seconds)
@@ -478,7 +466,6 @@ def run_restart(client: ServiceClient, args) -> bool:
     for q in state["pumps"]:
         print(f"   {describe(q)}")
 
-    # 2. The mechanical pump comes back ON after the dwell.
     print(" 2. waiting for the mechanical pump to switch ON again ...")
     back_on = wait_for(client, lambda s: pumps_by_name(s)[MECHANICAL]["power"],
                        args.off_seconds + 30.0)
@@ -490,7 +477,6 @@ def run_restart(client: ServiceClient, args) -> bool:
         diagnose(client.vacuum(), MECHANICAL)
         return False
 
-    # 3. The cascade restarts from the top, stage by stage.
     print(" 3. watching the cascade restart ...")
     powered_at: dict[str, float] = {}
     green_at: dict[str, float] = {}
@@ -532,7 +518,6 @@ def run_restart(client: ServiceClient, args) -> bool:
     return checks.passed
 
 
-# --------------------------------------------------------------------- main
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

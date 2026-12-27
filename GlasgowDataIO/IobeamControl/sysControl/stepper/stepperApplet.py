@@ -100,5 +100,4 @@ class ControlStepperApplet(GlasgowApplet):
 
     @classmethod
     def tests(cls):
-        # placeholder hook for your test suite (optional)
         return []

@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 import time
 import unittest 
 from abc import abstractmethod
@@ -37,7 +36,7 @@ class my_class_with_timeout_function:
         print('Call _timeoutTimer, timeout={}'.format(timeout), 'reset={}'.format(reset))
         return self._timeoutTimer.isTimeout
 
-    def _checkTimeout(self, timeout, reset=False):  # timeout in seconds, reset = False
+    def _checkTimeout(self, timeout, reset=False):
         self._success = True
         if self._timeoutTimer(timeout, reset):
             self._success = False
@@ -72,7 +71,7 @@ class myDerivedClass(my_class_with_timeout_function):
 
     try:
         class myDerivedClassInError(my_class_with_timeout_function):
-            @overrides() # missing the base calss as parameter
+            @overrides()
             def DoWork(self):
                 pass
     except Exception as e:
@@ -95,11 +94,10 @@ class test_decoders(unittest.TestCase, my_class_with_timeout_function):
         self.assertFalse(concretClass is None)
         concretClass.DoWork()
 
-    @unittest.expectedFailure
     def test_callAbstractMethod(self):
         baseClass = my_class_with_timeout_function()
-        self.assertFalse(baseClass is None)
-        baseClass.DoWork()
+        with self.assertRaisesRegex(NotImplementedError, "implement the DoWork method"):
+            baseClass.DoWork()
 
     def test_MyClassWithTimeoutFunction(self):
         myClass = my_class_with_timeout_function()
@@ -127,7 +125,7 @@ class test_decoders(unittest.TestCase, my_class_with_timeout_function):
     def test_timeout_yes(self):
         timeout = 5
         delay = 6
-        self._checkTimeout(timeout, True)  # reset the timer
+        self._checkTimeout(timeout, True)
         '''
             Do something with long last time
         '''
@@ -138,7 +136,7 @@ class test_decoders(unittest.TestCase, my_class_with_timeout_function):
     def test_timeout_no(self):
         timeout = 10
         delay = 1
-        self._checkTimeout(timeout, True)  # reset the timer
+        self._checkTimeout(timeout, True)
         self._delay(delay)
         self._checkTimeout(timeout)
         self.assertEqual(True, self._success)
@@ -149,4 +147,3 @@ class test_decoders(unittest.TestCase, my_class_with_timeout_function):
             now = time.time()
             if now - start > timeout:
                 break
-

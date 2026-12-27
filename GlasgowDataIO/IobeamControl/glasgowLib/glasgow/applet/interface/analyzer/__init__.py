@@ -51,7 +51,7 @@ class AnalyzerApplet(GlasgowApplet):
     description = """
     Capture waveforms, similar to a logic analyzer.
     """
-    required_revision = "C0" # iCE40UP5K isn't quite fast enoughs
+    required_revision = "C0"
 
     @classmethod
     def add_build_arguments(cls, parser, access):
@@ -130,7 +130,7 @@ class AnalyzerApplet(GlasgowApplet):
                         overrun = True
                         break
 
-                    if "pin" in events: # could be also "throttle"
+                    if "pin" in events:
                         value = events["pin"]
                         for bit, signal in enumerate(signals):
                             vcd_writer.change(signal, timestamp, (value >> bit) & 1)

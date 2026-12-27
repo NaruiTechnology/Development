@@ -1,7 +1,3 @@
-# Ref: https://ae-bst.resource.bosch.com/media/_tech/media/datasheets/BST-BMP280-DS001.pdf
-# Accession: G00028
-# Ref: https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf
-# Accession: G00050
 
 import logging
 import asyncio
@@ -11,32 +7,32 @@ from ... import *
 from ...interface.i2c_initiator import I2CInitiatorApplet
 
 
-REG_CAL_T1      = 0x88 # 16-bit unsigned
-REG_CAL_T2      = 0x8A # 16-bit signed
-REG_CAL_T3      = 0x8C # 16-bit signed
-REG_CAL_P1      = 0x8E # 16-bit unsigned
-REG_CAL_P2      = 0x90 # 16-bit signed
-REG_CAL_P3      = 0x92 # 16-bit signed
-REG_CAL_P4      = 0x94 # 16-bit signed
-REG_CAL_P5      = 0x96 # 16-bit signed
-REG_CAL_P6      = 0x98 # 16-bit signed
-REG_CAL_P7      = 0x9A # 16-bit signed
-REG_CAL_P8      = 0x9C # 16-bit signed
-REG_CAL_P9      = 0x9E # 16-bit signed
-REG_CAL_H1      = 0xA1 # 8-bit unsigned
-REG_CAL_H2      = 0xE1 # 16-bit signed
-REG_CAL_H3      = 0xE3 # 8-bit unsigned
-REG_CAL_H4_H5   = 0xE4 # see datasheet
-REG_CAL_H6      = 0xE7 # 8-bit signed
+REG_CAL_T1      = 0x88
+REG_CAL_T2      = 0x8A
+REG_CAL_T3      = 0x8C
+REG_CAL_P1      = 0x8E
+REG_CAL_P2      = 0x90
+REG_CAL_P3      = 0x92
+REG_CAL_P4      = 0x94
+REG_CAL_P5      = 0x96
+REG_CAL_P6      = 0x98
+REG_CAL_P7      = 0x9A
+REG_CAL_P8      = 0x9C
+REG_CAL_P9      = 0x9E
+REG_CAL_H1      = 0xA1
+REG_CAL_H2      = 0xE1
+REG_CAL_H3      = 0xE3
+REG_CAL_H4_H5   = 0xE4
+REG_CAL_H6      = 0xE7
 
-REG_ID          = 0xD0 # 8-bit
+REG_ID          = 0xD0
 BIT_ID_BMP280   = 0x58
 BIT_ID_BME280   = 0x60
 
-REG_RESET       = 0xE0 # 8-bit
+REG_RESET       = 0xE0
 BIT_RESET       = 0xB6
 
-REG_CTRL_HUM    = 0xF2 # 8-bit
+REG_CTRL_HUM    = 0xF2
 BIT_OSRS_H_S    = 0b00000_000
 BIT_OSRS_H_1    = 0b00000_001
 BIT_OSRS_H_2    = 0b00000_010
@@ -53,11 +49,11 @@ bit_osrs_hum = {
     16: BIT_OSRS_H_16,
 }
 
-REG_STATUS      = 0xF3 # 8-bit
+REG_STATUS      = 0xF3
 BIT_IM_UPDATE   = 0b00000001
 BIT_MEAS        = 0b00001000
 
-REG_CTRL_MEAS   = 0xF4 # 8-bit
+REG_CTRL_MEAS   = 0xF4
 MASK_OSRS       = 0b111111_00
 MASK_OSRS_P     = 0b111_00000
 BIT_OSRS_P_S    = 0b000_00000
@@ -102,7 +98,7 @@ bit_mode = {
     "normal": BIT_MODE_NORMAL,
 }
 
-REG_CONFIG    = 0xF5 # 8-bit
+REG_CONFIG    = 0xF5
 MASK_T_SB     = 0b111_00000
 BIT_T_SB_0_5  = 0b000_00000
 BIT_T_SB_62_5 = 0b001_00000
@@ -138,9 +134,9 @@ bit_iir = {
     16: BIT_IIR_16,
 }
 
-REG_PRESS     = 0xF7 # 20-bit unsigned
-REG_TEMP      = 0xFA # 20-bit unsigned
-REG_HUM       = 0xFD # 16-bit unsigned
+REG_PRESS     = 0xF7
+REG_TEMP      = 0xFA
+REG_HUM       = 0xFD
 
 
 class BMx280Error(GlasgowAppletError):
@@ -247,7 +243,6 @@ class BMx280Interface:
             self._h2 = await self._read_reg16sle(REG_CAL_H2)
             self._h3 = await self._read_reg8u(REG_CAL_H3)
             self._h6 = await self._read_reg8s(REG_CAL_H6)
-            # what the hell happened here??
             h4_h5_1 = await self._read_reg8u(REG_CAL_H4_H5 + 0)
             h4_h5_2 = await self._read_reg8u(REG_CAL_H4_H5 + 1)
             h4_h5_3 = await self._read_reg8u(REG_CAL_H4_H5 + 2)
@@ -284,7 +279,7 @@ class BMx280Interface:
         config = (config & ~MASK_MODE) | bit_mode[mode]
         await self._write_reg8u(REG_CTRL_MEAS, config)
         if mode == "force":
-            await asyncio.sleep(0.050) # worst case
+            await asyncio.sleep(0.050)
 
     async def _get_temp_fine(self):
         await self._read_cal()
@@ -297,7 +292,7 @@ class BMx280Interface:
     async def get_temperature(self):
         tf = await self._get_temp_fine()
         t  = tf / 5120.0
-        return t # in °C
+        return t
 
     async def get_pressure(self):
         await self._read_cal()
@@ -314,12 +309,12 @@ class BMx280Interface:
         x1 = self._p9 * p * p / 2147483648.0
         x2 = p * self._p8 / 32768.0
         p  = p + (x1 + x2 + self._p7) / 16.0
-        return p # in Pa
+        return p
 
     async def get_altitude(self, p0=101325):
         p  = await self.get_pressure()
         h  = 44330 * (1 - (p / p0) ** (1 / 5.255))
-        return h # in m
+        return h
 
     async def get_humidity(self):
         if not self._has_hum:

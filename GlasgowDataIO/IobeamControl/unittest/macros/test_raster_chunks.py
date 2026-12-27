@@ -65,7 +65,6 @@ class RasterChunkEquivalenceTest(unittest.TestCase):
         self.assertGreater(cases, 1000)
 
     def test_large_frame_is_cheap(self):
-        # 2048x2048 at dwell 1 with 100 ms chunks: must be O(chunks), not O(pixels)
         import time
         rng = DACCodeRange(0, 2048, 256)
         cmd = RasterScanCommand(cookie=1, x_range=rng, y_range=rng, dwell_time=1)

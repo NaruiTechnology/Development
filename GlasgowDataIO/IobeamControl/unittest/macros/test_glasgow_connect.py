@@ -33,7 +33,6 @@ class GlasgowConnectTest(unittest.TestCase):
 
 
     def test_connect(self):
-        #pytest.skip('----Temporarily skipped, TODO')
         asyncio.run(self.connect_test())
 
     def test_mock_connection(self):
@@ -55,7 +54,6 @@ class GlasgowConnectTest(unittest.TestCase):
         conn = MockConnection()
         await conn._connect()
   
-        # Simulating the packing logic for a 12-bit resolution
         test_values = [0, 1, 2, 5, 8, 9, 10]
         packed_data = struct.pack(f">{len(test_values)}H", *test_values)
         

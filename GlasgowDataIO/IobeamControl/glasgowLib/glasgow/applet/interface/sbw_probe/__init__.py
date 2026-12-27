@@ -1,5 +1,3 @@
-# Ref: MSP430™ Programming With the JTAG Interface
-# Accession: G00038
 
 import logging
 import asyncio
@@ -71,12 +69,6 @@ class SpyBiWireProbeAdapter(Elaboratable):
             m.d.sync += timer.eq(timer - 1)
 
         with m.FSM():
-            # This logic follows "JTAG Access Entry Sequences (for Devices That Support SBW)",
-            # Case 1a: SBW entry sequence in section 2.3.1.1.
-            #
-            # Note that because SBW does not have any way to re-synchronize its time slots,
-            # the only way to restore lost SBW synchronization is to reset the entire applet
-            # for >100 us, which will reset the DUT and restart the SBW entry sequence.
             with m.State("RESET-1"):
                 with m.If(timer == 0):
                     m.d.sync += bus.sbwtck.eq(1),
@@ -109,8 +101,6 @@ class SpyBiWireProbeAdapter(Elaboratable):
 
             with m.State("TDI-SETUP"):
                 with m.If(timer == quart_cyc):
-                    # This logic follows "Synchronization of TDI and TCLK During Run-Test/Idle" in
-                    # section 2.2.3.5.1.
                     with m.If(self.tclk_latch | self.tclk_toggle):
                         m.d.sync += bus.sbwtd_o.eq(self.tclk)
                     with m.If(self.tclk_latch):
@@ -126,7 +116,6 @@ class SpyBiWireProbeAdapter(Elaboratable):
 
             with m.State("TDI-HOLD"):
                 with m.If(timer == quart_cyc):
-                    # Same as above.
                     with m.If(self.tclk_latch | self.tclk_toggle):
                         m.d.sync += bus.sbwtd_o.eq(self.tclk)
 
@@ -204,7 +193,6 @@ class SpyBiWireProbeApplet(GlasgowApplet):
         access.add_pins_argument(parser, "sbwtck", default=True)
         access.add_pins_argument(parser, "sbwtdio", default=True)
 
-        # set up for f_TCLK=350 kHz
         parser.add_argument(
             "-f", "--frequency", metavar="FREQ", type=int, default=2100,
             help="(advanced) set clock frequency to FREQ kHz (default: %(default)s)")

@@ -1,19 +1,3 @@
-#-------------------------------------------------------------------------------
-# launchUI_state.py
-#
-# Final deploy step: open the deployed web UI in the user's default browser.
-#
-# This is intentionally a custom-DoWork state rather than a shell template:
-# webbrowser.open() handles the per-platform launcher (xdg-open on Linux,
-# `open` on macOS, the registered protocol handler on Windows) so we don't
-# have to embed three OS branches into the JSON commandFormat.
-#
-# Because launchIonbeamWebFrontend just kicked off `npm run dev` in a
-# detached shell and Vite's first-compile takes a few seconds, opening the
-# browser immediately would land on a "connection refused" page. The state
-# polls the URL for readiness first and only opens the browser once a real
-# HTTP response comes back (or the readinessTimeout elapses).
-#-------------------------------------------------------------------------------
 import asyncio
 import urllib.error
 import urllib.request
@@ -63,12 +47,8 @@ class launchUI_state(distributionDeploy_state):
                 self.warn(msg + " -- opening the browser anyway.")
 
             try:
-                # new=2 = open in a new tab if the browser is already running.
                 opened = webbrowser.open(url, new=2)
             except Exception as e:
-                # Headless box / no DISPLAY / no registered browser -- log and
-                # carry on rather than failing the whole deploy at the very
-                # last step. The UI is still reachable at `url` for the user.
                 self.warn("[{}] webbrowser.open raised: {}"
                           .format(type(self).__name__, e))
                 opened = False
@@ -86,13 +66,10 @@ class launchUI_state(distributionDeploy_state):
             self.error("[{}] error: {}".format(type(self).__name__, e))
             self._success = False
 
-    # ---- helpers ---------------------------------------------------------
     async def _waitForReady(self, url, timeout, interval):
         """Poll `url` until any HTTP response comes back, or timeout elapses."""
         loop = asyncio.get_event_loop()
         deadline = loop.time() + max(0.0, timeout)
-        # First probe immediately -- the frontend may already be up from a
-        # prior run, in which case we shouldn't wait `interval` for nothing.
         while True:
             ok = await loop.run_in_executor(None, self._probeOnce, url)
             if ok:
@@ -114,7 +91,6 @@ class launchUI_state(distributionDeploy_state):
             with urllib.request.urlopen(req, timeout=2.0):
                 return True
         except urllib.error.HTTPError:
-            # Server returned 4xx/5xx -- still alive.
             return True
         except (urllib.error.URLError, OSError):
             return False

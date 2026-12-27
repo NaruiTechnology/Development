@@ -1,12 +1,3 @@
-# Ref: https://www.sparkfun.com/datasheets/LCD/HD44780.pdf
-# Accession: G00008
-# Ref: http://ecee.colorado.edu/~mcclurel/SED1278F_Technical_Manual.pdf
-# Accession: G00009
-# Ref: https://www.openhacks.com/uploadsproductos/eone-1602a1.pdf
-# Accession: G00010
-# Note: HD44780's bus is *asynchronous*. Setup/hold timings are referenced
-# to E falling edge, and BF/AC can and will change while E is high.
-# We make use of it by waiting on BF falling edge when polling the IC.
 
 import time
 import math
@@ -19,7 +10,6 @@ from amaranth.lib import io, cdc
 from ... import *
 
 
-# FPGA commands
 XFER_BIT_DATA = 0b0001
 XFER_BIT_READ = 0b0010
 XFER_BIT_HALF = 0b0100
@@ -32,7 +22,6 @@ XFER_READ     = XFER_BIT_DATA|XFER_BIT_READ
 XFER_INIT     = XFER_BIT_HALF
 XFER_WAIT     = XFER_BIT_WAIT
 
-# HD44780 commands
 CMD_CLEAR_DISPLAY  = 0b00000001
 
 CMD_CURSOR_HOME    = 0b00000010
@@ -154,7 +143,6 @@ class HD44780Subtarget(Elaboratable):
             with m.State("READ"):
                 with m.If(timer == 0):
                     with m.If(((cmd & XFER_BIT_DATA) == 0) & msb & di[3]):
-                        # BF=1, wait until it goes low
                         pass
                     with m.Else():
                         m.d.sync += [
@@ -180,7 +168,6 @@ class HD44780Subtarget(Elaboratable):
                     with m.If(self.in_fifo.w_rdy):
                         m.next = "WAIT"
                 with m.Else():
-                    # done reading status register, ignore it and continue
                     m.next = "WAIT"
 
             with m.State("WAIT"):
@@ -202,8 +189,6 @@ class DisplayHD44780Applet(GlasgowApplet):
     Port pins should be connected to display pins as follows: RS->4, RW->5, E->6,
     D->11,12,13,14. Port voltage is set to 5.0 V.
     """
-    # The revA/B level shifters interact very badly with the input cascade of most such displays,
-    # causing severe glitching.
     required_revision = "C0"
 
     @classmethod
@@ -241,9 +226,8 @@ class DisplayHD44780Applet(GlasgowApplet):
             await device.set_voltage("AB", 0.0)
             await asyncio.sleep(0.3)
         await device.set_voltage("AB", 5.0)
-        await asyncio.sleep(0.040) # wait 40ms after reset
+        await asyncio.sleep(0.040)
 
-        # TODO: abstract this away into a HD44780Interface
         async def init(command, poll):
             await iface.write([XFER_INIT, command, XFER_POLL if poll else XFER_WAIT])
 
@@ -254,15 +238,10 @@ class DisplayHD44780Applet(GlasgowApplet):
             for byte in bytes:
                 await iface.write([XFER_WRITE, byte, XFER_POLL])
 
-        # HD44780 may be in either 4-bit or 8-bit mode and we don't know which.
-        # The following sequence brings it to 4-bit mode regardless of which one it was in.
-        await init(0x03, poll=False) # either CMD_FUNCTION_SET|BIT_IFACE_8BIT or CMD_CURSOR_HOME
-                                     # or the second nibble of an unknown command/data
-        await init(0x03, poll=False) # either CMD_FUNCTION_SET|BIT_IFACE_8BIT or CMD_CURSOR_HOME
-                                     # or the second nibble of CMD_FUNCTION_SET (the set bits
-                                     # are ignored)
-        await init(0x03, poll=False) # CMD_FUNCTION_SET|BIT_IFACE_8BIT
-        await init(0x02, poll=True)  # CMD_FUNCTION_SET
+        await init(0x03, poll=False)
+        await init(0x03, poll=False)
+        await init(0x03, poll=False)
+        await init(0x02, poll=True)
 
         await cmd(CMD_FUNCTION_SET|BIT_DISPLAY_2_LINE)
         await cmd(CMD_DISPLAY_ON_OFF|BIT_DISPLAY_ON|BIT_CURSOR_BLINK)

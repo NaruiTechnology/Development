@@ -15,7 +15,6 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
 from enum import Enum
 from buildingblocks.utils import InvalidArgumentException
 
@@ -55,9 +54,6 @@ class LengthMetric:
 
 class Consts:
     STATE_COMPLETE_EVENT = 'StateComplete'
-    """ BKC_AUTOMATION_PACKAGE = 'bkc_automation_state'
-    BKC_STATE_OBJ_PREFIX = 'bkc_automation_'
-    """    
     STREAM_DATA = 'streamData'
     STATE_OBJ_SUFFIX = '_state'
     ACTION_DATA = 'actionData'
@@ -69,6 +65,3 @@ class Consts:
     ACTION_DATA = 'actionData'
     COMMAND_FORMAT = 'commandFormat'
     ACTION_DATA = 'actionData'
-    REGEX_GUILD_PATTERN = r'(\{){0,1}[0-9a-fA-F]{8}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{12}(\}){0,1}'
-
-

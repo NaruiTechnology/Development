@@ -10,7 +10,6 @@ LINUX_IFF_TAP   = 0x0002
 LINUX_IFF_NO_PI = 0x1000
 
 
-# Linux-only at the moment.
 class OSNetworkInterface:
     """Userspace network interface driver for the host operating system."""
 
@@ -42,7 +41,7 @@ class OSNetworkInterface:
         try:
             for packet in packets:
                 os.write(self._fd, packet)
-        except BlockingIOError: # write until the buffer is full
+        except BlockingIOError:
             pass
 
     async def recv(self, *, length=65536) -> 'list[bytes | bytearray | memoryview]':
@@ -61,13 +60,11 @@ class OSNetworkInterface:
                 packets = []
                 while True:
                     packets.append(os.read(self._fd, length))
-            except BlockingIOError: # read all of the ones available
+            except BlockingIOError:
                 future.set_result(packets)
             except Exception as exc:
                 future.set_exception(exc)
             else:
                 future.set_result(packets)
-        # I have benchmarked this and trying to do a speculative `os.read` instead of requiring
-        # the loop to poll the fd at least once doesn't result in any performance improvement.
         loop.add_reader(self._fd, callback)
         return await future

@@ -1,14 +1,9 @@
-# Ref: Microchip MEC1618/MEC1618i Low Power 32-bit Microcontroller with Embedded Flash
-# Document Number: DS00002339A
-# Accession: G00005
 
 from ...support.bitstruct import *
 
 
 __all__ = [
-    # JTAG registers
     "DR_RESET_TEST",
-    # Flash registers
     "Flash_Mbx_Index_addr", "Flash_Mbx_Data_addr",
     "Flash_Data_addr", "Flash_Address_addr", "Flash_Command_addr", "Flash_Status_addr",
     "Flash_Config_addr", "Flash_Init_addr", "Flash_Command", "Flash_Mode_Standby",
@@ -20,8 +15,6 @@ __all__ = [
 ]
 
 DR_RESET_TEST = bitstruct("DR_RESET_TEST", 32, [
-    # Probably ME. It seems to work for me, but none of SMSC documents ever coherently point
-    # to a single DR with the ME bit *or* specify the location of the ME bit. Cursed.
     ("ME",      1),
     ("VCC_POR", 1),
     ("VTR_POR", 1),
@@ -64,7 +57,7 @@ Flash_Status = bitstruct("Flash_Status", 32, [
     (None,              1),
     ("Boot_Block",      1),
     ("Data_Block",      1),
-    ("EEPROM_Block",    1), # This bit is related to EEPROM emulation, not present on some variants.
+    ("EEPROM_Block",    1),
     ("Busy_Err",        1),
     ("CMD_Err",         1),
     ("Protect_Err",     1),

@@ -32,8 +32,6 @@ class dataIOThread(WorkThread):
         elif workState._success:
             if self._queue.qsize() > 0:
                 state = self._queue.get_nowait()
-            #else:
-                #self._logger.info(Consts.GetStateConfig.format(type(self).__name__))
         else:
             state = None
         return state
@@ -44,7 +42,7 @@ class dataIOThread(WorkThread):
         self._queue = queue.Queue()
 
         stateName = type(self).__name__.replace('Thread', '')
-        instance = util.CreateInstance(f"{stateName}{Consts.STATE_OBJ_SUFFIX}", self) #_state", self)
+        instance = util.CreateInstance(f"{stateName}{Consts.STATE_OBJ_SUFFIX}", self)
         instance.data = self._data
         instance.Logger = self._logger
         self._queue.put(instance)

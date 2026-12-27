@@ -32,8 +32,6 @@ def _table(locale: str) -> dict:
     if locale not in _tables:
         path = DATA / f"{locale}.json"
         table = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        # strings for native-only controls; kept out of data/ because the
-        # extractor regenerates that folder from the web tables
         table.update(_native_strings().get(locale, {}))
         _tables[locale] = table
     return _tables[locale]

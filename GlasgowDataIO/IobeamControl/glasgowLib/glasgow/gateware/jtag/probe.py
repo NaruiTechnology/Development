@@ -1,5 +1,3 @@
-# Ref: IEEE Std 1149.1-2001
-# Accession: G00018
 
 from amaranth import *
 from amaranth.lib import enum, data, wiring, stream, io, cdc
@@ -58,9 +56,6 @@ class Enframer(wiring.Component):
         with m.If((self.words.p.mode == Mode.ShiftTDI) | (self.words.p.mode == Mode.ShiftTDIO)):
             m.d.comb += self.frames.p.port.tdi.o.eq(self.words.p.data.bit_select(offset, 1))
         with m.Else():
-            # According to IEEE 1149.1, TDI idles at 1 (there is a pullup). In most cases this
-            # should not matter but some devices are non-compliant and might misbehave if TDI
-            # is left floating during operations where it should not matter.
             m.d.comb += self.frames.p.port.tdi.o.eq(1)
 
         with m.If((self.words.p.mode == Mode.ShiftTDIO) & phase & (timer == 0)):
@@ -163,13 +158,10 @@ class Command(enum.Enum, shape=3):
     Reset   = 0
     RunTest = 1
 
-    # There are no commands that shift in dummy data into DR because:
-    #  * This is almost always a mistake that will cost you a lot of time.
-    #  * There are no efficiency gains in the sequencer from doing so.
-    SetDR   = 2 # i_stream -> TDI -> DUT -> TDO -> (discard)
-    GetDR   = 3 # i_stream -> TDI -> DUT -> TDO -> o_stream
-    SetIR   = 4 # i_stream -> TDI -> DUT -> TDO -> (discard)
-    GetIR   = 5 # i_stream -> TDI -> DUT -> TDO -> o_stream
+    SetDR   = 2
+    GetDR   = 3
+    SetIR   = 4
+    GetIR   = 5
 
 
 class Sequencer(wiring.Component):
@@ -254,23 +246,18 @@ class Sequencer(wiring.Component):
                             m.next = "Enter Shift-IR"
 
             with m.State("TAP Reset"):
-                # (any) -> Run-Test/Idle
                 shift_mode([1,1,1,1,1,0], next="Next Command", done=True)
 
             with m.State("Run Test"):
-                # Run-Test/Idle -> Run-Test/Idle
                 shift_mode([0], next="Next Command", done=True)
 
             with m.State("Enter Shift-DR"):
-                # Run-Test/Idle | Update-DR/IR -> Shift-DR
                 shift_mode([1,0,0], next="Shift DR/IR")
 
             with m.State("Enter Shift-IR"):
-                # Run-Test/Idle | Update-DR/IR -> Shift-IR
                 shift_mode([1,1,0,0], next="Shift DR/IR")
 
             with m.State("Shift DR/IR"):
-                # Shift-DR/IR -> Exit1-DR/IR
                 m.d.comb += [
                     ctrl.i_words.p.data.eq(self.i_stream.p.data),
                     ctrl.i_words.p.size.eq(self.i_stream.p.size),
@@ -282,7 +269,6 @@ class Sequencer(wiring.Component):
                         shift_data(Mode.ShiftTDIO, next="Leave Shift-DR/IR", done=True)
 
             with m.State("Leave Shift-DR/IR"):
-                # Exit1-DR/IR -> Update-DR/IR
                 shift_mode([1], next="Next Command")
 
         wiring.connect(m, flipped(self.o_stream), ctrl.o_words)

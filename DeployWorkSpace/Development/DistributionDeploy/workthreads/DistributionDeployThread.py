@@ -17,7 +17,6 @@ class DistributionDeployThread(WorkThread):
         self._config = config
         self._venvPath = None
 
-        # Logger: mirror LoadFPGAThread
         self._logName = getattr(config, "LogName", None) or type(self).__name__
         logInstance = AutomationLog(self._logName)
         self._logger = logInstance.GetLogger(self._logName)
@@ -25,8 +24,6 @@ class DistributionDeployThread(WorkThread):
 
         self._queue = None
 
-        # Pull deployment-wide settings out of the config so every state can
-        # read them off the parent thread without re-walking the JSON.
         deployment = getattr(config, "Deployment", {}) or {}
         self._workRoot = self._resolveWorkRoot(config, deployment)
         self._deployRoot = self._resolveFromWorkRoot(
@@ -42,7 +39,6 @@ class DistributionDeployThread(WorkThread):
         self._workflowSucceeded = False
         self._workflowError = None
 
-    # -- properties exposed to states ---------------------------------------
     @property
     def workRoot(self):
         return self._workRoot
@@ -75,7 +71,6 @@ class DistributionDeployThread(WorkThread):
     def logger(self):
         return self._logger
 
-    # -- path helpers -------------------------------------------------------
     def _resolveWorkRoot(self, config, deployment):
         configured = deployment.get("WorkRoot")
         if configured:
@@ -108,15 +103,12 @@ class DistributionDeployThread(WorkThread):
             return os.path.abspath(expanded)
         return os.path.abspath(os.path.join(self._deployRoot, expanded))
 
-    # -- WorkThread overrides -----------------------------------------------
     @overrides(WorkThread)
     def StateFactory(self, workState=None):
         state = None
         if workState is None:
-            # First invocation: prime the queue and return the first state
             state = self.IntialWork()
         elif workState._success:
-            # Previous state succeeded -> mark its action as complete and pop
             self._markComplete(workState)
             if self._queue is not None and self._queue.qsize() > 0:
                 state = self._queue.get_nowait()
@@ -125,8 +117,6 @@ class DistributionDeployThread(WorkThread):
                     Consts.COMPLETED_MSG_FORMAT.format(type(self).__name__))
                 self._workflowSucceeded = True
         else:
-            # Previous state failed -> abort. We could surface a richer
-            # error; mirroring LoadFPGAThread we just halt the queue.
             self._logger.error(
                 "State '{}' did not succeed; aborting workflow.".format(
                     type(workState).__name__.replace(Consts.STATE_OBJ_SUFFIX, '')))
@@ -177,7 +167,6 @@ class DistributionDeployThread(WorkThread):
                     return None
                 previous_index = current_index
 
-            # A clean replacement invalidates every old installation receipt.
             if any(value.get(TRANSACTION_COMPLETE, False) and not value.get(Consts.SKIP, False)
                    for value in actions.values()):
                 self._workflowError = "clean deployment cannot reuse completed installation states; reset completion flags"
@@ -199,7 +188,6 @@ class DistributionDeployThread(WorkThread):
             for key, val in action.items():
                 actionConfig = val
 
-                # Honor both control flags
                 skip = bool(actionConfig.get(Consts.SKIP, False))
                 done = bool(actionConfig.get(TRANSACTION_COMPLETE, False))
                 if skip:
@@ -230,7 +218,6 @@ class DistributionDeployThread(WorkThread):
             self._workflowSucceeded = True
         return state
 
-    # -- helpers ------------------------------------------------------------
     def _markComplete(self, workState):
         """Flip transactionComplete=True for the action that just succeeded.
 
@@ -268,7 +255,6 @@ class DistributionDeployThread(WorkThread):
         """
         try:
             if self._venvPath is None:
-                # fallback to configured venv dir relative to deploy root
                 candidate = os.path.join(self._deployRoot, self._venvDir)
                 if os.path.isdir(candidate):
                     self._venvPath = candidate

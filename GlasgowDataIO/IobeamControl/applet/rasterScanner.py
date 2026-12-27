@@ -4,7 +4,7 @@ from amaranth.build import *
 from amaranth.lib import enum, data, io, wiring
 from amaranth.lib.wiring import In, Out, flipped
 from ..commands.structs import DwellTime
-from . import * #StreamSignature, BlankRequest, RasterRegion, DACStream
+from . import *
 
 class RasterScanner(wiring.Component):
     """
@@ -23,13 +23,12 @@ class RasterScanner(wiring.Component):
     roi_stream: In(StreamSignature(RasterRegion)) # type: ignore
 
     DWELL_STREAM_SIGNATURE = StreamSignature(data.StructLayout({
-        "dwell_time": 16, # DwellTime,
+        "dwell_time": 16,
         "blank": BlankRequest,
     }))
     dwell_stream: In(DWELL_STREAM_SIGNATURE) # type: ignore  
 
     abort: In(1) # type: ignore
-    #: Interrupt the scan in progress and fetch the next ROI from `roi_stream`.
 
     dac_stream: Out(StreamSignature(DACStream)) # type: ignore
 
@@ -69,12 +68,7 @@ class RasterScanner(wiring.Component):
                     with m.If(self.abort):
                         m.next = "Get-ROI"
                 with m.If(self.dwell_stream.valid & self.dac_stream.ready):
-                    # AXI4-Stream §2.2.1
-                    # > Once TVALID is asserted it must remain asserted until the handshake occurs.
 
-                    ## TODO: AC line sync 
-                    ## TODO: external trigger
-                    ## TODO: be flyback aware, line and frame
 
                     with m.If(x_count == 0):
                         with m.If(y_count == 0):

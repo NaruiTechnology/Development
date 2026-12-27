@@ -1,6 +1,3 @@
-# Ref: https://static.docs.arm.com/ihi0031/c/IHI0031C_debug_interface_as.pdf
-# Document Number: IHI0031C
-# Accession: G00027
 
 from enum import Enum
 
@@ -15,7 +12,6 @@ __all__ = [
 ]
 
 
-# Generic AP register layout
 
 AP_IDR_addr = 0xFC
 
@@ -46,7 +42,6 @@ class AP_IDR_CLASS(Enum):
                 return f"{self.value:#06b}"
 
 
-# MEM-AP register layout
 
 MEM_AP_CSW_addr = 0x00
 

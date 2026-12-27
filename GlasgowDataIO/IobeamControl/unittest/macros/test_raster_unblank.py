@@ -45,7 +45,6 @@ class RasterUnblankTest(unittest.TestCase):
         self.assertIn(unblank, writes)
         first_pixel_run = next(i for i, w in enumerate(writes) if w[:1] == b"\xc0")
         self.assertLess(writes.index(unblank), first_pixel_run)
-        # beam select, external ctrl, unblank, then synchronize
         self.assertEqual(writes[:4], [b"\x42", b"\x51", b"\x31", unblank])
         self.assertEqual(writes[4][:1], b"\x01")
 

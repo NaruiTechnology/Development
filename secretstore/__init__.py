@@ -57,14 +57,6 @@ class SecretError(RuntimeError):
     """A referenced secret is missing, or the secrets file is unsafe/invalid."""
 
 
-# --------------------------------------------------------------------------
-# Where credentials live in tracked configuration files.
-#
-# (repo-relative file, key path inside the JSON, variable name). Used to
-# build placeholder templates, to harvest literal values from an existing
-# installation during upgrade, to move values typed into the settings UI
-# into the secrets file, and by the build gate.
-# --------------------------------------------------------------------------
 _FTP = ("Actions", 0, "streamData", "actionData", "ftp")
 _STREAM_FILES = (
     "GlasgowDataIO/Json/streamData.json",
@@ -78,14 +70,6 @@ for _file in _STREAM_FILES:
         (_file, _FTP + ("username",), "IOBEAM_FTP_USER"),
         (_file, _FTP + ("password",), "IOBEAM_FTP_PASSWORD"),
     ]
-# Harvest order matters: the first literal found for a variable wins.
-#
-# Two different admin-database accounts exist on a deployed host:
-#   IOBEAM_ADMIN_CONFIG_DB_*  IobeamAdmin.json "Database": the connection the
-#                             app actually queries (Settings -> Database tab).
-#   IOBEAM_ADMIN_DB_*         IobeamAdminDb.json: the local runtime role that
-#                             setupIobeamAdminDb provisions; the backend's
-#                             fallback (its existing env variable names).
 _MANIFEST = "DeployWorkSpace/Development/DistributionDeploy/Json/DistributionDeploy.json"
 SECRET_BINDINGS += [
     ("IobeamAdmin/Json/IobeamAdmin.json", ("Database", "Host"), "IOBEAM_ADMIN_CONFIG_DB_HOST"),
@@ -105,13 +89,9 @@ SECRET_BINDINGS += [
     ("OperationData/Json/OperationDataDb.json", ("ConnectionString",), "IOBEAM_OPERATION_DB_URL"),
 ]
 
-# Files whose values are the ones an installation actually used. Backups
-# (*_default.json) and test fixtures hold placeholder logins such as a local
-# test FTP account, so they are never harvested.
 LIVE_FILES = [f for f in dict.fromkeys(file for file, _, _ in SECRET_BINDINGS)
               if "_default." not in f and "unit_test" not in f]
 
-# KEY=VALUE files written by older deployments that may hold secrets.
 LEGACY_ENV_FILES = ("ionbeam-web/backend/.env",)
 LEGACY_ENV_KEYS = (
     "GLASGOW_TOKEN",
@@ -121,9 +101,6 @@ LEGACY_ENV_KEYS = (
 )
 
 
-# --------------------------------------------------------------------------
-# Locating and parsing the secrets file
-# --------------------------------------------------------------------------
 def default_secrets_path(home: Optional[str] = None) -> str:
     configured = os.environ.get(ENV_SECRETS_FILE, "").strip()
     if configured:
@@ -211,9 +188,6 @@ def load_into_environ(path: Optional[str] = None) -> None:
         os.environ.setdefault(name, value)
 
 
-# --------------------------------------------------------------------------
-# Placeholders
-# --------------------------------------------------------------------------
 def is_placeholder(value: Any) -> bool:
     return isinstance(value, str) and bool(_FULL_PLACEHOLDER.match(value))
 
@@ -249,7 +223,7 @@ def expand(value: Any, strict: bool = True, source: str = "configuration",
             name, default = match.group(1), match.group(2)
             resolved = get(name, None, path)
             if not resolved and default is not None:
-                resolved = default  # shell semantics: ":-" also covers empty
+                resolved = default
             if resolved is None:
                 if strict:
                     raise SecretError(
@@ -282,9 +256,6 @@ def load_json(file_path: str, strict: bool = True) -> Any:
     return expand(data, strict=strict, source=file_path)
 
 
-# --------------------------------------------------------------------------
-# Writing the secrets file
-# --------------------------------------------------------------------------
 def quote(value: str) -> str:
     if value and re.match(r"^[A-Za-z0-9_@%+=:,./-]+$", value):
         return value
@@ -354,9 +325,6 @@ def generate(kind: str = "hex32") -> str:
     raise SecretError("unknown generator: {}".format(kind))
 
 
-# --------------------------------------------------------------------------
-# Bindings: literal <-> placeholder conversion
-# --------------------------------------------------------------------------
 def _get_path(data: Any, keys: Iterable[Any]) -> Any:
     for key in keys:
         if isinstance(key, int):
@@ -449,7 +417,7 @@ def assignments(text: str, names: Iterable[str] = LEGACY_ENV_KEYS) -> Dict[str, 
         raw = match.group(2).strip()
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
             raw = raw[1:-1]
-        elif "'" in raw or '"' in raw:  # e.g. 'a'"'"'b' from older _shquote; skip
+        elif "'" in raw or '"' in raw:
             continue
         if raw and not PLACEHOLDER.search(raw) and not raw.startswith("$"):
             found[match.group(1)] = raw
@@ -546,11 +514,6 @@ def find_handoffs(directories: Iterable[str]) -> List[str]:
     return sorted(found, key=lambda p: found[p], reverse=True)
 
 
-# --------------------------------------------------------------------------
-# Provisioning: the variables an installation needs, and how to fill them
-# (shared by the deploy workflow's provisionSecrets action and
-# ``python3 -m secretstore init``).
-# --------------------------------------------------------------------------
 VARIABLES: List[Dict[str, Any]] = [
     {"name": "IOBEAM_ADMIN_CONFIG_DB_HOST",
      "description": "Admin database server the app queries (IobeamAdmin.json Database.Host)",
@@ -583,9 +546,9 @@ def read_seed(path: str) -> Dict[str, str]:
 class ProvisionResult(object):
     def __init__(self, path):
         self.path = path
-        self.sources = {}        # variable -> where its value came from
-        self.written = []        # variables written to the file this run
-        self.missing = []        # required variables still empty
+        self.sources = {}
+        self.written = []
+        self.missing = []
 
 
 def provision(path: Optional[str] = None, variables: Optional[List[Dict[str, Any]]] = None,
@@ -637,13 +600,11 @@ def provision(path: Optional[str] = None, variables: Optional[List[Dict[str, Any
             updates[name] = value
             result.sources[name] = "previous installation"
 
-    # Store everything gathered so far before asking, so an interrupted
-    # prompt never loses harvested or generated values.
     result.written = write(updates, path, overwrite=True)
     if pending and ask is not None:
         for variable in pending:
             value = ask(variable)
-            if value:  # saved at once: an interrupted prompt keeps earlier answers
+            if value:
                 result.written += write({str(variable["name"]): value}, path, overwrite=True)
                 result.sources[str(variable["name"])] = "entered at prompt"
 
@@ -675,9 +636,6 @@ def unresolved_variables(variables: Optional[List[Dict[str, Any]]] = None,
     return [v for v in variables if not get(str(v["name"]), None, path)]
 
 
-# --------------------------------------------------------------------------
-# Scanning for literal credentials (build gate and tests)
-# --------------------------------------------------------------------------
 _SENSITIVE_KEY = re.compile(
     r"pass(word|wd)?$|pwd$|secret|token|api_?key|private_?key|credential|connection_?string"
     r"|^(ftp|sftp|smtp|db|database|admin)?_?user(name)?$",
@@ -690,7 +648,6 @@ _EXAMPLE_VALUE = re.compile(
     r"^(change[-_]?me|replace[-_].*|example.*|x{3,}|<[^>]*>|@[A-Z][A-Z0-9_]*@)$",
     re.IGNORECASE,
 )
-# Keys whose literal value is configuration, not a credential.
 _ALLOWED_KEYS = {"DatabaseOwnerRole", "databaseRole", "databaseOwnerRole"}
 
 

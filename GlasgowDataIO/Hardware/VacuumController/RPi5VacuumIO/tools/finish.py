@@ -32,14 +32,12 @@ def main(src, dst):
         r = fp.GetReference()
         if r.startswith("J") or r.startswith("H"):
             fp.Reference().SetVisible(False)
-    # relay contact terminals (rot 180: pin1 = COM on the right)
     for n in range(1, 9):
         x, y, _ = FIXED[f"J{10+n}"]
         for i, lab in enumerate(["COM", "NO", "NC"]):
             text(b, lab, x - 5.08 * i, y - 4.8, 0.7)
         xr = FIXED[f"K{n}"][0]
         text(b, f"K{n} {RELAY_USE[n-1]}", xr, 13.4, 0.7, bold=True)
-    # bottom terminals (rot 0: pins run +x)
     for g in range(4):
         x, y, _ = FIXED[f"J{21+g}"]; a, c = 2 * g + 1, 2 * g + 2
         for i, lab in enumerate(["+24", f"V{a}-", "+24", f"V{c}-"]):
@@ -52,14 +50,12 @@ def main(src, dst):
             text(b, lab, x + 3.5 * i, y - 3.1, 0.6)
         title = {0: "READY B0 MECH  B1 TURBO  B2 UH1  B3 UH2", 1: "FAULT  MECH  TURBO  UH1  UH2"}.get(q, f"INPUTS {4*q+1}-{4*q+4}  (COM = 0 V)")
         text(b, title, x + 8.75, y - 4.6, 0.6 if q < 2 else 0.7)
-    # right edge (rot 90: pin1 at origin, pins run -y)
     for ref, labs in [("J4", ["485A", "485B", "GND"]), ("J5", ["232TX", "232RX", "GND"]),
                       ("J41", ["AI1", "0V", "AI2", "0V", "AI3", "0V", "AI4", "0V"]),
                       ("J42", ["AI5", "0V", "AI6", "0V", "AI7", "0V", "AI8", "0V"])]:
         x, y, _ = FIXED[ref]
         for i, lab in enumerate(labs):
             text(b, lab, x - 3.0, y - 3.5 * i, 0.6, just=1)
-    # left edge (rot 270: pins run +y)
     for ref, labs, title in [("J1", ["+", "-"], "24VDC IN"), ("J2", ["1", "2"], "E-STOP NC LOOP")]:
         x, y, _ = FIXED[ref]
         pitch = 5.08 if ref == "J1" else 3.5
@@ -84,7 +80,6 @@ def main(src, dst):
         text(b, line, 140, 61 + 1.5 * i, 0.8, just=-1, layer=pcbnew.B_SilkS)
     text(b, "FEI DB235  |  Ionbeam  2026-09", 120, 97.6, 0.9)
     text(b, "RPi5VacuumIO rev A.1 - relay contacts are NOT for mains pump power", W / 2, H / 2, 1.0, layer=pcbnew.B_SilkS)
-    # relay references in the body centre; hide any silk reference that would sit on exposed copper
     for fp in b.GetFootprints():
         if fp.GetReference().startswith("K"):
             fp.Reference().SetPosition(pcbnew.VECTOR2I(fp.GetPosition().x, fp.GetPosition().y + pcbnew.FromMM(8)))
@@ -102,7 +97,6 @@ def main(src, dst):
     ds = b.GetDesignSettings(); ds.SetAuxOrigin(P(0, H)); ds.SetGridOrigin(P(0, H))
     zone(b, pcbnew.F_Cu, "GND"); zone(b, pcbnew.B_Cu, "GND")
     pcbnew.ZONE_FILLER(b).Fill(b.Zones())
-    # Pads whose thermal relief ends up with <2 spokes (tight pitch) get a solid zone connection.
     import re, tempfile
     for _ in range(3):
         rpt = tempfile.mktemp(suffix=".rpt")

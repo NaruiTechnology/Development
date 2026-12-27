@@ -38,7 +38,6 @@ class ManifestError(Exception):
     """The distribution is missing, inconsistent, or not usable on this host."""
 
 
-# ---------------------------------------------------------------- hashing ---
 def sha256_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -59,7 +58,6 @@ def _sha256_stream(stream):
     return digest.hexdigest(), size
 
 
-# --------------------------------------------------------------- identity ---
 def python_identity():
     return {
         "version": platform.python_version(),
@@ -81,7 +79,6 @@ def git_identity(path):
         return {"commit": None, "dirty": None}
 
 
-# --------------------------------------------------------------- producer ---
 def describe_tree(root, compiled_sources=None):
     """Return ``{relative posix path: {sha256, size[, source_sha256]}}``."""
     compiled_sources = compiled_sources or {}
@@ -125,7 +122,6 @@ def write_manifest(root, manifest):
     return path
 
 
-# --------------------------------------------------------------- consumer ---
 def _validate_shape(manifest):
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA_VERSION:
         raise ManifestError("unsupported manifest schema: %r (expected %d)"

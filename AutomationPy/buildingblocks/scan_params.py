@@ -40,12 +40,7 @@ from dataclasses import dataclass, replace, asdict, fields
 from typing import Any, List, Optional, Tuple
 
 
-# Defaults that match the previous hardcoded behavior in macros/__init__.py,
-# macros/raster.py, and macros/vector.py. Exposed as module-level constants
-# so other code (tests, the service's /defaults endpoint) can reference them
-# without instantiating a dataclass first.
 
-# Raster
 DEFAULT_RASTER_RESOLUTION              = 512
 DEFAULT_RASTER_DWELL                   = 2
 DEFAULT_RASTER_LATENCY_BYTES           = 16384
@@ -57,10 +52,9 @@ DEFAULT_RASTER_BEAM_TYPE               = "Ion"
 DEFAULT_RASTER_EXTERNAL_CONTROL        = True
 DEFAULT_RASTER_MAX_PIPELINE            = 8
 DEFAULT_RASTER_PADDING_MIN_PIXELS      = 128
-DEFAULT_RASTER_PADDING_RATIO_DENOM     = 200      # padding = total // 200 (0.5%)
-DEFAULT_RASTER_PADDING_DWELL           = 2        # used to be literally =2 in the sender
+DEFAULT_RASTER_PADDING_RATIO_DENOM     = 200
+DEFAULT_RASTER_PADDING_DWELL           = 2
 
-# Vector
 DEFAULT_VECTOR_PATTERN                 = "default"
 DEFAULT_VECTOR_RESOLUTION              = 1024
 DEFAULT_VECTOR_DWELL                   = 7
@@ -78,9 +72,6 @@ DEFAULT_VECTOR_DRAIN_SAFETY_FACTOR     = 1.5
 DEFAULT_VECTOR_SENDER_DRAIN_TIMEOUT_S  = 15.0
 
 
-# --------------------------------------------------------------------------
-# Internal helpers
-# --------------------------------------------------------------------------
 
 def _pick(cfg: dict, *keys, default=None):
     """Return cfg[k] for the first k in keys that's present. Lets from_json
@@ -139,9 +130,6 @@ def _coerce_beam_type(v, default):
     return s if s in ("NoBeam", "Electron", "Ion") else default
 
 
-# --------------------------------------------------------------------------
-# RasterParams
-# --------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class RasterParams:
@@ -154,7 +142,6 @@ class RasterParams:
     *can* be overridden per-build from JSON or per-request from a debugging
     session without editing macro code.
     """
-    # --- exposed to UI / REST ---------------------------------------------
     resolution:    int  = DEFAULT_RASTER_RESOLUTION
     dwell:         int  = DEFAULT_RASTER_DWELL
     latency_bytes: int  = DEFAULT_RASTER_LATENCY_BYTES
@@ -165,7 +152,6 @@ class RasterParams:
     beam_type:     str  = DEFAULT_RASTER_BEAM_TYPE
     external_control: bool = DEFAULT_RASTER_EXTERNAL_CONTROL
 
-    # --- macro tuning (rarely overridden) ---------------------------------
     max_pipeline:              int = DEFAULT_RASTER_MAX_PIPELINE
     padding_min_pixels:        int = DEFAULT_RASTER_PADDING_MIN_PIXELS
     padding_ratio_denominator: int = DEFAULT_RASTER_PADDING_RATIO_DENOM
@@ -232,9 +218,6 @@ class RasterParams:
         return asdict(self)
 
 
-# --------------------------------------------------------------------------
-# VectorParams
-# --------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class VectorParams:
@@ -246,7 +229,6 @@ class VectorParams:
     inspecting the Pydantic request directly — everything it needs comes
     from one object.
     """
-    # --- exposed to UI / REST ---------------------------------------------
     pattern:           str  = DEFAULT_VECTOR_PATTERN
     vector_resolution: int  = DEFAULT_VECTOR_RESOLUTION
     dwell:             int  = DEFAULT_VECTOR_DWELL
@@ -260,16 +242,11 @@ class VectorParams:
     do_validate:       bool = DEFAULT_VECTOR_DO_VALIDATE
     points:            Optional[List[Tuple[int, int, int]]] = None
 
-    # --- macro tuning (rarely overridden) ---------------------------------
     max_pipeline:               int   = DEFAULT_VECTOR_MAX_PIPELINE
     fpga_pipeline_depth_pixels: int   = DEFAULT_VECTOR_FPGA_PIPELINE_DEPTH
     drain_safety_factor:        float = DEFAULT_VECTOR_DRAIN_SAFETY_FACTOR
     sender_drain_timeout_s:     float = DEFAULT_VECTOR_SENDER_DRAIN_TIMEOUT_S
 
-    # Convenience: macro callers historically expected an explicit
-    # `drain_floor_pixels` knob. Derive it from the depth × safety factor
-    # if not set explicitly; allow direct override for backward compat
-    # with the existing streamData.json `vectorScan.drainFloorPixels`.
     drain_floor_pixels:         Optional[int] = None
 
     @classmethod
@@ -321,8 +298,6 @@ class VectorParams:
 
     def to_public_dict(self) -> dict:
         d = asdict(self)
-        # `points` can be huge; omit from /defaults responses. The UI sets
-        # points from its own editor, not from a server default.
         d.pop("points", None)
         return d
 

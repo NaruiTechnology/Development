@@ -29,7 +29,6 @@ def _clamp(value: float, lo: float, hi: float) -> float:
     return min(hi, max(lo, value))
 
 
-# ---- roiGeometry.ts -----------------------------------------------------------
 
 @dataclass(frozen=True)
 class ViewportBounds:
@@ -93,7 +92,6 @@ def clamp_viewport_coordinate(value: float, lo: float, hi: float) -> float:
     return _clamp(js_round(value), lo, hi)
 
 
-# ---- scanGeometry.ts (apply path) --------------------------------------------
 
 IDENTITY: Mat2 = (1.0, 0.0, 0.0, 1.0)
 
@@ -313,7 +311,6 @@ def dimension_bounds_from_geometry(g: ScanGeometry) -> dict:
             "y_end": rnd(b["y1"]), "scale_unit": "um"}
 
 
-# ---- roiDac.ts -----------------------------------------------------------------
 
 def world_selection_to_dac_roi(selection: dict, fov) -> dict:
     """World-unit selection -> absolute DAC ROI (optionally through the applied scan geometry)."""

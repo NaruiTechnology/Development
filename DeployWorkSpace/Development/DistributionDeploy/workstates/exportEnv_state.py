@@ -1,21 +1,3 @@
-#-------------------------------------------------------------------------------
-# exportEnv_state.py
-#
-# Persist environment variables (e.g. GLASGOW_CONFIG) into ~/.bashrc so future
-# interactive shells inherit them, AND set them on os.environ so the remaining
-# states in this run inherit them via commandAsyncio's env=os.environ.copy().
-#
-# We only append a given export line if it isn't already present, so re-runs
-# of the workflow don't keep growing ~/.bashrc.
-#
-# Action data fields recognised:
-#   bashrcPath   target rc file (default: ~/.bashrc)
-#   exports      dict { ENV_VAR_NAME: value }
-#
-# A value that references a secret (${VAR}) is set on os.environ for this
-# run only and is NEVER written to ~/.bashrc; services read secrets from the
-# owner-only secrets file instead (see Development/secretstore).
-#-------------------------------------------------------------------------------
 import os
 
 from buildingblocks.decorators import overrides
@@ -42,7 +24,6 @@ class exportEnv_state(distributionDeploy_state):
                 self.Success = True
                 return
 
-            # 1. Update os.environ for the rest of this run.
             for k, v in exports.items():
                 resolved = self.resolveEnvValue(v)
                 os.environ[str(k)] = str(resolved)
@@ -51,7 +32,6 @@ class exportEnv_state(distributionDeploy_state):
                 self.info("[{}] os.environ[{}] = {}"
                           .format(type(self).__name__, k, shown))
 
-            # 2. Append to ~/.bashrc, idempotently.
             existing = ""
             if os.path.isfile(bashrcPath):
                 try:

@@ -23,9 +23,6 @@ from .asignal import wait_for_signal
 logger = logging.getLogger(__loader__.name)
 
 
-# Asyncio internally intercepts `SystemExit` whenever a future raises it and re-raises it from
-# the event loop (!), which breaks our async console. Upsetting. Convert `SystemExit` into our
-# own exception to avoid this behavior.
 class _SystemExitWrapper(Exception):
     def __init__(self, code):
         self.code = code
@@ -49,9 +46,6 @@ class AsyncInteractiveConsole:
             return readline.backend == "editline"
         else:
             return "libedit" in readline.__doc__
-            # i did not come up with the line above myself.
-            # this is what cpython devs recommended to detect whether `import readline` imports
-            # GNU readline or libedit until a third party added `readline.backend` for 3.13. AAAAAA
 
     def _init_readline(self):
         state_path = platformdirs.user_state_path(
@@ -69,7 +63,7 @@ class AsyncInteractiveConsole:
         except FileNotFoundError:
             pass
         except OSError as exc:
-            if exc.errno == errno.EINVAL: # (screaming internally)
+            if exc.errno == errno.EINVAL:
                 assert self._is_using_libedit()
                 with open(self._history_filename, "r") as f:
                     history = f.readlines()
@@ -95,7 +89,6 @@ class AsyncInteractiveConsole:
                                f"and their history file formats are not compatible")
                 logger.warning(f"REPL history file has been converted from the GNU readline format "
                                f"to the libedit format; backup saved to {backup_filename}")
-                # meow, why can't libedit do this itself ;_; am sad cat
                 readline.read_history_file(self._history_filename)
 
         completer = rlcompleter.Completer(self.locals)
@@ -105,9 +98,6 @@ class AsyncInteractiveConsole:
     def _save_readline(self):
         readline.set_history_length(1000)
         if self._is_using_libedit():
-            # without the following, the history saved by the readline module's libedit
-            # implementation is not readable later by the same module. what the fuck?
-            # python/cpython#121160
             readline.replace_history_item(
                 max(0, readline.get_current_history_length() - readline.get_history_length()),
                 "_HiStOrY_V2_")
@@ -158,10 +148,6 @@ class AsyncInteractiveConsole:
             try:
                 prompt = "... " if self._buffer else ">>> "
                 try:
-                    # This is a blocking call! On Windows, non-blocking stdin reads are a lot more
-                    # trouble than they are worth; see python-trio/trio#174 for details. Release
-                    # control to asyncio before blocking to make sure that any pending callbacks
-                    # are executed.
                     await asyncio.sleep(0)
                     line = input(prompt)
                 except EOFError:

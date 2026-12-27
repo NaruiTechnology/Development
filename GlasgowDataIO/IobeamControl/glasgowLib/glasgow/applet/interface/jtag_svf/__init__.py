@@ -1,7 +1,3 @@
-# Ref: https://www.asset-intertech.com/eresources/svf-serial-vector-format-specification-jtag-boundary-scan
-# Accession: G00022
-# Ref: http://www.jtagtest.com/pdf/svf_specification.pdf
-# Accession: G00023
 
 import struct
 import logging
@@ -30,11 +26,8 @@ class SVFOperation:
         assert isinstance(other, SVFOperation)
 
         if self.tdo is None and other.tdo is None:
-            # Propagate "TDO don't care".
             tdo = None
         else:
-            # Replace "TDO don't care" with all-don't-care mask bits (which are guaranteed
-            # to be in that state by SVFParser).
             tdo = (self.tdo or self.mask) + (other.tdo or other.mask)
 
         return SVFOperation(self.tdi   + other.tdi,
@@ -74,9 +67,6 @@ class SVFInterface(SVFEventHandler):
             else:
                 assert False
         except JTAGProbeStateTransitionError as error:
-            # The SVF specification doesn't mention whether, at entry, the DUT is assumed to be
-            # in a known state or not, and it looks like some SVF generators assume it is, indeed,
-            # reset; accept that, but warn.
             if error.old_state == "Unknown":
                 self._log("test vector did not reset DUT explicitly, resetting",
                           level=logging.WARN)
@@ -92,7 +82,7 @@ class SVFInterface(SVFEventHandler):
     async def svf_trst(self, mode):
         if self.lower.has_trst:
             if mode == "ABSENT":
-                pass # ignore; the standard doesn't seem to specify what to do?
+                pass
             elif mode == "Z":
                 await self.lower.set_trst(active=None)
             elif mode == "ON":
@@ -102,7 +92,6 @@ class SVFInterface(SVFEventHandler):
             else:
                 assert False
         else:
-            # The TRST# pin is not present; ignore the command if it's Z or OFF, error if it's ON.
             if mode == 'ON':
                 raise SVFError("TRST ON command used, but the TRST# pin is not present")
 
@@ -111,9 +100,6 @@ class SVFInterface(SVFEventHandler):
             await self._enter_state(state)
             return
         if self.lower.get_state() == JTAGState.UNKNOWN:
-            # The SVF specification doesn't mention whether, at entry, the DUT is assumed to be
-            # in a known state or not, and it looks like some SVF generators assume it is, indeed,
-            # reset; accept that, but warn.
             self._log("test vector did not reset DUT explicitly, resetting",
                         level=logging.WARN)
             await self.lower.enter_test_logic_reset()

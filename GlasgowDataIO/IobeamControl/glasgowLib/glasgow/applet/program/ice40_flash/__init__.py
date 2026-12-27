@@ -64,8 +64,8 @@ class ProgramICE40FlashApplet(Memory25xApplet):
         await self.__reset.set(False)
 
         if args.done is not None:
-            for _ in range(200):    # Wait up to 2s
-                await asyncio.sleep(0.010)  # Poll every 10 ms
+            for _ in range(200):
+                await asyncio.sleep(0.010)
                 if await self.__done:
                     self.logger.info("FPGA configured from flash")
                     break

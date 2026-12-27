@@ -1,5 +1,3 @@
-# Ref: HX711 24-Bit Analog-to-Digital Converter (ADC) for Weigh Scales
-# Accession: G00049
 
 import logging
 import asyncio
@@ -77,14 +75,14 @@ class SensorHX711Subtarget(Elaboratable):
                         timer.eq(self.clk_cyc),
                         bus.clk.eq(~bus.clk),
                     ]
-                    with m.If(~bus.clk): # posedge
+                    with m.If(~bus.clk):
                         m.d.sync += count.eq(count + 1)
                         with m.If((count != 0) & (count % 8 == 0)):
                             m.d.comb += [
                                 self.in_fifo.w_data.eq(shreg),
                                 self.in_fifo.w_en.eq(1),
                             ]
-                    with m.If(bus.clk): # negedge
+                    with m.If(bus.clk):
                         m.d.sync += shreg.eq(Cat(bus.din, shreg))
                         with m.If(count == limit):
                             m.next = "IDLE"
@@ -111,7 +109,7 @@ class HX711Interface:
         self._channel = channel
         self._gain    = gain
         self._log("set channel=%s gain=%d", channel, gain)
-        await self.sample() # dummy sample to prime the settings
+        await self.sample()
 
     async def sample(self):
         channel_gain = (self._channel, self._gain)
@@ -167,9 +165,6 @@ class SensorHX711Applet(GlasgowApplet):
             ),
             out_fifo=iface.get_out_fifo(),
             in_fifo=iface.get_in_fifo(),
-            # The highest conversion rate supported by this sensor is about 144 Hz, and at 1 MHz,
-            # the lowest retrieval rate is 37 kHz, so it'll always be fast enough unless the FIFO
-            # gets full.
             clk_cyc=int(1e-6 * target.sys_clk_freq),
             osc_cyc=osc_cyc,
         ))

@@ -62,7 +62,6 @@ class UARTAnalyzerComponent(wiring.Component):
         with m.If(0):
             pass
         for index, channel in enumerate(channels):
-            # Note: this condition violates the stream invariant in case of overflow.
             with m.If(channel.rx_rdy | channel.rx_ferr | channel.rx_perr):
                 with m.If(channel.rx_ferr):
                     m.d.comb += queue.i.p.error.eq(UARTAnalyzerError.Frame)
@@ -85,7 +84,6 @@ class UARTAnalyzerComponent(wiring.Component):
             with m.If(offset == 1):
                 m.d.comb += queue.o.ready.eq(1)
 
-        # TODO: remove this in favor of Nagle-like flush once that's implemented
         timer = Signal(16, init=127 if platform is None else ~0)
         m.d.comb += self.o_flush.eq(timer == 0)
         with m.If(self.o_stream.valid):
@@ -219,7 +217,7 @@ class UARTAnalyzerApplet(GlasgowAppletV2):
         try:
             args.file.truncate()
         except OSError:
-            pass # pipe, tty/pty, etc
+            pass
 
         if args.ascii:
             def escape_data(data: bytearray):

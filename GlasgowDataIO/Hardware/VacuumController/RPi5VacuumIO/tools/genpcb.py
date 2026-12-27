@@ -11,17 +11,17 @@ CD = {c["ref"]: c for c in design.C if not c["ref"].startswith("#")}
 FIXED = {"H1": (3.5, 3.5, 0), "H2": (W - 3.5, 3.5, 0), "H3": (W - 3.5, H - 3.5, 0), "H4": (3.5, H - 3.5, 0)}
 for n in range(1, 9):
     xn = 16.8 + (n - 1) * 23
-    FIXED[f"J{10+n}"] = (xn + 5.08, 10.53, 180)       # relay contact terminal, top edge
-    FIXED[f"K{n}"] = (xn, 16.0, 0)                   # relay
+    FIXED[f"J{10+n}"] = (xn + 5.08, 10.53, 180)
+    FIXED[f"K{n}"] = (xn, 16.0, 0)
 FIXED.update({
-    "J1": (10.53, 50.0, 270), "J2": (8.53, 66.0, 270),                  # left edge: power, E-stop
-    "K9": (50.0, 57.0, 90), "K10": (50.0, 76.0, 90),                    # rail relays (horizontal)
-    "J3": (130.0, 52.0, 90),                                            # Pi ribbon header
-    "J4": (W - 8.53, 70.0, 90), "J5": (W - 8.53, 85.0, 90),            # right edge serial (pins run -y)
-    "J41": (W - 8.53, 118.0, 90), "J42": (W - 8.53, 149.5, 90),   # right edge analog
+    "J1": (10.53, 50.0, 270), "J2": (8.53, 66.0, 270),
+    "K9": (50.0, 57.0, 90), "K10": (50.0, 76.0, 90),
+    "J3": (130.0, 52.0, 90),
+    "J4": (W - 8.53, 70.0, 90), "J5": (W - 8.53, 85.0, 90),
+    "J41": (W - 8.53, 118.0, 90), "J42": (W - 8.53, 149.5, 90),
 })
-for i in range(4): FIXED[f"J{21+i}"] = (11 + i * 18, H - 8.53, 0)        # solenoid terminals, bottom
-for i in range(4): FIXED[f"J{31+i}"] = (84 + i * 25, H - 8.53, 0)        # input terminals, bottom
+for i in range(4): FIXED[f"J{21+i}"] = (11 + i * 18, H - 8.53, 0)
+for i in range(4): FIXED[f"J{31+i}"] = (84 + i * 25, H - 8.53, 0)
 
 def chan(n): return [f"JP{n}", f"R{30+n}", f"D{20+n}"]
 REGIONS = []
@@ -79,7 +79,6 @@ def build(out):
             cx += w + 0.4; rowh = max(rowh, h); done.add(ref)
     missing = set(CD) - done
     if missing: raise SystemExit(f"unplaced: {sorted(missing)}")
-    # overlap check
     bad = 0
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):

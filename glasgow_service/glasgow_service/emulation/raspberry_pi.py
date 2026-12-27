@@ -33,11 +33,8 @@ from typing import Callable, Iterable, Protocol
 
 from .clock import VirtualClock
 
-# --------------------------------------------------------------------------
-# Header
 
 
-#: Physical header pin -> BCM number, or a power/ground name.
 HEADER: dict[int, int | str] = {
     1: "3V3", 2: "5V", 3: 2, 4: "5V", 5: 3, 6: "GND", 7: 4, 8: 14, 9: "GND",
     10: 15, 11: 17, 12: 18, 13: 27, 14: "GND", 15: 22, 16: 23, 17: "3V3",
@@ -49,23 +46,19 @@ BCM_TO_HEADER: dict[int, int] = {
     bcm: pin for pin, bcm in HEADER.items() if isinstance(bcm, int)
 }
 
-#: RP1 bank-0 lines exposed on the header.
 GPIO_COUNT = 28
 
-#: Internal pull resistance (RP1 pads are ~50-65 kOhm; 50 k is the
-#: conservative value for "who wins" against an external resistor).
 INTERNAL_PULL_OHMS = 50_000.0
-#: I2C1 lines have fixed 1.8 kOhm pull-ups to 3V3 on the Pi itself.
 I2C_FIXED_PULLUP_OHMS = 1_800.0
 VDD_IO = 3.3
-V_IH = 1.65  # switching threshold used for net resolution
+V_IH = 1.65
 
 
 class Func(str, Enum):
     INPUT = "input"
     OUTPUT = "output"
     ALT = "alt"
-    OFF = "off"  # SBC unpowered: pad is high-impedance
+    OFF = "off"
 
 
 class Pull(str, Enum):
@@ -79,8 +72,6 @@ def default_pull(bcm: int) -> Pull:
     return Pull.UP if bcm <= 8 else Pull.DOWN
 
 
-# --------------------------------------------------------------------------
-# External net drivers (what a carrier board puts on a GPIO line)
 
 
 @dataclass(frozen=True)
@@ -107,8 +98,8 @@ class GpioLine:
     pull: Pull = Pull.NONE
     out_level: bool = False
     pwm_freq: float = 0.0
-    pwm_duty: float = 0.0  # percent
-    edges: int = 0          # software edges since the consumer last looked
+    pwm_duty: float = 0.0
+    edges: int = 0
     owner: str | None = None
 
 
@@ -120,8 +111,6 @@ class InterfaceDisabled(FileNotFoundError):
     pass
 
 
-# --------------------------------------------------------------------------
-# I2C
 
 
 class I2CDevice(Protocol):
@@ -162,7 +151,7 @@ class I2CBus:
 
     def write(self, address: int, data: bytes) -> None:
         self.transactions += 1
-        if address == 0x00:  # general call
+        if address == 0x00:
             for device in self._devices.values():
                 handler = getattr(device, "general_call", None)
                 if handler is not None and device.i2c_acks():
@@ -187,8 +176,6 @@ class I2CBus:
         return found
 
 
-# --------------------------------------------------------------------------
-# UART
 
 
 class UartPort:
@@ -237,8 +224,6 @@ class UartPort:
             self._rx.clear()
 
 
-# --------------------------------------------------------------------------
-# Boot model
 
 
 class PowerState(str, Enum):
@@ -260,12 +245,9 @@ class ModelProfile:
     ram_options: tuple[int, ...]
     default_boot_order: int
     boot_modes: frozenset[str]
-    #: USB budget (A) with a full-rated PSU, and with an under-rated one.
     usb_budget_full: float
     usb_budget_reduced: float
-    #: PSU current at which the full USB budget applies.
     psu_full_amps: float
-    #: dtoverlay name -> (uart name, device node, (tx, rx) BCM)
     uart_overlays: dict
     qemu_machine: str | None
 
@@ -275,13 +257,9 @@ MODELS: dict[str, ModelProfile] = {
         name="Raspberry Pi 4 Model B", soc="BCM2711",
         ram_options=(1, 2, 3, 4, 8),
         default_boot_order=0xF41,
-        # NVMe needs PCIe, which the 4B does not expose: use a USB enclosure.
         boot_modes=frozenset({"sd", "usb", "network", "http"}),
         usb_budget_full=1.2, usb_budget_reduced=1.2, psu_full_amps=3.0,
         uart_overlays={
-            # On the 4B GPIO12/13 carry UART5 (ALT4); "uart4" is GPIO8/9.
-            # The node is ttyAMA1 when it is the only extra PL011 enabled;
-            # check `ls -l /dev/ttyAMA*` on the target.
             "uart5": ("uart5", "/dev/ttyAMA1", (12, 13)),
             "uart4": ("uart4", "/dev/ttyAMA1", (8, 9)),
             "uart3": ("uart3", "/dev/ttyAMA1", (4, 5)),
@@ -300,16 +278,15 @@ MODELS: dict[str, ModelProfile] = {
             "uart3-pi5": ("uart3", "/dev/ttyAMA3", (8, 9)),
             "uart2-pi5": ("uart2", "/dev/ttyAMA2", (4, 5)),
         },
-        qemu_machine=None,  # QEMU has no BCM2712/RP1 machine
+        qemu_machine=None,
     ),
 }
 
-#: config.txt for the vacuum I/O board, per model.
 VACUUM_CONFIG_TXT = {
     "4B": ("dtparam=i2c_arm=on\n"
            "enable_uart=1\n"
-           "dtoverlay=disable-bt\n"   # full PL011 (ttyAMA0) on GPIO14/15
-           "dtoverlay=uart5\n"),      # RS-232 on GPIO12/13
+           "dtoverlay=disable-bt\n"
+           "dtoverlay=uart5\n"),
     "5": ("dtparam=i2c_arm=on\n"
           "enable_uart=1\n"
           "dtoverlay=uart4-pi5\n"),
@@ -320,17 +297,16 @@ VACUUM_CONFIG_TXT = {
 class PiSpec:
     """Hardware as purchased (see docs/rpi-vacuum-shopping-list.md)."""
     model: str = "4B"
-    ram_gb: int = 2                       # matches QEMU raspi4b (2 GiB)
-    psu_amps: float = 3.0                 # official 15 W USB-C PSU (5.1 V 3 A)
-    boot_order: int | None = None         # None: the model's default
-    usb_max_current_enable: bool = False  # Pi 5 only
-    sd_card: bool = True                  # 64 GB A2 rescue card
-    m2_hat: bool = False                  # Pi 5 only
+    ram_gb: int = 2
+    psu_amps: float = 3.0
+    boot_order: int | None = None
+    usb_max_current_enable: bool = False
+    sd_card: bool = True
+    m2_hat: bool = False
     nvme: bool = False
-    usb_ssd: bool = True                  # Samsung T7 / USB-SATA SSD
+    usb_ssd: bool = True
     usb_ssd_amps: float = 0.9
-    config_txt: str | None = None         # None: VACUUM_CONFIG_TXT[model]
-    #: Emulated boot durations (seconds of emulated time).
+    config_txt: str | None = None
     bootloader_seconds: float = 1.5
     kernel_seconds: float = 8.0
 
@@ -379,8 +355,6 @@ class ConfigTxt:
         return cfg
 
 
-# --------------------------------------------------------------------------
-# The SBC
 
 
 class RaspberryPi:
@@ -393,9 +367,6 @@ class RaspberryPi:
         self.lines = [GpioLine(bcm) for bcm in range(GPIO_COUNT)]
         self._net_sources: dict[int, list[NetSource]] = {}
         self.i2c1 = I2CBus("i2c-1")
-        #: The UART on GPIO14/15 (``uart0``) and the one on GPIO12/13
-        #: (``uart_gpio12``: UART5 on the 4B, UART4 on the 5).  Device nodes
-        #: are filled in when config.txt is applied.
         self.uart0 = UartPort("uart0", "", 14, 15)
         self.uart_gpio12 = UartPort("uart-gpio12", "", 12, 13)
         self.uart0_is_mini_uart = False
@@ -407,7 +378,6 @@ class RaspberryPi:
         self._apply_power_off()
         clock.subscribe(self)
 
-    # ------------------------------------------------------------- power
     @property
     def powered(self) -> bool:
         return self.state not in (PowerState.OFF,)
@@ -550,8 +520,6 @@ class RaspberryPi:
         self.uart_gpio12.device = ""
         if cfg.enable_uart:
             if self.spec.model == "4B" and not ({"disable-bt", "miniuart-bt"} & set(cfg.overlays)):
-                # Firmware gives the PL011 to Bluetooth; GPIO14/15 get the
-                # mini UART, whose baud rate follows the VPU clock.
                 self.uart0_is_mini_uart = True
                 self.uart0.device = "/dev/ttyS0"
                 self._log("enable_uart=1: mini UART /dev/ttyS0 on GPIO14/15 (PL011 is "
@@ -582,7 +550,6 @@ class RaspberryPi:
         if self.state in (PowerState.BOOTLOADER, PowerState.KERNEL):
             self._advance_boot()
 
-    # ------------------------------------------------------------- nets
     def connect(self, bcm: int, source: NetSource) -> None:
         """Attach a carrier-board net source to a GPIO line."""
         self._net_sources.setdefault(bcm, []).append(source)
@@ -609,7 +576,6 @@ class RaspberryPi:
                 return line.pwm_duty >= 50.0
             return line.out_level
         if drives:
-            # Wired-AND (open drain) semantics: any low driver wins.
             return all(d.level for d in drives)
         if line.func is Func.ALT and line.alt == "i2c1":
             resistors = resistors + [Resistor(True, I2C_FIXED_PULLUP_OHMS)]
@@ -619,7 +585,7 @@ class RaspberryPi:
             elif line.pull is Pull.DOWN:
                 resistors = resistors + [Resistor(False, INTERNAL_PULL_OHMS)]
         if not resistors:
-            return False  # floating: report low (undefined on hardware)
+            return False
         g_up = sum(1 / r.ohms for r in resistors if r.level)
         g_dn = sum(1 / r.ohms for r in resistors if not r.level)
         voltage = VDD_IO * g_up / (g_up + g_dn) if (g_up + g_dn) else 0.0
@@ -639,7 +605,6 @@ class RaspberryPi:
         edges, line.edges = line.edges, 0
         return edges
 
-    # ------------------------------------------------------------- userspace API
     def _require_userspace(self) -> None:
         if not self.userspace_ready:
             raise OSError(errno.ENODEV, f"{self.profile.name} is not running")
@@ -725,7 +690,6 @@ class RaspberryPi:
                 return port
         raise InterfaceDisabled(f"{device} is not enabled in config.txt")
 
-    # ------------------------------------------------------------- tools
     def pinout(self) -> str:
         rows = []
         for odd in range(1, 41, 2):
@@ -761,8 +725,6 @@ class RaspberryPi:
         return "\n".join(lines)
 
 
-# --------------------------------------------------------------------------
-# Linux userspace facades used by the production driver
 
 
 class EmulatedSMBus:
@@ -851,8 +813,6 @@ class EmulatedSerial:
         self._port.baudrate = baudrate
         self.timeout = timeout
         self.port = device
-        # ``wait`` advances emulated time (deterministic rigs) or sleeps
-        # (real-time rigs) while waiting for bytes.
         self._wait = wait or pi.clock.sleep
 
     def write(self, data: bytes) -> int:

@@ -15,11 +15,9 @@
 # reproduced, stored in a retrieval system, or transmitted in any
 # form or by any means without the express written consent of
 
-#-------------- -----------------------------------------------------------------
-
 import unittest
 import os
-from ..utils import Position
+from AutomationPy.buildingblocks.utils import InvalidArgumentException, Position
 from ..automation_log import AutomationLog
 
 
@@ -63,15 +61,12 @@ class test_buildingblocks(unittest.TestCase):
         self.assertEqual(5, pos.y)
         self.assertEqual(5, pos.z)
 
-    @unittest.expectedFailure
     def testAutomationAddConsoleFail(self):
-        self._automationlogInstance.TryAddConsole('')
+        with self.assertRaisesRegex(InvalidArgumentException, "Cannot find the log"):
+            self._automationlogInstance.TryAddConsole('')
 
     def testAutomationLogGetLoggerFail(self):
         logger = self._automationlogInstance.GetLogger(None)
         self.assertTrue(logger is None)
         logger = self._automationlogInstance.GetLogger('')
         self.assertTrue(logger is None)
-
-
-

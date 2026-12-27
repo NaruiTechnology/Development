@@ -42,12 +42,10 @@ class AdcTiming:
 
     @property
     def latch_phase(self):
-        # OBI latches at logical rising / physical falling ADC clock.
         return self.half_period
 
     @property
     def sample_phase(self):
-        # Capture on the final ADC read cycle: upstream phases 3 and 4.
         return self.latch_phase + self.latch_cycles + self.settle_cycles - 1
 
     def validate_scan(self):
@@ -72,7 +70,6 @@ class AdcTiming:
                 raise ValueError(f"{name} must be within one ADC period")
         if latch + self.latch_cycles > self.period:
             raise ValueError("ADC latch pulse must fit within one ADC period")
-        # Explicit phases remain diagnostic overrides, including phase zero.
         return latch, sample
 
     @classmethod

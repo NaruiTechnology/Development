@@ -1,10 +1,3 @@
-#-------------------------------------------------------------------------------
-# detachedShellLaunch_state.py
-#
-# Launch a long-running service in its own shell/session and return immediately.
-# This is for workflow steps such as uvicorn and npm dev servers where the
-# child process is expected to stay alive after the deploy state completes.
-#-------------------------------------------------------------------------------
 import os
 import shlex
 import shutil
@@ -77,9 +70,6 @@ class detachedShellLaunch_state(distributionDeploy_state):
             for key, val in exports.items():
                 raw = val.get("value", "") if isinstance(val, dict) else val
                 if self.secretStore().references(raw):
-                    # Never place a credential on a command line (visible in
-                    # `ps` and logs). The detached child inherits os.environ;
-                    # a terminal launch sources the owner-only secrets file.
                     resolved = self.resolveEnvValue(val)
                     if resolved not in (None, ""):
                         os.environ[str(key)] = str(resolved)

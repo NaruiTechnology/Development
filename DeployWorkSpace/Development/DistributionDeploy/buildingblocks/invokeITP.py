@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:        module1
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     07/13/2019
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-#-------------------------------------------------------------------------------
 import sys, os, time
 sys.path.append(os.path.split(os.path.dirname(os.getcwd()))[0])
 import itpii
@@ -36,7 +28,6 @@ class InvokeITP(object):
                 else:
                     raise Exception('Failed to initialize ITP.\n')
             except Exception as e:
-                # print(str(e))
                 cls._logInfo(str(e))
 
         return cls._instanceInvokeITP
@@ -74,11 +65,11 @@ class InvokeITP(object):
             hook1_state = cls._itp.hookstatus(0,1)
             cls._logInfo("Hook1 State = %s" % hook1_state)
             if hook1_state is True:
-                cls._itp.holdhook(0,1,0) # Release Hook
-                time.sleep(1) # Sleep for 1 second
-            cls._itp.holdhook(0,1,1) # Assert PowerButton
-            time.sleep(1) # Sleep for 1 second
-            cls._itp.holdhook(0,1,0) # De-assert PowerButton
+                cls._itp.holdhook(0,1,0)
+                time.sleep(1)
+            cls._itp.holdhook(0,1,1)
+            time.sleep(1)
+            cls._itp.holdhook(0,1,0)
 
     @classmethod
     def TurnSystemOnOrOff(cls, on = True):
@@ -95,13 +86,13 @@ class InvokeITP(object):
                     return
                 else:
                     if hook1_state is True:
-                        cls._itp.holdhook(0,1,0) # Release Hook
-                        time.sleep(1) # Sleep for 1 second
+                        cls._itp.holdhook(0,1,0)
+                        time.sleep(1)
 
                     for i in range(0,2):
-                        cls._itp.holdhook(0,1,1) # Assert PowerButton
+                        cls._itp.holdhook(0,1,1)
                         time.sleep(0.25)
-                        cls._itp.holdhook(0,1,0) # Release PowerButton
+                        cls._itp.holdhook(0,1,0)
                         time.sleep(5)
                         isSystemOn = cls._itp.cv.targpower
                         if isSystemOn is True:
@@ -109,8 +100,8 @@ class InvokeITP(object):
                             break;
                         cls._logInfo("Turn on the system success = {0}".format(success))
             else:
-                cls._itp.holdhook(0,1,1) # Assert PowerButton
-                time.sleep(1) # Sleep for 1 second to see if power turns off or is it going to have to power button overrride
+                cls._itp.holdhook(0,1,1)
+                time.sleep(1)
                 for i in range(0,2):
                     cls._logInfo("Power Button was pushed to turn off system and the system_on = {0}, retry = {1}".format(isSystemOn, i))
                     cls._logInfo("Waiting 5 seconds to check if power is still on")
@@ -120,7 +111,7 @@ class InvokeITP(object):
                         success = True
                         break
                 cls._logInfo("Turn off the system success = {0}".format(success))
-                cls._itp.holdhook(0,1,0) # De-Assert PowerButton
+                cls._itp.holdhook(0,1,0)
 
     @classmethod
     def PulsePowerGoodAutoconfigOff(cls):
@@ -171,6 +162,4 @@ if __name__ == '__main__':
     log.TryAddConsole(logName)
     invokeITP.IsRunning()
     invokeITP.Unlock()
-    #invokeITP.TurnSystemOnOrOff(False)
-    #invokeITP.TurnSystemOnOrOff(True)
     pass

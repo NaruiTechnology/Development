@@ -11,7 +11,6 @@ def test_realtime_sleep_waits_for_virtual_progress(monkeypatch):
 
     def wait(timeout):
         waits.append(timeout)
-        # Model a runner that misses its first two scheduling opportunities.
         if len(waits) >= 3:
             clock.advance(0.005)
         return False
@@ -44,8 +43,6 @@ def test_accelerated_catchup_yields_between_short_rig_lock_intervals(monkeypatch
     monkeypatch.setattr(clock, "advance", record_advance)
     monkeypatch.setattr("glasgow_service.emulation.clock.time.sleep",
                         lambda _: yielded_at.append(clock.now()))
-    # A 250 ms host delay at 20x speed used to hold the rig lock for
-    # five simulated seconds in one uninterruptible integration batch.
     runner._advance(0.25 * runner.speed)
     assert clock.now() == pytest.approx(5)
     assert max(batches) <= 0.05

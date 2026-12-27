@@ -41,7 +41,6 @@ class ServiceStatus(BaseModel):
     chunks_in_flight: int = 0
 
 
-# ---------- vacuum GPIO ---------------------------------------------------
 
 class VacuumPowerRequest(BaseModel):
     power: bool
@@ -74,16 +73,9 @@ class VacuumPumpState(BaseModel):
     ready: bool = False
     group: Optional[str] = None
     simulation_read: bool = False
-    # Board mode: False = the pump's "healthy" input is open (fault); None
-    # when no fault input is configured for this pump.
     fault: Optional[bool] = None
-    # Isolation valve of this pump ("V2"); None when the hardware has no
-    # valve for it.  ``valve_open`` is the controller's valve state (board:
-    # read back from the solenoid driver).  The dashboard slide switch shows it.
     valve: Optional[str] = None
     valve_open: bool = False
-    # True while the pump runs but its reading has risen above its value
-    # after it had been ready (vacuum excursion): valve closed, card red.
     excursion: bool = False
 
 
@@ -92,7 +84,6 @@ class VacuumSystemStatus(BaseModel):
     voltage: float
     connected: bool
     simulation: bool
-    # Derived from Simulate in the SBC vacuum profile for backward-compatible API status.
     is_production: bool = True
     control_transport: Literal[
         "sbc-simulation", "raspberry-pi-gpio", "rpi5-vacuum-io", "rpi5-vacuum-io-emulator"
@@ -100,25 +91,17 @@ class VacuumSystemStatus(BaseModel):
     running: bool
     runtime_seconds: float = 0.0
     cascade_stopped: bool
-    # Why the cascade is stopped: device_error (clears itself after healthy
-    # polls), restart, operator or safety (both need /vacuum/resume); None
-    # while the cascade runs automatically.
     cascade_latch: Optional[str] = None
-    # A backing-pump restart (power cycle) is in progress.
     restarting: bool = False
     isVacuumSystemReady: bool = False
     high_voltage_power: bool = False
     last_error: Optional[str] = None
     updated_at: Optional[str] = None
     pumps: List[VacuumPumpState]
-    # Active interlock conditions (E-stop, output rail, pump faults). These
-    # are not communication errors, so they do not affect ``connected``.
     alarms: List[str] = Field(default_factory=list)
-    # Vacuum I/O board readback (rails, all 16 inputs, relays, solenoids).
     board: Optional[dict] = None
 
 
-# ---------- requests -------------------------------------------------------
 
 class RasterRequest(BaseModel):
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
@@ -127,8 +110,6 @@ class RasterRequest(BaseModel):
     latency_bytes: int  = Field(16384, ge=2, description="`latency` passed to transfer_multiple.")
     frame_blank:   bool = True
     cookie:        int  = Field(123, ge=0, le=0xFFFF)
-    # New in scan-params refactor. Was previously hardcoded to SixteenBit
-    # inside the macro because the API had no field for it.
     output_mode:   str  = Field("SixteenBit", description="SixteenBit or EightBit.")
     adc_valid:     bool = Field(True, description="Run the production ADC presence/saturation check.")
     beam_type:     str  = Field("Ion", description="NoBeam, Electron, or Ion.")
@@ -152,7 +133,6 @@ class RasterRequest(BaseModel):
         ),
     )
 
-    # Wet-run extras (REST only; WebSocket streaming ignores these):
     do_validate: bool = Field(True, description="Run chunk-count / size checks and return the report.")
     roi: Optional["ROIRequest"] = Field(
         default=None,
@@ -226,8 +206,8 @@ class DacRampRequest(BaseModel):
 
 
 class BeamHoldState(str, Enum):
-    on = "on"            # beam unblanked: checks the blank takeover
-    blanked = "blanked"  # beam held blanked by us: checks the blank level
+    on = "on"
+    blanked = "blanked"
 
 
 class BeamHoldScanPlan(BaseModel):
@@ -300,7 +280,6 @@ class AdcTestRequest(BaseModel):
 class VectorPattern(str, Enum):
     default = "default"
     custom  = "custom"
-    # Service-generated beam-spot lattice (see exposure_lattice.py); no point list is sent.
     lattice = "lattice"
 
 
@@ -411,7 +390,6 @@ class LatticeRequest(BaseModel):
 
     @model_validator(mode="after")
     def _check_geometry(self):
-        # Local import keeps models.py free of scan code until a lattice is actually used.
         from .exposure_lattice import MAX_LATTICE_POINTS, build_lattice, total_points
         from .exposure_lattice_adapter import shape_from_request
         shape = shape_from_request(self.shape)
@@ -439,13 +417,6 @@ class ExposureDiagnosticContext(BaseModel):
 class VectorRequest(BaseModel):
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     pattern:        VectorPattern = VectorPattern.default
-    # Default matches the frontend's VECTOR_SCAN_PATHS ordering (see
-    # ionbeam-web/frontend/src/lib/vectorScanPath.ts): horizontal paths
-    # (X fast/inner axis) sweep the axis a scope probe is usually on
-    # continuously, matching a reference OBI capture. vertical_raster
-    # (the old default) makes X the slow/outer axis, which looks like a
-    # staircase on a scope even though nothing is actually wrong with the
-    # DAC — see /scan/dac_ramp/run for the dedicated single-axis check.
     scan_path:      VectorScanPath = VectorScanPath.horizontal_sawtooth
     points:         Optional[List[Union[
         Tuple[int, int, int],
@@ -461,9 +432,6 @@ class VectorRequest(BaseModel):
         ),
         max_length=1_000_000,
     )
-    # Density of the default sweep across the 2048-DAC range. Stride is
-    # derived as 2048 // vector_resolution; only divisors of 2048 produce
-    # an integer stride. Ignored when pattern=custom.
     vector_resolution: int = Field(
         1024,
         description=(
@@ -521,7 +489,6 @@ class VectorRequest(BaseModel):
         ),
     )
 
-    # Wet-run extras (REST only):
     pre_process:    bool = Field(False, description="Call _pre_process_chunks before transfer; time it separately.")
     do_validate:    bool = Field(True,  description="Run chunk presence checks and return the report.")
     roi:            Optional["ROIRequest"] = Field(
@@ -557,7 +524,6 @@ class VectorRequest(BaseModel):
         if (self.pattern is VectorPattern.lattice) != (self.lattice is not None):
             raise ValueError("`lattice` is required for, and only valid with, pattern=lattice")
         if self.pattern is VectorPattern.lattice and self.pre_process:
-            # pre_process encodes every point into memory before transfer; a lattice may have millions.
             raise ValueError("pre_process is not supported with pattern=lattice (the stream is generated lazily)")
         return self
 
@@ -596,7 +562,6 @@ class VectorRequest(BaseModel):
     }
 
 
-# ---------- results --------------------------------------------------------
 
 class ValidationCheck(BaseModel):
     name:   str
@@ -616,20 +581,17 @@ class ScanResult(BaseModel):
     scan in memory, so /scan/last/csv and /scan/last/figure will return
     its contents.
     """
-    kind:             str              # "raster" or "vector"
+    kind:             str
     chunks:           int
     bytes:            int
 
-    # raster-only (None for vector):
     resolution:       Optional[int]   = None
     dwell:            Optional[int]   = None
     expected_chunks:  Optional[int]   = None
     pixels_per_chunk: Optional[int]   = None
 
-    # vector-only (None for raster):
     process_time_s:   Optional[float] = None
 
-    # shared:
     send_time_s:      Optional[float] = None
     has_data:         bool            = False
     validation:       Optional[ScanValidation] = None

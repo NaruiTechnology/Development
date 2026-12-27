@@ -29,4 +29,5 @@ image-matching = ["torch==2.14.1"]
 include = ["glasgow_service*"]
 
 [tool.pytest.ini_options]
+pythonpath = ["..", "."]
 testpaths = ["tests"]

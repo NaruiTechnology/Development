@@ -27,11 +27,9 @@ from typing import Callable
 from .. import pfeiffer
 
 ATM = 1013.0
-#: Gauge keys, in AI order: AI1 fore-line, AI2 chamber, AI3/AI4 UH stages.
 GAUGE_KEYS = ("fore", "chamber", "uh1", "uh2")
 
 
-# ------------------------------------------------------------------ gauges
 
 @dataclass
 class Gauge:
@@ -52,7 +50,7 @@ class Gauge:
         if not self.powered:
             return 0.0
         if self.failed:
-            return 0.3          # below 0.5 V: sensor error
+            return 0.3
         lo, hi = self.RANGES[self.law]
         p = min(hi, max(lo, self.pressure()))
         if self.law == "pirani":
@@ -60,13 +58,12 @@ class Gauge:
         return (math.log10(p) + 11.33) / 1.667
 
 
-# ------------------------------------------------------------------ pumps
 
 @dataclass
 class MechanicalPump:
     """Rotary-vane backing pump behind a contactor / remote-enable input."""
     name: str = "MechanicalVacuumPump"
-    speed_lps: float = 3.0          # ~11 m3/h
+    speed_lps: float = 3.0
     ultimate_mbar: float = 2e-3
     ready_setpoint_mbar: float = 1e-1
     enable: Callable[[], bool] = lambda: False
@@ -95,16 +92,16 @@ class TurboController:
     address: int
     nominal_hz: float = 1000.0
     speed_lps: float = 250.0
-    accel_seconds: float = 120.0        # 0 -> nominal
-    coast_seconds: float = 600.0        # nominal -> 0 without braking
-    at_speed_fraction: float = 0.8      # speed switch point
-    max_fore_mbar: float = 5.0          # no run-up above this
-    trip_fore_mbar: float = 10.0        # fore-vacuum failure while running
-    open_conductance_lps: float = 5.0   # gas path through a stopped rotor
+    accel_seconds: float = 120.0
+    coast_seconds: float = 600.0
+    at_speed_fraction: float = 0.8
+    max_fore_mbar: float = 5.0
+    trip_fore_mbar: float = 10.0
+    open_conductance_lps: float = 5.0
     remote_start: Callable[[], bool] = lambda: False
     hz: float = 0.0
     error: str = ""
-    serial_on: bool = True              # parameter 010 via RS-485
+    serial_on: bool = True
     runup_elapsed: float = 0.0
 
     @property
@@ -118,14 +115,14 @@ class TurboController:
     def step(self, dt: float, p_fore: float) -> None:
         if self.commanded:
             if self.hz > 0.2 * self.nominal_hz and p_fore > self.trip_fore_mbar:
-                self.error = "Err006"       # fore-vacuum / overload
+                self.error = "Err006"
             elif p_fore <= self.max_fore_mbar:
                 self.hz = min(self.nominal_hz,
                               self.hz + self.nominal_hz * dt / self.accel_seconds)
             if self.hz < self.at_speed_fraction * self.nominal_hz:
                 self.runup_elapsed += dt
                 if self.runup_elapsed > 4 * self.accel_seconds:
-                    self.error = "Err002"   # run-up time exceeded
+                    self.error = "Err002"
             else:
                 self.runup_elapsed = 0.0
         else:
@@ -144,7 +141,6 @@ class TurboController:
     def flow(self, p_high: float, p_fore: float) -> float:
         """Gas throughput (mbar L/s) from the high-vacuum side to the fore-line."""
         f = self.fraction
-        # Molecular-flow pumping falls off above ~1e-2 mbar.
         s = self.speed_lps * f / (1.0 + p_high / 1e-2)
         compression = 1.0 + 1e7 * f * f
         return s * (p_high - p_fore / compression) + \
@@ -153,7 +149,6 @@ class TurboController:
     def reset_error(self) -> None:
         self.error = ""
 
-    # RS-485 -----------------------------------------------------------
     def rs485_receive(self, data: bytes, now: float) -> bytes | None:
         try:
             telegram = pfeiffer.decode(data)
@@ -186,7 +181,6 @@ class TurboController:
         return pfeiffer.encode(self.address, 10, p, "NO_DEF")
 
 
-# ------------------------------------------------------------------ valves
 
 @dataclass
 class PneumaticValve:
@@ -195,7 +189,7 @@ class PneumaticValve:
     solenoid: Callable[[], bool] = lambda: False
     air_ok: Callable[[], bool] = lambda: True
     travel_seconds: float = 0.8
-    position: float = 0.0           # 0 closed .. 1 open
+    position: float = 0.0
 
     def step(self, dt: float) -> None:
         target = 1.0 if (self.solenoid() and self.air_ok()) else 0.0
@@ -214,7 +208,6 @@ class PneumaticValve:
         return self.position <= 0.001
 
 
-# ------------------------------------------------------------------ plant
 
 @dataclass
 class Utilities:
@@ -233,20 +226,12 @@ class DB235Plant:
     v_chamber: float = 30.0
     v_uh: float = 2.0
     aperture_lps: float = 0.5
-    chamber_gas_load: float = 2e-5      # mbar L/s outgassing + leaks
+    chamber_gas_load: float = 2e-5
     uh_gas_load: float = 1e-7
     fore_gas_load: float = 1e-4
     vent_conductance_lps: float = 1.0
-    #: When False (default) the gate/isolation valves only move and report
-    #: position; gas paths stay open.  The controller does not sequence
-    #: valves yet, so this keeps the cascade pumpable with all valves off.
     gate_valves_affect_flow: bool = False
     step_seconds: float = 0.02
-    #: Test-only pressure excursion added to one gauge's reading (mbar), by
-    #: gauge key.  While "held" it stays put; once released it decays with
-    #: ``excursion_recovery_s`` but only while that gauge's pump is running,
-    #: modelling the pump working the excursion back down.  It is local to
-    #: the gauge, so it does not load the fore-line (see vacuum-emulator.md).
     excursion: dict[str, float] = field(default_factory=lambda: dict.fromkeys(GAUGE_KEYS, 0.0))
     excursion_held: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(GAUGE_KEYS, False))
     excursion_recovery_s: dict[str, float] = field(
@@ -268,8 +253,8 @@ class DB235Plant:
                         accel_seconds=90.0),
     ])
     vent_valve_open: Callable[[], bool] = lambda: False
-    gate_valve: PneumaticValve | None = None        # V2
-    uh_isolation: list[PneumaticValve] = field(default_factory=list)  # V4, V5
+    gate_valve: PneumaticValve | None = None
+    uh_isolation: list[PneumaticValve] = field(default_factory=list)
     _acc: float = 0.0
 
     def __post_init__(self) -> None:
@@ -336,8 +321,6 @@ class DB235Plant:
             for i, valve in enumerate(self.uh_isolation[:2]):
                 iso[i] = valve.position
 
-        # Linearised flows into each volume: dp/dt = (A - B p) / V
-        # Fore-line
         q_from_chamber = self.turbo.flow(self.p_chamber, self.p_fore) * gate
         q_from_uh = sum(t.flow(p, self.p_fore) * iso[i]
                         for i, (t, p) in enumerate(zip(self.uh_turbos, self.p_uh)))
@@ -346,7 +329,6 @@ class DB235Plant:
         a_fore += b_fore * self.mechanical.ultimate_mbar
         self.p_fore = self._relax(self.p_fore, a_fore, b_fore, self.v_fore, dt)
 
-        # Chamber
         vent = self.vent_valve_open() and u.n2_ok
         a_ch = self.chamber_gas_load + sum(
             self.aperture_lps * p for p in self.p_uh)
@@ -354,12 +336,10 @@ class DB235Plant:
         if vent:
             a_ch += self.vent_conductance_lps * ATM
             b_ch += self.vent_conductance_lps
-        # Turbo removes gas proportionally to p_chamber (and back-streams).
         k_turbo = max(0.0, q_from_chamber) / max(self.p_chamber, 1e-12)
         b_ch += k_turbo
         self.p_chamber = min(ATM, self._relax(self.p_chamber, a_ch, b_ch, self.v_chamber, dt))
 
-        # UH stages
         for i, turbo in enumerate(self.uh_turbos):
             p = self.p_uh[i]
             q = max(0.0, turbo.flow(p, self.p_fore) * iso[i])

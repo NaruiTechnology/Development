@@ -13,7 +13,6 @@ from . import DebugARM7Applet, DebugARM7Sequencer
 
 
 class DebugARM7AppletTestCase(GlasgowAppletV2TestCase, applet=DebugARM7Applet):
-    # DUT used for testing: Yamaha SWLL (from PSS-A50 keyboard)
     hardware_args = "-e big -V A=3.30,B=5.00 --tck A1 --tms A3 --tdi A2 --tdo A4 --trst A0"
     ram_addr = 0x2ff00
 
@@ -65,35 +64,34 @@ class DebugARM7AppletTestCase(GlasgowAppletV2TestCase, applet=DebugARM7Applet):
         await iface._debug_request()
         await iface._debug_enter()
         ctx = iface._context
-        # print(ctx)
 
         async with iface.queue() as txn:
             txn.a_ldr(12, self.ram_addr)
             if is_thumb:
-                txn.a_ldr(1, 0x30013001)      # adds r0, #1
+                txn.a_ldr(1, 0x30013001)
             else:
-                txn.a_ldr(1, 0xe2800001)      # add  r0, r0, #1
-            txn.a_stm_sys(12, 0x2, w=1) # 00
-            txn.a_stm_sys(12, 0x2, w=1) # 04
-            txn.a_stm_sys(12, 0x2, w=1) # 08
-            txn.a_stm_sys(12, 0x2, w=1) # 0c
-            txn.a_stm_sys(12, 0x2, w=1) # 10
-            txn.a_stm_sys(12, 0x2, w=1) # 14
-            txn.a_stm_sys(12, 0x2, w=1) # 18
+                txn.a_ldr(1, 0xe2800001)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
             if is_thumb:
-                txn.a_ldr(1, 0xe7fee7fe)      # b .
+                txn.a_ldr(1, 0xe7fee7fe)
             else:
-                txn.a_ldr(1, 0xeafffffe)      # b .
-            txn.a_stm_sys(12, 0x2, w=1) # 1c
-            txn.a_stm_sys(12, 0x2, w=1) # 20
-            txn.a_stm_sys(12, 0x2, w=1) # 24
-            txn.a_stm_sys(12, 0x2, w=1) # 28
-            txn.a_stm_sys(12, 0x2, w=1) # 2c
-            txn.a_stm_sys(12, 0x2, w=1) # 30
-            txn.a_stm_sys(12, 0x2, w=1) # 34
-            txn.a_stm_sys(12, 0x2, w=1) # 38
-            txn.a_stm_sys(12, 0x2, w=1) # 3c
-            txn.a_stm_sys(12, 0x2, w=1) # 40
+                txn.a_ldr(1, 0xeafffffe)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
+            txn.a_stm_sys(12, 0x2, w=1)
 
             txn.a_ldr(12, self.ram_addr)
             txn.a_ldm_sys(12, 0xff, w=1)
@@ -112,7 +110,6 @@ class DebugARM7AppletTestCase(GlasgowAppletV2TestCase, applet=DebugARM7Applet):
             await iface._debug_request()
             await iface._debug_enter()
             ctx = iface._context
-            # print(ctx)
 
             expected_r15  = self.ram_addr + 0x1c
             if is_thumb:
@@ -138,15 +135,6 @@ class DebugARM7AppletTestCase(GlasgowAppletV2TestCase, applet=DebugARM7Applet):
         await iface.target_stop()
         await iface.target_write_memory(
             self.ram_addr,
-            # 00000000  e2800001   add     r0, r0, #1
-            # ...
-            # 0000003c  e2800001   add     r0, r0, #1
-            # 00000040  e28f1001   adr     r1, #0x49
-            # 00000044  e12fff11   bx      r1
-            # 00000048  1c40       adds    r0, r0, #1
-            # ...
-            # 00000066  1c40       adds    r0, r0, #1
-            # 00000068  e7fe       b       .
             bytes.fromhex(
                 "e2800001e2800001e2800001e2800001e2800001e2800001e2800001e2800001"
                 "e2800001e2800001e2800001e2800001e2800001e2800001e2800001e2800001"

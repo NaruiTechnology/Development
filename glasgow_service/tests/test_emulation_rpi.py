@@ -39,7 +39,7 @@ def test_pi4b_rejects_pi5_only_hardware_and_unsold_ram():
 
 def test_boot_takes_bootloader_plus_kernel_time_and_follows_boot_order():
     clock = VirtualClock()
-    pi = RaspberryPi(clock, PiSpec(boot_order=0xF14))   # USB first, then SD
+    pi = RaspberryPi(clock, PiSpec(boot_order=0xF14))
     pi.power_on()
     clock.advance(1.0)
     assert pi.state is PowerState.BOOTLOADER
@@ -49,7 +49,7 @@ def test_boot_takes_bootloader_plus_kernel_time_and_follows_boot_order():
 
 
 def test_pi4b_skips_nvme_boot_mode_and_falls_back():
-    _clock, pi = booted(PiSpec(boot_order=0xF16))   # NVMe first, then SD
+    _clock, pi = booted(PiSpec(boot_order=0xF16))
     assert pi.boot_device == "sd"
     assert any("(nvme) not supported" in line for line in pi.boot_log)
 
@@ -95,9 +95,9 @@ def test_i2c_requires_dtparam():
 
 def test_power_on_pull_defaults_and_external_resistor_resolution():
     _clock, pi = booted()
-    assert pi.pin_level(5) is True        # BCM 0-8 pull up at reset
-    assert pi.pin_level(22) is False      # BCM 9-27 pull down
-    pi.connect(5, lambda: Resistor(False, 10e3))   # 10 k beats the 50 k pull-up
+    assert pi.pin_level(5) is True
+    assert pi.pin_level(22) is False
+    pi.connect(5, lambda: Resistor(False, 10e3))
     assert pi.pin_level(5) is False
 
 

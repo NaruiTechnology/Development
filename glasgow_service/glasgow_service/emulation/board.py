@@ -33,21 +33,19 @@ from .chips import ADS1115, MCP23017
 from .clock import VirtualClock
 from .raspberry_pi import Drive, RaspberryPi, Resistor
 
-# ------------------------------------------------------------------ constants
 
-DIVIDER_RATIO = 22.0 / (68.0 + 22.0)        # R14x / (R14x + R15x)
-AI_FILTER_TAU = (68e3 * 22e3 / 90e3) * 100e-9  # Thevenin R x C2x ~= 1.66 ms
-DI_ON_VOLTS = 6.0   # opto + indicator LED forward voltage + CTR margin
-CHARGE_PUMP_VMAX = 3.3 - 2 * 0.3   # BAT54S drops
-CHARGE_PUMP_SHARE = 0.5            # C4 = C5 = 1 uF
-WDT_BLEED_TAU = 100e3 * 1e-6       # R3 x C5 = 100 ms
-Q9_ON_VOLTS = 1.6                  # AO3400A gate: K10 coil current on
-Q9_OFF_VOLTS = 1.1                 # below this the coil releases
-RELAY_OPERATE_S = 0.010            # Omron G5LE max operate time
-RELAY_RELEASE_S = 0.005            # Omron G5LE max release time
-RELAY_PICKUP_VOLTS = 18.0          # 75 % of 24 V nominal
+DIVIDER_RATIO = 22.0 / (68.0 + 22.0)
+AI_FILTER_TAU = (68e3 * 22e3 / 90e3) * 100e-9
+DI_ON_VOLTS = 6.0
+CHARGE_PUMP_VMAX = 3.3 - 2 * 0.3
+CHARGE_PUMP_SHARE = 0.5
+WDT_BLEED_TAU = 100e3 * 1e-6
+Q9_ON_VOLTS = 1.6
+Q9_OFF_VOLTS = 1.1
+RELAY_OPERATE_S = 0.010
+RELAY_RELEASE_S = 0.005
+RELAY_PICKUP_VOLTS = 18.0
 
-# Pi BCM lines used by the board (identical on Pi 4B and Pi 5).
 BCM_IO_RESET_N = 22
 BCM_DI_INT = 27
 BCM_ADC_ALRT = 23
@@ -68,7 +66,7 @@ class Relay:
 
     def __init__(self, name: str) -> None:
         self.name = name
-        self.closed = False      # COM-NO closed
+        self.closed = False
         self.operations = 0
         self._coil = False
         self._since = 0.0
@@ -102,8 +100,8 @@ class _PendingReply:
 class BoardFaults:
     """Fault injection hooks for tests and the emulator UI."""
     fuse_f1_blown: bool = False
-    stuck_heartbeat: bool = False        # GPIO19 net shorted (no pumping)
-    k10_welded: bool = False             # watchdog relay contact welded shut
+    stuck_heartbeat: bool = False
+    k10_welded: bool = False
     rs485_disconnected: bool = False
 
 
@@ -126,20 +124,15 @@ class RPi5VacuumIOBoard:
         self.pi = pi
         self.faults = BoardFaults()
 
-        # Field side ------------------------------------------------------
-        self.supply_volts = 24.0              # J1
-        self.estop_loop_closed = True         # J2 (NC loop / safety relay)
-        #: JPn: "estop" or "safe" - the coil rail of relay Kn.
+        self.supply_volts = 24.0
+        self.estop_loop_closed = True
         self.coil_rail = ["estop"] + ["safe"] * 7
-        self.rs485_termination = False        # JP9
-        #: DI1..DI16 terminal sources: volts between DIn and its group COM.
+        self.rs485_termination = False
         self.di_sources: list[Callable[[], float]] = [lambda: 0.0] * 16
-        #: AI1..AI8 terminal sources: volts between AIn and 0V.
         self.ai_sources: list[Callable[[], float]] = [lambda: 0.0] * 8
         self.rs485_nodes: list[RS485Node] = []
         self.rs232_device: Callable[[bytes], bytes | None] | None = None
 
-        # Internal state ---------------------------------------------------
         self.k9 = Relay("K9")
         self.k10 = Relay("K10")
         self.relays = [Relay(f"K{n}") for n in range(1, 9)]
@@ -151,7 +144,6 @@ class RPi5VacuumIOBoard:
         self.rs485_tx_log: list[bytes] = []
         self.leds = Leds()
 
-        # Chips ------------------------------------------------------------
         reset_n = lambda: self.pi.pin_level(BCM_IO_RESET_N)  # noqa: E731
         powered = lambda: self.pi.rail_3v3                   # noqa: E731
         self.u1 = MCP23017("U1", pin_inputs=lambda: 0, powered=powered, reset_n=reset_n)
@@ -166,11 +158,10 @@ class RPi5VacuumIOBoard:
         pi.i2c1.attach(ADDR_ADC_LOW, self.u9)
         pi.i2c1.attach(ADDR_ADC_HIGH, self.u10)
 
-        # Nets onto the Pi header ---------------------------------------------
-        pi.connect(BCM_IO_RESET_N, lambda: Resistor(False, 10e3))       # R10
-        pi.connect(BCM_RS485_DE, lambda: Resistor(False, 10e3))         # R14
-        pi.connect(BCM_DI_INT, self._di_int_net)                        # R12 + INTA
-        pi.connect(BCM_ADC_ALRT, self._adc_alert_net)                   # R13 + ALERT
+        pi.connect(BCM_IO_RESET_N, lambda: Resistor(False, 10e3))
+        pi.connect(BCM_RS485_DE, lambda: Resistor(False, 10e3))
+        pi.connect(BCM_DI_INT, self._di_int_net)
+        pi.connect(BCM_ADC_ALRT, self._adc_alert_net)
         pi.connect(BCM_ESTOP_OK_N, lambda: self._status_net(self.estop_rail_live))
         pi.connect(BCM_SAFE_OK_N, lambda: self._status_net(self.safe_rail_live))
         pi.uart0.on_tx = self._rs485_from_pi
@@ -178,12 +169,11 @@ class RPi5VacuumIOBoard:
 
         clock.subscribe(self)
 
-    # ------------------------------------------------------------- rails
     @property
     def v24(self) -> float:
         if self.faults.fuse_f1_blown:
             return 0.0
-        return max(0.0, self.supply_volts - 0.45)   # D1 Schottky drop
+        return max(0.0, self.supply_volts - 0.45)
 
     @property
     def v_aux(self) -> float:
@@ -202,13 +192,12 @@ class RPi5VacuumIOBoard:
         live = self.estop_rail_live if rail == "estop" else self.safe_rail_live
         return self.v24 if live else 0.0
 
-    # ------------------------------------------------------------- nets
     def _status_net(self, rail_live: bool):
         if not self.pi.rail_3v3:
             return None
-        items = [Resistor(True, 10e3)]          # R8 / R9
+        items = [Resistor(True, 10e3)]
         if rail_live:
-            items.append(Drive(False))          # opto transistor on
+            items.append(Drive(False))
         return items
 
     def _di_int_net(self):
@@ -236,7 +225,6 @@ class RPi5VacuumIOBoard:
                 word |= 1 << n
         return word
 
-    # ------------------------------------------------------------- field I/O
     def di_volts(self, n: int) -> float:
         try:
             return float(self.di_sources[n - 1]())
@@ -269,10 +257,9 @@ class RPi5VacuumIOBoard:
         fn = volts if callable(volts) else (lambda value=volts: value)
         self.ai_sources[n - 1] = fn
 
-    # ------------------------------------------------------------- serial
     def _rs485_from_pi(self, data: bytes) -> None:
         if not self.pi.pin_level(BCM_RS485_DE):
-            self.rs485_dropped_bytes += len(data)   # driver disabled: nothing on A/B
+            self.rs485_dropped_bytes += len(data)
             return
         self.rs485_tx_log.append(bytes(data))
         if self.faults.rs485_disconnected:
@@ -281,7 +268,6 @@ class RPi5VacuumIOBoard:
         for node in self.rs485_nodes:
             reply = node.rs485_receive(bytes(data), now)
             if reply:
-                # Controller turnaround + transmission time at 9600 8N1.
                 due = now + 0.002 + len(reply) * 10 / 9600
                 self._rs485_pending.append(_PendingReply(due, reply))
 
@@ -291,7 +277,6 @@ class RPi5VacuumIOBoard:
             if reply:
                 self.pi.uart_gpio12.deliver(reply)
 
-    # ------------------------------------------------------------- dynamics
     def _charge_pump(self, dt: float) -> None:
         pumping_cycles = 0.0
         if self.pi.rail_3v3 and not self.faults.stuck_heartbeat:
@@ -313,21 +298,17 @@ class RPi5VacuumIOBoard:
             self._q9_on = True
 
     def tick(self, now: float, dt: float) -> None:
-        # E-stop relay: coil fed from +24V_AUX through the loop.
         self.k9.update(now, self.v_aux if self.estop_loop_closed else 0.0)
         self._charge_pump(dt)
         k10_coil = self._rail_volts("estop") if self._q9_on else 0.0
         self.k10.update(now, k10_coil)
-        # Expanders and ADCs follow reset / supply.
         self.u1.tick(now, dt)
         self.u3.tick(now, dt)
         self.u9.tick(now, dt)
         self.u10.tick(now, dt)
-        # Relay coils: rail via JPn, switched by ULN2803A channel n.
         for n, relay in enumerate(self.relays, start=1):
             volts = self._rail_volts(self.coil_rail[n - 1]) if self.relay_input(n) else 0.0
             relay.update(now, volts)
-        # Analog front end: divider, RC filter, BAT54S clamp.
         alpha = 1 - math.exp(-dt / AI_FILTER_TAU)
         clamp_hi = (3.3 if self.pi.rail_3v3 else 0.0) + 0.3
         for i in range(8):
@@ -337,7 +318,6 @@ class RPi5VacuumIOBoard:
                 v_in = 0.0
             target = min(clamp_hi, max(-0.3, v_in * DIVIDER_RATIO))
             self._ai_nodes[i] += (target - self._ai_nodes[i]) * alpha
-        # RS-485 replies reach the Pi only while the receiver is enabled.
         if self._rs485_pending:
             due = [p for p in self._rs485_pending if p.due <= now]
             self._rs485_pending = [p for p in self._rs485_pending if p.due > now]
@@ -359,7 +339,6 @@ class RPi5VacuumIOBoard:
         leds.solenoids = [self.solenoid_on(n) for n in range(1, 9)]
         leds.inputs = [self.di_active(n) for n in range(1, 17)]
 
-    # ------------------------------------------------------------- reporting
     def snapshot(self) -> dict:
         self._update_leds()
         return {

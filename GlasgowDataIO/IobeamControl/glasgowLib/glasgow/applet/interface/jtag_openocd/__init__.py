@@ -60,31 +60,24 @@ class JTAGOpenOCDComponent(wiring.Component):
         with m.Elif(self.i_stream.valid):
             m.d.comb += self.i_stream.ready.eq(1)
             with m.Switch(self.i_stream.payload):
-                # remote_bitbang_write(int tck, int tms, int tdi)
                 with m.Case(*b"01234567"):
                     m.d.sync += Cat(tdi, tms, tck).eq(self.i_stream.payload[:3])
                     m.d.sync += timer.eq(self._period_cyc - 1)
-                # remote_bitbang_reset(int trst, int srst)
                 with m.Case(*b"rstu"):
                     m.d.sync += Cat(srst, trst).eq(self.i_stream.payload - b"r"[0])
-                # remote_bitbang_sample(void)
                 with m.Case(*b"R"):
                     m.d.comb += self.i_stream.ready.eq(self.o_stream.ready)
                     m.d.comb += self.o_stream.valid.eq(1)
                     m.d.comb += self.o_stream.payload.eq(b"0"[0] | tdo)
-                # remote_bitbang_blink(int on)
                 with m.Case(*b"Bb"):
                     m.d.sync += blink.eq(~self.i_stream.payload[5])
-                # remote_bitbang_sleep(unsigned int microseconds)
                 with m.Case(*b"Z"):
                     m.d.sync += timer.eq(1000 * self._us_cyc - 1)
                 with m.Case(*b"z"):
                     m.d.sync += timer.eq(self._us_cyc - 1)
-                # remote_bitbang_quit(void)
                 with m.Case(*b"Q"):
                     pass
                 with m.Default():
-                    # Hang if an unknown command is received.
                     m.d.comb += self.i_stream.ready.eq(0)
 
         return m

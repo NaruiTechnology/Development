@@ -216,8 +216,6 @@ class VacuumDashboard(_ToolWindow):
         if color:
             card.setStyleSheet(f"QFrame#Card {{ border: 2px solid {color}; }}")
         sw = Switch()
-        # The slide switch shows the pump's isolation valve (controller
-        # managed); older services without valve data: the ready input.
         valve_open = pump.get("valve_open")
         if valve_open is None:
             valve_open = pump.get("port_b_value") == s.get("voltage")
@@ -285,7 +283,6 @@ class VacuumDashboard(_ToolWindow):
                                           "muted"))
         else:
             pumps = s.get("pumps") or []
-            # Cascade stages come from each pump's groupName (``group``).
             stages = group_stages(pumps)
             if len(stages) > 1 and stages[0][1][0].get("name") == "MechanicalVacuumPump":
                 for index, (group_name, members) in enumerate(stages):
@@ -325,7 +322,6 @@ class VacuumDashboard(_ToolWindow):
         return lbl
 
 
-# ---------------------------------------------------------------------------- sample stage
 
 DEFAULT_LIMITS = {"x": (-75000, 75000), "y": (-75000, 75000), "z": (0, 10000), "t": (-10, 60), "r": (-180, 180)}
 
@@ -359,7 +355,6 @@ class _StageCanvas(QWidget):
         W, H = self.width(), self.height()
         p.fillRect(0, 0, W, H, QColor(tk.bg_elev))
         lim = d.limits()
-        # background grid / ticks / labels
         p.setPen(QPen(QColor(95, 184, 255, 36), 1))
         for q in (0, 25, 50, 75, 100):
             p.drawLine(QPointF(W * q / 100, 0), QPointF(W * q / 100, H))
@@ -381,7 +376,6 @@ class _StageCanvas(QWidget):
                            Qt.AlignmentFlag.AlignCenter, xv)
                 p.drawText(QRectF(14, y - 6 if 0 < i < 20 else (y + 3 if i == 0 else y - 15), 80, 12),
                            Qt.AlignmentFlag.AlignLeft, yv)
-        # stage image transform
         pos = d.stage_position
         if not self.image.isNull():
             iw, ih = self.image.width(), self.image.height()
@@ -408,20 +402,17 @@ class _StageCanvas(QWidget):
         p.setPen(QPen(QColor(255, 0, 0), 0.5))
         p.drawLine(QPointF(ox, 0), QPointF(ox, H))
         p.drawLine(QPointF(0, oy), QPointF(W, oy))
-        # position lines
         p.setPen(QPen(QColor(tk.accent), 1, Qt.PenStyle.DashLine))
         px = W * axis_percent(pos["x"], lim["x"]) / 100
         py = H * axis_percent(pos["y"], lim["y"], True) / 100
         p.drawLine(QPointF(px, 0), QPointF(px, H))
         p.drawLine(QPointF(0, py), QPointF(W, py))
-        # target values
         tg = d.target
         p.setPen(QColor(tk.accent_hot))
         tx = W * axis_percent(tg["x"], lim["x"]) / 100
         ty = H * axis_percent(tg["y"], lim["y"], True) / 100
         p.drawText(QPointF(min(W - 90, tx + 4), H - 6), f"{display_um(tg['x'])} µm")
         p.drawText(QPointF(W - 96, max(12, ty - 4)), f"{display_um(tg['y'])} µm")
-        # kinematic glyph (Z scale, platter tilt / rotation)
         self._kinematic(p, W - 190, H - 170, pos, lim)
         p.end()
 

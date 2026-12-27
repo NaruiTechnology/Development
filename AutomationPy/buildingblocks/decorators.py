@@ -1,13 +1,5 @@
-#-------------------------------------------------------------------------------
-# Name:
-# Purpose:
-#
 # Author:      liyingho
-#
-# Created:     06/03/2019
 # Copyright:   
-# Licence:     <your licence>
-#-------------- -----------------------------------------------------------------
 import time
 
 
@@ -78,4 +70,3 @@ def declarative(init_method):
         if key in self.__dict__: del self.__dict__[key]
 
     return mget, mset, mdel
-

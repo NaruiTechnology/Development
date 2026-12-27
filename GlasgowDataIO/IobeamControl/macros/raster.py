@@ -30,14 +30,6 @@ import math
 import struct
 import time
 
-# Import path: use the `GlasgowDataIO.IobeamControl.*` prefix consistently,
-# matching what the service and the original macros/__init__.py used.
-# Running under uvicorn, the working directory is the project root and
-# only `GlasgowDataIO` is on sys.path as a top-level package — unprefixed
-# `IobeamControl.*` imports fail with ModuleNotFoundError. Some legacy
-# test scripts ran from inside `GlasgowDataIO/` where unprefixed imports
-# also worked, which is presumably how the original raster.py got away
-# with them.
 from GlasgowDataIO.IobeamControl.commands import DwellTime, DACCodeRange, OutputMode, BeamType
 from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     BaseCommand, VectorPixelCommand, RasterRegionCommand,
@@ -51,15 +43,11 @@ from GlasgowDataIO.IobeamControl.transfer.linkStats import LinkStats
 BIG_ENDIAN = (struct.pack('@H', 0x1234) == struct.pack('>H', 0x1234))
 
 
-# Module-level defaults. The single source of truth lives in
-# AutomationPy.buildingblocks.scan_params; these mirror the values there
-# so this module stays importable without that dependency for callers
-# that just want the macro and pass everything explicitly.
 DEFAULT_MAX_PIPELINE        = 8
 DEFAULT_PADDING_MIN_PIXELS  = 128
-DEFAULT_PADDING_RATIO_DENOM = 200    # padding = total_pixels // 200 (0.5%)
+DEFAULT_PADDING_RATIO_DENOM = 200
 DEFAULT_PADDING_DWELL       = 2
-DEFAULT_FRAME_BLANK         = True  # matches the API request default
+DEFAULT_FRAME_BLANK         = True
 
 
 class RasterScanCommand(BaseCommand):
@@ -74,12 +62,10 @@ class RasterScanCommand(BaseCommand):
         external_control: bool = True,
         frame_blank: bool = DEFAULT_FRAME_BLANK,
         *,
-        # --- pipeline tuning (overridable per-build via RasterParams) -----
         max_pipeline: int               = DEFAULT_MAX_PIPELINE,
         padding_min_pixels: int         = DEFAULT_PADDING_MIN_PIXELS,
         padding_ratio_denominator: int  = DEFAULT_PADDING_RATIO_DENOM,
         padding_dwell: int              = DEFAULT_PADDING_DWELL,
-        # --- live scan --------------------------------------------------
         continuous: bool                = False,
         max_frames: int | None          = None,
     ):
@@ -216,17 +202,6 @@ class RasterScanCommand(BaseCommand):
             cmd = RasterPixelRunCommand(dwell_time=self._dwell, length=pixel_count - 1)
             commands.extend(bytes(cmd))
 
-        # Chunk boundaries are computed arithmetically.  This used to be a
-        # per-pixel Python loop, run once by the sender and once by the
-        # receiver: for a 2048x2048 frame that is ~8 million iterations, and
-        # one chunk at a short dwell is a several-hundred-thousand-iteration
-        # slice that blocks the asyncio loop (and with it USB IN servicing)
-        # for tens of ms - a stall that grows with resolution and shrinks
-        # with dwell, i.e. exactly the settings-dependent plateau OBI does
-        # not have.  The output is identical to the loop it replaces: a chunk
-        # ends at the first pixel where the running dwell sum reaches
-        # `latency`; with dwell 0 the sum never grows, so the frame is one
-        # chunk (unless latency <= 0).
         total = self._x_range.count * self._y_range.count
         dwell = int(self._dwell)
         latency = int(latency)
@@ -240,8 +215,6 @@ class RasterScanCommand(BaseCommand):
             while total - done >= per_chunk:
                 done += per_chunk
                 append_command(per_chunk)
-                # blank at the end of the last pixel (never between live
-                # frames: the beam stays on for the next frame, like OBI)
                 if self.frame_blank and last_frame and done == total:
                     commands.extend(bytes(BlankCommand(enable=True, inline=False)))
                 yield (commands, per_chunk)
@@ -258,16 +231,8 @@ class RasterScanCommand(BaseCommand):
         self._logger.debug(f"transfer - {latency=} max_pipeline={self._max_pipeline}")
 
         tokens = self._max_pipeline
-        # Counting semaphore, not a one-shot Future: a token returned while
-        # the sender is parked in FlushCommand (an await) must not be lost.
-        # The old Future was replaced right after set_result(), so a sender
-        # that resumed from the flush awaited a *new* Future that only fires
-        # on a 0 -> 1 token transition - which can never happen once the
-        # sender is blocked.  Deadlock: sender silent, receiver drains the
-        # pipeline, then USB read times out (seen on live zoom, production).
         token_sem = asyncio.Semaphore(self._max_pipeline)
         total_pixels = self._x_range.count * self._y_range.count
-        # A finite live session (Repeat N) ends by itself after N frames.
         session_pixels = (total_pixels * self._max_frames
                           if self.continuous and self._max_frames is not None
                           else None if self.continuous else total_pixels)
@@ -285,23 +250,12 @@ class RasterScanCommand(BaseCommand):
                 self._logger.debug(f"sender: tokens={tokens}")
                 flush_s = 0.0
                 if token_sem.locked():
-                    # Pipeline boundary: push everything written so far to the
-                    # device (FlushCommand also commits the IN FIFO tail),
-                    # then wait for the receiver to return a token.
                     t_flush = time.perf_counter()
                     await FlushCommand().transfer(stream)
                     flush_s = time.perf_counter() - t_flush
                 await token_sem.acquire()
                 if self.frame_blank and self.abort.is_set():
-                    # go to a blanked state after an aborted frame
                     commands.extend(bytes(BlankCommand(enable=True, inline=False)))
-                # Batch like upstream OBI: write the RasterPixelRun and do NOT
-                # flush USB per run.  Flushing (and waiting on) every run made
-                # the host round-trip part of the scan's critical path, and any
-                # hiccup emptied the FPGA command FIFO, parking the DAC at its
-                # last value (a plateau on the scope).  Commands reach the
-                # device when the demultiplexer's OUT threshold is crossed, at
-                # the pipeline boundary above, and at finalization below.
                 t_write = time.perf_counter()
                 await stream.write(commands)
                 stats.sent(flush_s + time.perf_counter() - t_write)
@@ -310,17 +264,6 @@ class RasterScanCommand(BaseCommand):
                     break
                 await asyncio.sleep(0)
 
-            # ---------- pipeline-drain padding -----------------------------
-            # After the last real chunk the FPGA's Supersampler →
-            # BusController → PipelinedLoopbackAdapter still holds
-            # ~padding_min_pixels of output that only reaches the host once
-            # more input pushes them out. Without this tail the final
-            # recv_res() blocks forever waiting for data that's physically
-            # trapped in the device.
-            #
-            # The receive loop iterates _iter_chunks() and stops before
-            # reading these padding pixels, so they sit harmlessly in the
-            # host _in_buffer until teardown.
             ratio_term = (
                 total_pixels // self._padding_ratio_denominator
                 if self._padding_ratio_denominator > 0 else 0
@@ -344,18 +287,8 @@ class RasterScanCommand(BaseCommand):
             await FlushCommand().transfer(stream)
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        # Blank before taking over, so the relay never switches our output in
-        # while it still says "beam on" (left over from a session that died
-        # without its hand-back). The first pixel's inline unblank below
-        # turns the beam on. See glasgow_service/docs/blank-failsafe.md.
         await BlankCommand(enable=True, inline=False).transfer(stream)
         await self.send_external_control(stream)
-        # The gateware resets with the beam BLANKED (blank_enable init=1) and
-        # nothing else unblanks it on this path, so without this command the
-        # ion beam never turns on and the ADC only sees its zero level (flat
-        # gray image).  Upstream OBI clients send exactly this before every
-        # frame (frame_buffer.py / OBI client: BlankCommand(enable=False,
-        # inline=True), opcode 0x52).  It takes effect with the first pixel.
         if self._beam_type != BeamType.NoBeam:
             await BlankCommand(enable=False, inline=True).transfer(stream)
         await SynchronizeCommand(
@@ -366,8 +299,6 @@ class RasterScanCommand(BaseCommand):
         ).transfer(stream)
         asyncio.create_task(sender())
 
-        # Discard the FFFF + cookie reply.
-        # TODO: assert against synchronization result
         cookie = await stream.read(4)
         outcome = "error"
         summary_logged = False
@@ -391,9 +322,6 @@ class RasterScanCommand(BaseCommand):
                 res = await self.recv_res(pixel_count, stream, self._output_mode)
                 stats.received(time.perf_counter() - t_read, pixel_count)
                 if session_pixels is not None and stats.pixels_recv >= session_pixels:
-                    # Last chunk: log now.  The consumer normally stops
-                    # iterating after it, so code after the final `yield`
-                    # (including `finally`) may not run until GC/teardown.
                     emit_summary("ok")
                 t_yield = time.perf_counter()
                 yield res
@@ -405,13 +333,6 @@ class RasterScanCommand(BaseCommand):
             raise
         finally:
             emit_summary(outcome)
-        # Fly back to origin. This is a single hidden pixel emitted to
-        # move the DAC back to the scan's starting position after the
-        # frame finishes; it isn't part of the captured scan data and
-        # is discarded by the receive loop above. dwell_time=1 (the
-        # shortest legal value) is intentional — there's no scan-quality
-        # reason to dwell here, the only goal is to land at (start, start)
-        # as quickly as possible. Not user-tunable.
         await VectorPixelCommand(
             x_coord=self._x_range.start, y_coord=self._y_range.start,
             dwell_time=1,

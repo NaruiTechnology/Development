@@ -52,7 +52,6 @@ class LoadFPGAThread(WorkThread):
                 self._logger.info(Consts.COMPLETED_MSG_FORMAT.format(type(self).__name__))
         else:
             state = None
-            #self._logger.error(Consts.FAILED_MSG)
         if state is not None:
             self._logger.info('Calling {}'.format(type(state).__name__
                                                     .replace(Consts.STATE_OBJ_SUFFIX, '')))

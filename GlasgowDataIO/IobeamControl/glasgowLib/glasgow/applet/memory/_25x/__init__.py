@@ -1,5 +1,3 @@
-# Note: flashes vary in their response to unimplemented commands. Some return 00, some return FF,
-# some will tristate SO.
 
 import re
 import sys
@@ -91,7 +89,7 @@ class Memory25xInterface:
     async def _read_command(self, address, length, chunk_size, cmd, dummy=0,
                             callback=lambda done, total, status: None):
         if chunk_size is None:
-            chunk_size = 0x10000 # for progress indication
+            chunk_size = 0x10000
 
         data = bytearray()
         while length > len(data):
@@ -136,9 +134,6 @@ class Memory25xInterface:
     async def write_in_progress(self, command="write"):
         status = await self.read_status()
         if status & BIT_WEL and not status & BIT_WIP:
-            # Looks like some flashes (this was determined on Macronix MX25L3205D) have a race
-            # condition between WIP going low and WEL going low, so we can sometimes observe
-            # that. Work around by checking twice in a row. Sigh.
             status = await self.read_status()
             if status & BIT_WEL and not status & BIT_WIP:
                 raise Memory25xError(f"{command} command failed (status {status:08b})")

@@ -41,13 +41,7 @@ class stopLocalSystem_state(distributionDeploy_state):
                 raise FileNotFoundError("distribution archive not found")
             if os.path.commonpath([os.path.realpath(archive), os.path.realpath(root)]) == os.path.realpath(root):
                 raise ValueError("distribution archive must be outside the deploy root")
-            # Pin the archive used by extraction; validate it before stopping
-            # anything or deleting the existing installation.
             if self._manifestRequired():
-                # Complete verification: every file against its recorded
-                # hash, no unlisted or missing members, and (for bytecode)
-                # an interpreter that can import it. A version-mismatched
-                # archive is rejected here, while the old install is intact.
                 manifest = distributionManifest.verify_zip(archive)
                 self.info("[stopLocalSystem] distribution verified: {}".format(
                     distributionManifest.summarize(manifest)))

@@ -121,7 +121,7 @@ def test_parallel_simulation_batches_updates_and_still_stops():
         return chunks
 
     chunks = asyncio.run(run())
-    assert len(chunks) == 12  # 196,608 samples / 16,384, rather than 383 tiny waits.
+    assert len(chunks) == 12
     assert sum(map(len, chunks)) == 256 * 256 * 3
     assert len(asyncio.run(run(stop=True))) == 2
 

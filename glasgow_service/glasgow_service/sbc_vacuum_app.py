@@ -86,7 +86,6 @@ def _clear_maintenance_lock() -> None:
 
 log = logging.getLogger("glasgow_service.sbc_vacuum_app")
 
-#: A control-loop iteration older than this withholds the watchdog ping.
 CONTROL_LOOP_MAX_AGE_SECONDS = 10.0
 
 
@@ -153,7 +152,6 @@ def create_app(*, config_loader=load_runtime_vacuum_config) -> FastAPI:
         if not config.enabled:
             yield
             return
-        # Enable controls activation; Simulate selects simulation or hardware.
         controller = VacuumController(
             config, authority=remote_authority_from_environment()
         )
@@ -165,10 +163,7 @@ def create_app(*, config_loader=load_runtime_vacuum_config) -> FastAPI:
             yield
         finally:
             try:
-                # Service shutdown: the board profile may keep the backing
-                # pump running for the restart (KeepBackingPumpOnRestart).
                 await controller.close(keep_backing_pump=True)
-                # Let the "controller stopped" alert leave before exit.
                 flush = getattr(controller, "flush_alerts", None)
                 if flush is not None:
                     await asyncio.to_thread(flush)
@@ -475,9 +470,6 @@ def create_app(*, config_loader=load_runtime_vacuum_config) -> FastAPI:
     async def renew():
         return controller().status()
 
-    # ---------------------------------------------------------------- emulator
-    # Present only in non-production board mode: operator actions on the
-    # emulated rig (E-stop, jumpers, faults, utilities) for UI development.
 
     def rig():
         target = controller()
@@ -485,8 +477,6 @@ def create_app(*, config_loader=load_runtime_vacuum_config) -> FastAPI:
             raise HTTPException(404, "the board emulator is not enabled")
         return target.emulator
 
-    # These handlers take the rig lock. Synchronous FastAPI handlers run in
-    # its worker pool, leaving the controller poll/lease loop responsive.
     @app.get("/emulator")
     def emulator_state():
         return rig().snapshot()
@@ -586,9 +576,6 @@ def main() -> None:
         app,
         host=os.environ.get("SBC_VACUUM_HOST", "0.0.0.0"),
         port=int(os.environ.get("SBC_VACUUM_PORT", "8765")),
-        # The executor renews its fencing window once per poll. Keep meaningful
-        # application and safety logs, but avoid an access-log disk write
-        # for every successful heartbeat.
         access_log=False,
     )
 

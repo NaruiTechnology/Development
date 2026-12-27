@@ -28,7 +28,7 @@ class dataIO_state(WorkState):
                 if num_bits > allowedLength:
                     raise ValueError(f"The length [{num_bits}] of the data [{self._data}] is greater than the config value [{allowedLength}]")
                 if num_bits == 0:
-                    num_bits = 1 # Handle the case where number is 0
+                    num_bits = 1
                 self._bitsList = [(self._data >> x) & 1 for x in range(num_bits - 1, -1, -1)]
                 self._bitsList = [0] * (action.get('length') - len(self._bitsList)) + self._bitsList
 

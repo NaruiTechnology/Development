@@ -70,7 +70,6 @@ def fmt_dim(value: float, unit: str) -> str:
     return f"{f1(value)} {unit_label(unit)}"
 
 
-# ---------------------------------------------------------------------------- image cache
 
 _RAW_CACHE: dict = {}
 
@@ -138,7 +137,6 @@ def point_array_bounds(points: np.ndarray):
     return float(points[:, 0].min()), float(points[:, 0].max()), float(points[:, 1].min()), float(points[:, 1].max())
 
 
-# ---------------------------------------------------------------------------- canvas view
 
 class ROICanvasView(QWidget):
     def __init__(self, editor: "ROIEditorCanvas"):
@@ -204,7 +202,7 @@ class ROIEditorCanvas(Panel):
         self._suppressed_background: Optional[bytes] = None
         self._promoted_background: Optional[bytes] = None
         self._image_reset = False
-        self.pattern_tool = None        # Processing tab drawing tool (ui/pattern_tool.py)
+        self.pattern_tool = None
         self.draft: Optional[dict] = None
         self.drag_start: Optional[tuple] = None
         self.resize_corner: Optional[str] = None
@@ -247,7 +245,6 @@ class ROIEditorCanvas(Panel):
         self._blink_timer.start(550)
         self.refresh()
 
-    # ------------------------------------------------------------------ inputs from the window
     def configure(self, *, background: Optional[bytes], gray_selection, gray_skipped, live_vector_preview: bool,
                   hide_selection_overlay: bool) -> None:
         self.background = background
@@ -271,7 +268,6 @@ class ROIEditorCanvas(Panel):
     def suppress_background(self, png) -> None:
         self._suppressed_background = png
 
-    # ------------------------------------------------------------------ derived
     @property
     def roi(self):
         return self.ctl.scan.roi
@@ -297,13 +293,11 @@ class ROIEditorCanvas(Panel):
             self._blink = not self._blink
             self.view.update()
 
-    # ------------------------------------------------------------------ refresh (draw* effects)
     def refresh(self) -> None:
         roi = self.roi
         src = self._image_source()
         rgba, hist = roi_raw_image(src)
         self._raw, self._hist = rgba, hist
-        # promote a last-scan background into ROI state (so gray tools work on it)
         bg = self._background_source()
         if (rgba is not None and bg is not None and src is bg and roi.scanImageDataUrl is None
                 and self._promoted_background is not bg and self.ctl.scan.phase != "running"):
@@ -347,7 +341,6 @@ class ROIEditorCanvas(Panel):
         width, height = max(0, abs(x1 - x0)), max(0, abs(y1 - y0))
         if width <= 0 or height <= 0:
             return None
-        # getImageData(left, top, w, h) truncates fractional coordinates
         l, tp = int(left), int(top)
         r_, b_ = min(EDGE, l + max(1, int(round(width)))), min(EDGE, tp + max(1, int(round(height))))
         region = self._raw[tp:b_, l:r_].copy()
@@ -483,7 +476,6 @@ class ROIEditorCanvas(Panel):
                  f"{t('canvas.meta.progress')} <b>{js_round(pct)}%</b>"]
         self.meta.setText(" &nbsp;·&nbsp; ".join(parts))
 
-    # ------------------------------------------------------------------ painting
     def paint(self, w: ROICanvasView) -> None:
         roi = self.roi
         tk = theme.current()
@@ -669,7 +661,6 @@ class ROIEditorCanvas(Panel):
 
         def cpt(x, y):
             return QPointF(R.left() + x * k, R.top() + y * k)
-        # confirmed viewport box
         if not roi.calibration_enabled:
             b = viewport_bounds(roi)
             if b.width > 0 and b.height > 0:
@@ -677,7 +668,6 @@ class ROIEditorCanvas(Panel):
                 p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRect(QRectF(cpt(b.left, b.top), cpt(b.right, b.bottom)))
-        # axis labels (ROIAxisOverlay / ROICalibrationAxisOverlay)
         f = QFont("monospace")
         f.setStyleHint(QFont.StyleHint.Monospace)
         f.setPixelSize(12)
@@ -714,7 +704,6 @@ class ROIEditorCanvas(Panel):
             p.fillRect(box, QColor(0, 0, 0, 51))
             p.setPen(QColor(105, 105, 105))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
-        # mode / source pills
         if not cal:
             mode = (t("roi.canvasMode.scanPreview") if roi.scanImageDataUrl is not None or roi.imageKind == "lastScan"
                     else t("roi.canvasMode.loadedPreview") if roi.imageKind == "file"
@@ -724,7 +713,6 @@ class ROIEditorCanvas(Panel):
                else t("roi.imageSource.loaded") if roi.imageKind == "file" else None)
         if src:
             self._pill(p, src, R.right() - 10, R.top() + 10, anchor_right=True)
-        # selection hint + corner handles
         sel = self._active_selection()
         if sel and not cal:
             sx0, sx1, sy0, sy1 = self._sel_canvas_rect(sel)
@@ -830,7 +818,6 @@ class ROIEditorCanvas(Panel):
             p.drawText(rect.adjusted(9, 20, 0, -4), Qt.AlignmentFlag.AlignVCenter, text2)
             p.setOpacity(1)
 
-    # ------------------------------------------------------------------ geometry helpers
     def _to_dut(self, pt):
         return canvas_point_to_world(pt, image_world_bounds(self.roi), viewport_bounds(self.roi))
 
@@ -883,7 +870,6 @@ class ROIEditorCanvas(Panel):
     def _tip(self, global_pos, pt) -> None:
         QToolTip.showText(global_pos, fmt_point(self._to_dut(pt)), self.view)
 
-    # ------------------------------------------------------------------ mouse
     def _handle_at(self, pos) -> Optional[str]:
         R = self.view.rect640()
         k = R.width() / EDGE
@@ -926,7 +912,6 @@ class ROIEditorCanvas(Panel):
         ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
         pt = self._canvas_point(pos)
         self.draft = None
-        # corner handles (always active, like the handle buttons)
         corner = self._corner_at(self._canvas_point(pos, False))
         if corner and roi.selection:
             self.resize_corner = corner
@@ -1143,7 +1128,6 @@ class CalibrationCorrectionDialog(QDialog):
         self.accept()
 
 
-# ---------------------------------------------------------------------------- controls
 
 class ROIEditorControls(Panel):
     """``<ROIEditor variant="controls">``."""
@@ -1325,7 +1309,6 @@ class ROIEditorControls(Panel):
         self.ctl.notify("roi", "scan", "panel")
 
 
-# ---------------------------------------------------------------------------- calibration card
 
 class ROICalibrationCard(Panel):
     TOPICS = frozenset({"scan", "roi", "panel", "dimcal", "last-scan"})
@@ -1476,7 +1459,6 @@ class ROICalibrationCard(Panel):
         self.ctl.notify("roi", "scan")
 
 
-# ---------------------------------------------------------------------------- ROI preview
 
 ZOOM_LEVELS = (0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 7.5, 10, 15, 20)
 

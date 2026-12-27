@@ -39,7 +39,7 @@ RE_SUMMARY = re.compile(r"ADC sample summary: samples=(\d+) min=(0x[0-9a-f]+) ma
 RE_PAD = re.compile(r"ADC PAD diagnostic (\w+): raw_last=(0x[0-9a-f]+) seen_low=(0x[0-9a-f]+) seen_high=(0x[0-9a-f]+)")
 RE_OWN = re.compile(r"Bus ownership observed: (.*)")
 RE_PG = re.compile(r"power_good \((\w+)\): (K1 \w+|K1 not configured)")
-SYNC_WORDS = {"ffff", "007b"}  # sync marker and default cookie; not ADC data
+SYNC_WORDS = {"ffff", "007b"}
 
 
 def blank_scan(idx, ts, kind, production):
@@ -65,7 +65,6 @@ def parse(path):
     scans, cur = [], None
     with open(path, errors="replace") as fh:
         for line in fh:
-            # Cheap substring gates keep this fast on 2M-line logs.
             if "scan start" in line:
                 m = RE_SCAN_START.match(line)
                 if m:
@@ -148,7 +147,6 @@ def main():
     for r in [header] + rows:
         print("  ".join(str(c).ljust(w) for c, w in zip(r, widths)))
 
-    # The sweep test: did the ADC value change when timing changed?
     timings = {s["acq"] for s in scans if s["acq"]}
     values = {tuple(sorted(w for w in s["words"] if w not in SYNC_WORDS)) for s in scans if s["words"]}
     print()

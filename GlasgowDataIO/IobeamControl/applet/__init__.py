@@ -35,52 +35,9 @@ from amaranth.lib.wiring import In, Out, flipped
 from dataclasses import dataclass
 
 
-# ---------------------------------------------------------------------------- #
-# Default fallback resources.
-#
-# These run whenever no pin_config is supplied (e.g. simulation-only builds
-# under `pytest unittest/applet/`). They contain ONLY the LED, which the
-# Glasgow platform itself defines, plus an empty data Resource so existing
-# `platform.request("data")` calls don't raise. The control strobes are
-# absent on purpose - FakeAdcSimulator in loopback mode never needs them
-# routed externally.
-#
-# Real builds always supply pin_config and ignore this default.
-# ---------------------------------------------------------------------------- #
 iobeam_resources = []
 
 
-# ---------------------------------------------------------------------------- #
-# build_iobeam_resources(pin_config) -> list[Resource]
-#
-# pin_config schema (mirrors streamData.json -> action.pins):
-#
-#   {
-#     "control": {                  # optional
-#       "subsignals": [
-#         { "name": "adc_clk", "pin": "A1", "direction": "o", "invert": false },
-#         { "name": "adc_oe",  "pin": "B3", "direction": "o" },
-#         ...
-#       ],
-#       "attrs": { "IO_STANDARD": "SB_LVCMOS33" }   # optional
-#     },
-#     "data": {                     # optional
-#       "pins": "B2 C4 B1 C3 C2 C1 D3 D1 F4 G2 E3 F1 E2 F2",
-#       "direction": "io",
-#       "attrs": { "IO_STANDARD": "SB_LVCMOS33" }
-#     }
-#   }
-#
-# Rules:
-#   - any missing top-level key (control / data) -> that Resource is omitted
-#   - any missing strobe in control.subsignals -> that Subsignal is omitted
-#     (the FPGA-internal signal still drives FakeAdcSimulator; it just
-#      doesn't escape to a pin)
-#   - empty pin string ("") -> entry skipped (would fail PCF generation)
-#   - direction defaults to "o" for control strobes, "io" for data
-#
-# Returns a list ready to pass to platform.add_resources().
-# ---------------------------------------------------------------------------- #
 def build_iobeam_resources(pin_config):
     """
     Build an Amaranth `Resource` list from a JSON-derived dict.
@@ -92,7 +49,6 @@ def build_iobeam_resources(pin_config):
 
     resources = []
 
-    # -- control resource ---------------------------------------------------- #
     ctrl = pin_config.get("control")
     if ctrl:
         subsignals = []
@@ -100,8 +56,6 @@ def build_iobeam_resources(pin_config):
             name = entry.get("name")
             pin  = (entry.get("pin") or "").strip()
             if not name or not pin:
-                # Skip entries with empty pin strings - they would crash
-                # nextpnr-ice40 with "package does not have a pin named ''".
                 continue
             direction = entry.get("direction", "o")
             invert    = entry.get("invert", False)
@@ -114,7 +68,6 @@ def build_iobeam_resources(pin_config):
                 Resource("control", 0, *subsignals, Attrs(**attrs))
             )
 
-    # -- data resource ------------------------------------------------------- #
     dat = pin_config.get("data")
     if dat:
         pins_str = (dat.get("pins") or "").strip()
@@ -171,14 +124,6 @@ def validate_obi_pin_config(pin_config):
         raise ValueError("Invalid OBI pin configuration: shared bus order/direction differs from upstream")
 
 
-# ---------------------------------------------------------------------------- #
-# Bus signature shared by BusController <-> IobeamDataSubtarget.
-#
-# data_i is 16 bits so simulation and serializer output can carry a
-# full 16-bit grayscale sample. The physical data pins are still 14
-# bits, so the subtarget expands the external port into this internal
-# bus when real hardware is present.
-# ---------------------------------------------------------------------------- #
 BusSignature = wiring.Signature({
     "adc_clk":      Out(1),
     "adc_le_clk":   Out(1),
@@ -235,13 +180,13 @@ class SuperDACStream(data.Struct):
 
 
 class RasterRegion(data.Struct):
-    x_start:         14  # UQ(14,0)
+    x_start:         14
     padding_x_start: 2
-    x_count:         14  # UQ(14,0)
+    x_count:         14
     padding_x_count: 2
-    x_step:          16  # UQ(8,8)
-    y_start:         14  # UQ(14,0)
+    x_step:          16
+    y_start:         14
     padding_y_start: 2
-    y_count:         14  # UQ(14,0)
+    y_count:         14
     padding_y_count: 2
-    y_step:          16  # UQ(8,8)
+    y_step:          16

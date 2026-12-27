@@ -78,7 +78,6 @@ def to_precision(x: float, precision: int) -> str:
     if x == 0:
         return to_fixed(0.0, precision - 1)
     exponent = math.floor(math.log10(abs(x)))
-    # Re-derive the exponent after rounding (e.g. 9.9996 -> 10.00).
     rounded = Decimal(x).scaleb(-exponent).quantize(Decimal(1).scaleb(-(precision - 1)), rounding=ROUND_HALF_UP)
     if abs(rounded) >= 10:
         exponent += 1
@@ -146,7 +145,6 @@ def js_string(x) -> str:
     else:
         whole, frac = mant, ""
     digits = (whole + frac).lstrip("0")
-    # decimal exponent n such that value = 0.d1d2... * 10^n
     point = len(whole) + exp if whole != "0" else exp - (len(frac) - len(frac.lstrip("0")))
     digits = digits.rstrip("0") or "0"
     k = len(digits)

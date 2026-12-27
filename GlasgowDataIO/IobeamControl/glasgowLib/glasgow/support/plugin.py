@@ -73,10 +73,6 @@ class PluginLoadError(Exception):
 
 
 class PluginMetadata:
-    # Name of the 'entry point' group that contains plugin registration entries.
-    #
-    # E.g. if the name is `"glasgow.applet"` then the `pyproject.toml` section will be
-    # `[project.entry-points."glasgow.applet"]`.
     GROUP_NAME = None
 
     _out_of_tree_warning_printed_for = set()
@@ -85,7 +81,7 @@ class PluginMetadata:
     def _loadable(cls, entry_point):
         dist_name = entry_point.dist.name
         if dist_name == "glasgow":
-            return True # in-tree
+            return True
         if os.getenv("GLASGOW_OUT_OF_TREE_APPLETS") == "I-am-okay-with-breaking-changes":
             if dist_name not in cls._out_of_tree_warning_printed_for:
                 logger.warning(f"loading out-of-tree plugin {dist_name!r}; plugin API is "
@@ -110,14 +106,12 @@ class PluginMetadata:
     def __init__(self, entry_point):
         assert self._loadable(entry_point)
 
-        # Python-side metadata (how to load it, etc.)
         self.module = entry_point.module
         self.cls_name = entry_point.attr
         self.dist_name = entry_point.dist.name
         self.requirements = _requirements_for_optional_dependencies(
             entry_point.dist, entry_point.extras)
 
-        # Person-side metadata (how to display it, etc.)
         self.handle = entry_point.name
         if not self.unmet_requirements:
             try:
@@ -126,11 +120,9 @@ class PluginMetadata:
                 self.description = self._cls.description
             except Exception as exn:
                 self._cls = None
-                # traceback.format_exception_only can return multiple lines
                 self.synopsis = (
                     f"/!\\ unavailable due to a load error: "
                     "".join(traceback.format_exception_only(exn)).splitlines()[0])
-                # traceback.format_exception can return lines with internal newlines
                 self.description = (
                     f"\nThis plugin is unavailable because attempting to load it has raised "
                     f"an exception. The exception is:\n\n    " +

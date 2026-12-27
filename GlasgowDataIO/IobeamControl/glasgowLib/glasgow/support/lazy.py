@@ -56,8 +56,6 @@ def define_specials():
         forward.__name__ = name
         setattr(lazy, name, forward)
 
-    # See https://docs.python.org/3/reference/datamodel.html#special-lookup
-    # Note that the loop body has to be in a separate function because of local variable scoping.
     for name in [
         "__str__", "__bytes__", "__format__", "__lt__", "__le__", "__eq__", "__ne__", "__gt__",
         "__ge__", "__hash__", "__dir__", "__call__", "__len__", "__length_hint__",

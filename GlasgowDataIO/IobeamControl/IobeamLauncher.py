@@ -34,16 +34,10 @@ class IobeamLauncher:
         actionConfig = stateConfig.get(Consts.ACTION_DATA)
         timing = AdcTiming.from_action(actionConfig)
 
-        # Record the exact Python/config provenance for field diagnostics. A
-        # bitstream ID alone is not enough when multiple source trees are
-        # installed on the host.
         self._logger.info(
             "IobeamLauncher: source=%s config=%s",
             __file__, getattr(self._config, "_jsonFile", "<inline>"))
 
-        # ------------------------------------------------------------------ #
-        # 1.  Open device and build Amaranth design                           #
-        # ------------------------------------------------------------------ #
         applet = DataStreamApplet(self._config)
 
         buffer_size    = eval(actionConfig.get("bufferSize", "1024*1024"))
@@ -86,19 +80,11 @@ class IobeamLauncher:
         )
 
         async def prepare(device):
-            # Open the applet run gate before claiming the interface so the
-            # FPGA may send data as soon as _activate() releases reset.
             await device.write_register(applet.addr_reset, 1)
             await device.write_register(applet.addr_bus_ownership_clear, 1)
             await device.write_register(applet.addr_bus_ownership_clear, 0)
             self._logger.info("Run gate open")
 
-        # Re-programming the FPGA costs ~8.8 s on every connection (synthesis
-        # check + download + 4.7 s of settle sleeps), and a scan restart
-        # (Parallel, region-count change, Stop -> Run) reconnects. A matching
-        # image already on the device is reused by default: _activate() always
-        # asserts the gateware reset, so the command parser and FIFOs start
-        # clean. Set "forceBitstreamReload": true to restore the old behavior.
         force_reload = bool(actionConfig.get("forceBitstreamReload", False))
         iface, image_programmed = await self._launch_applet(
             applet, applet_args, deviceId=deviceId, prepare=prepare,
@@ -123,9 +109,6 @@ class IobeamLauncher:
             return await self._activate_applet(
                 device, applet, applet_args, prepare=prepare, reload=reload)
         except BaseException:
-            # GlasgowDevice() has already claimed USB interface 0.  Release it
-            # on every failure, or this process keeps the device and every
-            # later launch fails with LIBUSB_ERROR_BUSY until it exits.
             try:
                 device.close()
             except Exception as exc:  # noqa: BLE001 - keep the original error

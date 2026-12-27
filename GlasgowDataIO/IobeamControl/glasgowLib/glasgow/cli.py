@@ -33,8 +33,6 @@ from .legacy import DeprecatedDevice, DeprecatedDemultiplexer
 from .applet import *
 
 
-# When running as `-m glasgow.cli`, `__name__` is `__main__`, and the real name
-# can be retrieved from `__loader__.name`.
 logger = logging.getLogger(__loader__.name)
 
 
@@ -174,7 +172,6 @@ def get_argparser():
         return subparsers
 
     def add_stub_parser(subparsers, handle, metadata):
-        # fantastically cursed
         p_stub = subparsers.add_parser(
             handle, help=metadata.synopsis, description=metadata.description,
             formatter_class=TextHelpFormatter, prefix_chars='\0', add_help=False)
@@ -191,9 +188,6 @@ def get_argparser():
                 continue
             applet_cls = metadata.load()
 
-            # Don't do `.tests() is None`, as this has the overhead of importing the tests module
-            # (about 5ms per applet, which adds up). Instead, check if the function was overridden,
-            # as it's pointless to override it just to return `None`.
             if mode == "test" and applet_cls.tests is GlasgowApplet.tests:
                 continue
 
@@ -213,7 +207,6 @@ def get_argparser():
                 formatter_class=TextHelpFormatter)
 
             def p_applet_build_factory(p_applet, handle, applet_cls, mode):
-                # factory function for proper closure
                 def p_applet_build():
                     if mode == "test":
                         p_applet.add_argument(
@@ -224,9 +217,6 @@ def get_argparser():
                         if issubclass(applet_cls, GlasgowAppletV2):
                             access_args = GlasgowAppletV2Arguments(applet_name=handle)
                         else:
-                            # API-5 (legacy) applets use numeric pins and a
-                            # fixed AB port; API-6/V2 applets use GlasgowPin
-                            # objects and the voltage-spec helper above.
                             access_args = GlasgowAppletArguments(
                                 applet_name=handle, default_port="AB", pin_count=16)
                         if mode in ("interact", "repl", "script"):
@@ -243,7 +233,6 @@ def get_argparser():
                                 if mode == "interact":
                                     applet_cls.add_interact_arguments(p_applet)
                             if mode == "repl":
-                                # FIXME: same as above
                                 applet_cls.add_repl_arguments(p_applet)
                         if mode == "build":
                             applet_cls.add_build_arguments(p_applet, access_args)
@@ -252,9 +241,6 @@ def get_argparser():
                         applet_cls.tool_cls.add_arguments(p_applet)
 
                     if mode in ("repl", "script"):
-                        # this will absorb all arguments from the '--' onwards (inclusive), make sure it's
-                        # always last... the '--' item that ends up at the front is removed before the list
-                        # is passed to the repo / script environment
                         p_applet.add_argument('script_args', nargs=argparse.REMAINDER)
                 return p_applet_build
             p_applet.add_build_func(p_applet_build_factory(p_applet, handle, applet_cls, mode))
@@ -454,11 +440,11 @@ def get_argparser():
         help="serial number in ISO 8601 format (if not specified: %(default)s)")
     p_factory.add_argument(
         "--manufacturer", metavar="MFG", dest="factory_manufacturer", type=factory_manufacturer,
-        default="", # the default is implemented in the firmware
+        default="",
         help="manufacturer string (if not specified: whitequark research)")
     p_factory.add_argument(
         "--using-modified-design-files", dest="factory_modified_design", choices=("yes", "no"),
-        required=True, # must be specified explicitly
+        required=True,
         help="whether the design files used to manufacture the PCBA were modified from the ones "
              "published in the https://github.com/GlasgowEmbedded/glasgow/ repository")
 
@@ -469,7 +455,6 @@ def get_argparser():
     return parser
 
 
-# The name of this function appears in Verilog output, so keep it tidy.
 def _applet(assembly, args):
     try:
         applet_cls = GlasgowAppletMetadata.get(args.applet).load()
@@ -508,9 +493,7 @@ class TerminalFormatter(logging.Formatter):
 
     def format(self, record):
         color = self.colors.get(record.levelname, "")
-        # glasgow.applet.foo → g.applet.foo
         record.name = record.name.replace("glasgow.", "g.")
-        # applet.memory._25x → applet.memory.25x
         record.name = record.name.replace("._", ".")
         return f"{color}{super().format(record)}\033[0m"
 
@@ -561,18 +544,12 @@ def configure_logger(args, term_handler):
         term_handler.addFilter(SubjectFilter(level, args.filter_log))
         root_logger.setLevel(logging.DEBUG)
     else:
-        # By setting the log level on the root logger, we avoid creating LogRecords in the first
-        # place instead of filtering them later; we have a *lot* of logging, so this is much
-        # more efficient.
         root_logger.setLevel(level)
 
 
 @contextlib.contextmanager
 def gc_freeze():
     if sys.implementation.name == "cpython":
-        # Run a full garbage collection, then move all remaining objects into the permanent
-        # generation. This greatly reduces the amount of work the garbage collector has to do in a
-        # full generation 2 collection while running the applet task.
         import gc
         gc.collect()
         gc.freeze()
@@ -594,8 +571,6 @@ async def wait_for_sigint():
 
 
 async def main():
-    # Handle log messages emitted during construction of the argument parser (e.g. by the plugin
-    # subsystem).
     term_handler = create_logger()
 
     args = get_argparser().parse_args()
@@ -610,14 +585,14 @@ async def main():
         if args.action == "voltage":
             if args.voltage is not None:
                 await device.reset_alert(args.ports)
-                await device.poll_alert() # clear any remaining alerts
+                await device.poll_alert()
                 try:
                     await device.set_voltage(args.ports, args.voltage)
                 except:
                     await device.set_voltage(args.ports, 0.0)
                     raise
                 if args.set_alert and args.voltage != 0.0:
-                    await asyncio.sleep(0.050) # let the output capacitor discharge a bit
+                    await asyncio.sleep(0.050)
                     await device.set_alert_tolerance(args.ports, args.voltage,
                                                      args.tolerance / 100)
 
@@ -637,7 +612,7 @@ async def main():
         if args.action == "safe":
             await device.reset_alert("AB")
             await device.set_voltage("AB", 0.0)
-            await device.poll_alert() # clear any remaining alerts
+            await device.poll_alert()
             logger.info("all ports safe")
 
         if args.action == "voltage-limit":
@@ -715,7 +690,7 @@ async def main():
                     applet.logger.error(str(e))
                     return 1
                 except asyncio.CancelledError:
-                    return 130 # 128 + SIGINT
+                    return 130
 
             try:
                 with gc_freeze():
@@ -825,7 +800,7 @@ async def main():
         if args.action == "flash":
             logger.info("reading device configuration")
             header = await device.read_eeprom("fx2", 0, 8 + 4 + GlasgowDeviceConfig.size)
-            header[0] = 0xC2 # see below
+            header[0] = 0xC2
 
             fx2_config = FX2Config.decode(header, partial=True)
             if (len(fx2_config.firmware) != 1 or
@@ -866,11 +841,6 @@ async def main():
                 new_bitstream_id = plan.bitstream_id
                 new_bitstream    = plan.get_bitstream()
 
-                # We always build and reflash the bitstream in case the one currently
-                # in EEPROM is corrupted. If we only compared the ID, there would be
-                # no easy way to recover from that case. There's also no point in
-                # storing the bitstream hash (as opposed to Verilog hash) in the ID,
-                # as building the bitstream takes much longer than flashing it.
                 logger.info("generated bitstream ID %s", new_bitstream_id.hex())
                 glasgow_config.bitstream_size = len(new_bitstream)
                 glasgow_config.bitstream_id   = new_bitstream_id
@@ -881,9 +851,6 @@ async def main():
                 logger.info("removing firmware")
                 fx2_config.disconnect = False
                 new_image = fx2_config.encode()
-                # Let FX2 hardware enumerate. This won't load the configuration block
-                # into memory automatically, but the firmware has code that does that
-                # if it detects a C0 load.
                 new_image[0] = 0xC0
             else:
                 if args.firmware:
@@ -1013,18 +980,15 @@ async def main():
                 print(serial)
             return 0
 
-    # Device-related errors
     except GlasgowDeviceError as e:
         logger.error(e)
         return 1
 
-    # Applet-related errors
     except GatewareBuildError as e:
         UnusedElaboratable._MustUse__silence = True
         applet.logger.error(e)
         return 2
 
-    # Environment-related errors
     except (PluginRequirementsUnmet, PluginLoadError) as e:
         logger.error(e)
         print(e.metadata.description)
@@ -1033,10 +997,9 @@ async def main():
     except ToolchainNotFound as e:
         return 3
 
-    # User interruption
     except KeyboardInterrupt:
         logger.warning("interrupted")
-        return 130 # 128 + SIGINT
+        return 130
 
     finally:
         if device is not None:
@@ -1045,11 +1008,9 @@ async def main():
     return 0
 
 
-# This entry point is invoked via `project.scripts.glasgow` when installing the package with `pipx`.
 def run_main():
     exit(asyncio.new_event_loop().run_until_complete(main()))
 
 
-# This entry point is invoked when running `python -m glasgow.cli`.
 if __name__ == "__main__":
     run_main()

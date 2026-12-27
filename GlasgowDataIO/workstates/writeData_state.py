@@ -17,7 +17,7 @@ class writeData_state(dataIO_state):
                     val = ""
                     args = []
                     args.append(action.get('voltage'))
-                    for x in range(0, action.get('length')): #self._bitsList:
+                    for x in range(0, action.get('length')):
                         pins =f"{pins}{port}{x},"
                         val = f"{val}{port}{x}={self._bitsList[x]} "
                     args.append(pins[:-1])                  

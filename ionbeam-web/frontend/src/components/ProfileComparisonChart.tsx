@@ -1,5 +1,5 @@
 import {loadFrameImage} from "./FrameStrip";
-import { PROFILE_DELETED_EVENT, PROFILE_SAVE_REQUEST_EVENT, type ProfileScope } from "../lib/profileAdminApi";
+import { PROFILE_SAVED_EVENT, PROFILE_DELETED_EVENT, PROFILE_SAVE_REQUEST_EVENT, type ProfileScope } from "../lib/profileAdminApi";
 import { calibrations, withCalibrationProgress, type CalibrationDestination, type CalibrationRow } from "../lib/techNodeCalibration";
 import { createContext, memo, startTransition, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode } from "react";
@@ -52,7 +52,6 @@ const LAYER_RULE_YAML = `layer_rule:
 
 const PLOT_WINDOW = 120;
 const NO_SAMPLES: ProfileSample[] = [];
-const PROFILE_SAVED_EVENT = "ionbeam:profile-saved";
 const TRANSITION_COLUMNS = ["Id", "Measurement", "LayerType", "GrayLevel", "ContrastJump", "Depth"] as const;
 export const ProfileMessagesHost = createContext<HTMLDivElement | null>(null);
 

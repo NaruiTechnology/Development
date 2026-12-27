@@ -32,8 +32,6 @@ from .vacuum_device import (
 
 log = logging.getLogger("glasgow_service.vacuum")
 
-#: Prefix on every vacuum log line, so the journal shows at a glance whether
-#: real equipment is being driven:  journalctl -u sbc-vacuum | grep VACUUM-HW
 LOG_TAGS = {
     "hardware": "[VACUUM-HW]",
     "emulator": "[VACUUM-EMU]",
@@ -48,25 +46,15 @@ DEFAULT_VACUUM_CONFIG = Path(
 GPIO_PIN_RE = re.compile(r"^[AB]([0-7])$")
 MECHANICAL_PUMP = "MechanicalVacuumPump"
 
-#: Why the cascade is latched (stopped).  Only ``device_error`` clears itself:
-#: the others need an operator ``/vacuum/resume`` (or end on their own, for a
-#: backing-pump restart).  A higher-priority reason replaces a lower one, so a
-#: transient device error never downgrades an operator stop or a safety trip.
 LATCH_DEVICE_ERROR = "device_error"
 LATCH_RESTART = "restart"
 LATCH_OPERATOR = "operator"
 LATCH_SAFETY = "safety"
 _LATCH_PRIORITY = {LATCH_DEVICE_ERROR: 0, LATCH_RESTART: 1, LATCH_OPERATOR: 2, LATCH_SAFETY: 3}
 AUTO_RESUME_POLLS_ENV = "SBC_VACUUM_AUTO_RESUME_POLLS"
-#: ``groupName`` values: one identifier per cascade stage.
 GROUP_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 
-#: Raspberry Pi GPIO line names follow the official ``GPIOn`` convention
-#: (``pinout``, ``gpioinfo``, ``pinctrl``); ``n`` is the Broadcom (BCM) line.
 RPI_GPIO_NAME_RE = re.compile(r"^GPIO([0-9]|[1-9][0-9])$")
-#: The 26 user GPIO lines on the 40-pin header (Pi 2B/3B/4B/5/400/Zero) and
-#: the physical header pin each one is wired to.  GPIO0/GPIO1 (pins 27/28,
-#: ID_SD/ID_SC) are reserved for the HAT ID EEPROM and are not assignable.
 RPI_HEADER_GPIO: dict[int, int] = {
     2: 3, 3: 5, 4: 7, 5: 29, 6: 31, 7: 26, 8: 24, 9: 21, 10: 19,
     11: 23, 12: 32, 13: 33, 14: 8, 15: 10, 16: 36, 17: 11, 18: 12,
@@ -105,8 +93,6 @@ def _parse_threshold(value: Any) -> float:
     if isinstance(value, (int, float)):
         return float(value)
     text = str(value).strip().lower().replace(" ", "")
-    # The supplied config uses values such as ``1.0*e-1``.  Normalize this
-    # project-specific spelling to standard scientific notation.
     text = text.replace("*e", "e")
     return float(text)
 
@@ -128,10 +114,6 @@ class GaugeConfig(BaseModel):
     offset: float = Field(0.0, alias="Offset")
     min_volts: float = Field(0.5, alias="MinVolts")
     max_volts: float = Field(10.0, alias="MaxVolts")
-    # The pump counts as ready only once this gauge reads exactly the pump's
-    # configured ``value`` or lower, in addition
-    # to its ready input.  Default on; set ``"Interlock": false`` to rely on
-    # the ready input alone (for example while commissioning a gauge).
     interlock: bool = Field(True, alias="Interlock")
 
     @field_validator("ain")
@@ -176,28 +158,15 @@ class SbcDeviceConfig(BaseModel):
     active_high: bool = Field(True, alias="ActiveHigh")
     input_pull_up: bool | None = Field(None, alias="InputPullUp")
     board: Literal["RPi5VacuumIO-A"] | None = Field(None, alias="Board")
-    #: Raspberry Pi model the controller runs on ("4B" or "5"); informational
-    #: for hardware, and the model the emulator builds.
     pi_model: Literal["4B", "5"] = Field("4B", alias="PiModel")
     channels: dict[str, str] = Field(default_factory=dict, alias="Channels")
     gauges: dict[str, GaugeConfig] = Field(default_factory=dict, alias="Gauges")
     faults: dict[str, str] = Field(default_factory=dict, alias="Faults")
-    #: Per-pump isolation valve, keyed by the pump's B (ready) channel:
-    #: ``{"B1": "V2"}``.  The controller opens a pump's valve only while that
-    #: pump is ready and closes it on any loss (reading above its value, ready
-    #: input lost, fault, interlock).  Board mode only.
     valves: dict[str, str] = Field(default_factory=dict, alias="Valves")
     i2c_bus: int = Field(1, alias="I2CBus")
     heartbeat_hz: float = Field(1000.0, alias="HeartbeatHz", ge=200, le=5000)
     keepalive_seconds: float = Field(3.0, alias="KeepAliveSeconds", gt=0, le=30)
-    #: Board mode: an orderly service stop/restart leaves the backing pump
-    #: (MechanicalVacuumPump, on the E-stop rail) running and the next start
-    #: adopts it, instead of switching it off.  Takes effect only when the
-    #: board's IO_RESET_N line stays high while no process holds it (see the
-    #: RPi5VacuumIO docs); otherwise the reset still drops it, as before.
     keep_backing_pump_on_restart: bool = Field(False, alias="KeepBackingPumpOnRestart")
-    #: Serial device nodes for the board's RS-485 (J4) and RS-232 (J5) ports.
-    #: Pi 4B: /dev/ttyAMA0 + uart5 node; Pi 5: /dev/ttyAMA0 + /dev/ttyAMA4.
     serial: dict[str, str] = Field(default_factory=dict, alias="Serial")
 
     @model_validator(mode="after")
@@ -236,9 +205,6 @@ class SbcDeviceConfig(BaseModel):
 
 class VacuumPumpConfig(BaseModel):
     name: str
-    #: Cascade stage this equipment belongs to.  Equipment sharing a
-    #: ``groupName`` is energized together and must all be ready before the
-    #: next group starts.  Groups run in the order they first appear.
     group_name: str = Field(alias="groupName")
     power: str = "off"
     threshold: float = Field(alias="value")
@@ -444,7 +410,6 @@ def emulator_for_config(config: VacuumConfig):
     return VacuumRig(spec=spec, realtime=True, speed=speed)
 
 
-#: Backwards-compatible name.
 emulator_from_environment = emulator_for_config
 
 
@@ -465,12 +430,8 @@ class VacuumController:
     POLL_INTERVAL_SECONDS = 1.0
     READING_MAX_AGE_SECONDS = 5.0
     SIMULATION_STEP_FRACTION = 0.02
-    #: Default OFF dwell of a backing-pump restart (wall seconds).
     BACKING_RESTART_OFF_SECONDS = 3.0
-    #: Float rounding only; not an operating tolerance (see _reading_reached).
     READING_MATCH_RTOL = 1e-9
-    #: Consecutive healthy polls after which a ``device_error`` latch clears
-    #: itself (``SBC_VACUUM_AUTO_RESUME_POLLS``; 0 disables auto-resume).
     AUTO_RESUME_HEALTHY_POLLS = 10
 
     def __init__(
@@ -482,8 +443,6 @@ class VacuumController:
         alerts: VacuumAlerts | None = None,
     ):
         self.config = config
-        #: Webhook alerts for unattended operation (disabled unless
-        #: SBC_VACUUM_ALERT_WEBHOOK is set; see vacuum_alerts.py).
         self._alerts = alerts if alerts is not None else alerts_from_environment()
         self._latch_since: float | None = None
         self._last_reminder: float | None = None
@@ -529,9 +488,6 @@ class VacuumController:
                         config.sbc.gpio[config.high_voltage_transformer.write],
                 },
                 {pump.read: config.sbc.gpio[pump.read] for pump in config.pumps},
-                # Process construction must always be electrically safe. The
-                # controller explicitly energizes the mechanical pump only
-                # after configuration and optional authority checks succeed.
                 initial_outputs={
                     **{pump.write: False for pump in config.pumps},
                     config.high_voltage_transformer.write: False,
@@ -556,7 +512,6 @@ class VacuumController:
             )
             for pump in config.pumps
         }
-        #: Cascade stages from ``groupName``, upstream first.
         self._stages: list[list[VacuumPumpState]] = [
             [self._states[name] for name in names] for _group, names in config.stages
         ]
@@ -565,7 +520,6 @@ class VacuumController:
         self._last_error: Optional[str] = None
         self._updated_at: Optional[str] = None
         self._last_poll_monotonic: float | None = None
-        #: Start of the latest poll-loop iteration, successful or not.
         self._last_iteration_monotonic: float | None = None
         self._latch_reason: Optional[str] = None
         self._healthy_polls = 0
@@ -581,7 +535,6 @@ class VacuumController:
         self._restart_task: Optional[asyncio.Task] = None
         self._log_mode_banner()
 
-    # ------------------------------------------------------------- logging
     @property
     def run_mode(self) -> str:
         """``hardware``, ``emulator`` or ``simulator``."""
@@ -629,15 +582,12 @@ class VacuumController:
             self._log(logging.INFO, "vacuum.mode",
                       f"no real equipment is driven; {detail}")
 
-    # --------------------------------------------------------------- latch
     @property
     def _cascade_stopped(self) -> bool:
         return self._latch_reason is not None
 
     @_cascade_stopped.setter
     def _cascade_stopped(self, stopped: bool) -> None:
-        # Existing call sites stop or release the cascade without a reason:
-        # a plain stop is an operator/manual latch.
         if stopped:
             self._latch(LATCH_OPERATOR)
         else:
@@ -648,7 +598,6 @@ class VacuumController:
         if current is None or _LATCH_PRIORITY[reason] >= _LATCH_PRIORITY[current]:
             self._set_latch(reason)
 
-    #: Alert severity when the cascade stops for each reason.
     _LATCH_SEVERITY = {
         LATCH_DEVICE_ERROR: "critical",
         LATCH_SAFETY: "critical",
@@ -793,8 +742,6 @@ class VacuumController:
                 self.gpio.reconnect()
             opener = getattr(self.gpio, "open", None)
             if opener is not None:
-                # Board mode: reset the expanders (all outputs off), configure
-                # them, start the watchdog heartbeat.
                 await opener()
             self._alarms = []
             self._cascade_stopped = False
@@ -809,8 +756,6 @@ class VacuumController:
                 if self.config.uses_simulator:
                     async with self._io_lock:
                         await self.gpio.set_gauge_ready(state.read, False)
-                # Initialization: every isolation valve closed, every pump
-                # but the backing pump stopped.
                 await self._set_valve(state, False, reason="initialization", force=True)
                 if name != MECHANICAL_PUMP:
                     await self.set_power(name, False, automatic=True)
@@ -865,7 +810,7 @@ class VacuumController:
             try:
                 await self._set_valve(state, False, reason="controller stop")
             except Exception:
-                pass    # the board reset below drops every solenoid anyway
+                pass
         try:
             if keep:
                 await self.gpio.close(keep_persistent=True)
@@ -955,9 +900,6 @@ class VacuumController:
                 self._require_authority()
                 if not self._running:
                     raise RuntimeError("vacuum controller is not running")
-                # Check while holding the same lock used for GPIO reads and
-                # writes so a poll cannot invalidate the interlock between
-                # validation and energizing the transformer.
                 if not self.isVacuumSystemReady:
                     raise ValueError("high voltage requires the vacuum system to be ready")
             await self.gpio.write(self.config.high_voltage_transformer.write, power)
@@ -986,12 +928,6 @@ class VacuumController:
             raise ValueError("MechanicalVacuumPump must remain powered on")
         try:
             async with self._io_lock:
-                # Validate immediately before the side effect. This catches a
-                # lease lost while the caller was waiting for another GPIO
-                # operation to release the lock.  The controller's own
-                # interlocks may always de-energize: fencing stops a stale
-                # executor from *driving* hardware, never the SBC from
-                # making it safe while no executor holds a lease.
                 if power or not automatic:
                     self._require_authority()
                 await self.gpio.write(state.write, power)
@@ -1013,10 +949,6 @@ class VacuumController:
                 state.simulation_read = False
             self._last_error = None
             if not automatic:
-                # Manual OFF pauses the cascade so the pump is not immediately
-                # restarted. Manual ON is the operator's intent to continue:
-                # once this stage reaches its threshold, normal progression
-                # must energize the next configured stage.
                 self._cascade_stopped = not power
             if name != MECHANICAL_PUMP and not power and not automatic:
                 await self._reset_mechanical_if_downstream_stopped()
@@ -1028,7 +960,6 @@ class VacuumController:
                       f"{'ON' if power else 'OFF'} failed: {exc}")
             raise
 
-    # ------------------------------------------------------- backing restart
     @property
     def restarting(self) -> bool:
         """True while a backing-pump restart is in progress."""
@@ -1054,7 +985,7 @@ class VacuumController:
         self._log(logging.WARNING, "vacuum.restart",
                   f"{MECHANICAL_PUMP} restart requested: stopping every pump, closing every "
                   f"valve, OFF for {off:g} s")
-        self._latch(LATCH_RESTART)            # nothing advances while restarting
+        self._latch(LATCH_RESTART)
         if self._high_voltage_power:
             await self._set_high_voltage_output(False)
         for stage in reversed(self._stages[1:]):
@@ -1084,7 +1015,7 @@ class VacuumController:
             if not self._running:
                 return
             await self.set_power(MECHANICAL_PUMP, True, automatic=True)
-            self._cascade_stopped = False     # restart the cascade from the top
+            self._cascade_stopped = False
             self._log(logging.INFO, "vacuum.restart",
                       f"{MECHANICAL_PUMP} back ON: cascade restarting from the top")
         except asyncio.CancelledError:
@@ -1204,18 +1135,10 @@ class VacuumController:
                     ready = state.port_b_value == self.config.device.voltage
                     if state.fault:
                         ready = False
-                    # The real-time reading must reach the configured value
-                    # before the pump reports ready (success).  Board mode:
-                    # every configured gauge unless "Interlock": false.
-                    # Direct GPIO: whenever a gauge adapter supplies a reading.
                     gauge_checked = (interlocks.get(state.read) if board
                                      else state.value is not None)
                     if gauge_checked:
                         ready = ready and self._reading_reached(state)
-                    # Vacuum excursion: the pump is running, its ready input
-                    # is still on, but its reading rose above its value after
-                    # it had been ready (valve open).  Close its valve and
-                    # show it red until the pump works the reading back down.
                     input_ok = (state.port_b_value == self.config.device.voltage
                                 and not state.fault)
                     state.excursion = bool(
@@ -1241,9 +1164,6 @@ class VacuumController:
                 await self._set_high_voltage_output(False)
             self._healthy_polls += 1
             self._maybe_auto_resume()
-            # Without a live lease (executor failover in progress) the
-            # interlocks above still act, but nothing new is energized or
-            # opened and the gap is not treated as a device error.
             authorized = self._authorized()
             if not self._cascade_stopped and authorized:
                 await self._advance_cascade()
@@ -1255,14 +1175,11 @@ class VacuumController:
                     await self._set_high_voltage_output(False)
                 except Exception as shutdown_exc:
                     errors.append(f"failed to de-energize high voltage: {shutdown_exc}")
-            # Input state is unknown. Attempt the safe downstream state even
-            # when the read path failed; keep the backing pump untouched.
             for name, state in self._states.items():
                 if name == MECHANICAL_PUMP or not state.power:
                     continue
                 try:
                     async with self._io_lock:
-                        # Safe-direction write: allowed without a lease.
                         await self.gpio.write(state.write, False)
                     state.power = False
                     state.port_a_value = 0.0
@@ -1281,7 +1198,6 @@ class VacuumController:
             self._latch(LATCH_DEVICE_ERROR)
             self._last_error = "; ".join(errors)
             if self._last_error != self._logged_error:
-                # Logged once per distinct error, not on every 1 s poll.
                 self._log(logging.ERROR, "vacuum.poll",
                           f"device error, downstream outputs de-energized: {self._last_error}")
                 self._alert("device_error", "critical",
@@ -1292,8 +1208,6 @@ class VacuumController:
                 state.port_b_value = 0.0
                 state.ready = False
                 if self._is_board:
-                    # After an expander reset the hardware already dropped
-                    # every output, the backing pump included.
                     try:
                         state.power = self.gpio.output_level(state.write)
                         state.port_a_value = self.config.device.voltage if state.power else 0.0
@@ -1309,7 +1223,6 @@ class VacuumController:
         that restoring power does not restart equipment by itself.
         """
         async with self._io_lock:
-            # Safe-direction write: allowed without a lease.
             await self.gpio.write(state.write, False)
         if state.power:
             self._log(logging.WARNING, "vacuum.output",
@@ -1334,11 +1247,9 @@ class VacuumController:
                 alarms.append(f"{name} fault input open")
         tripped = False
         if not estop_ok or not rail_ok:
-            # The relays already dropped in hardware.  Make the commanded
-            # state match, so nothing restarts when the rail returns.
             for name, state in self._states.items():
                 if name == MECHANICAL_PUMP and estop_ok:
-                    continue   # K1 runs from +24V_ESTOP by default (JP1)
+                    continue
                 if state.power:
                     await self._force_off(state)
                     tripped = True
@@ -1349,9 +1260,6 @@ class VacuumController:
                 await self.set_power(name, False, automatic=True)
                 state.border = "error"
                 tripped = True
-        # Latch on a trip or on any *new* alarm.  An alarm that persists
-        # across an operator resume does not re-latch, so healthy stages
-        # can run while, say, one UH pump stays faulted (it is never started).
         for alarm in alarms:
             if alarm not in self._alarms:
                 self._log(logging.WARNING, "vacuum.alarm", f"ALARM raised: {alarm}")
@@ -1407,10 +1315,6 @@ class VacuumController:
     async def _enforce_interlocks(self) -> None:
         backing = self._stages[0] if self._stages else []
         if backing and not self._stage_ready(backing):
-            # The backing (mechanical) pump lost vacuum or its ready input:
-            # restart like controller initialization -- every other pump
-            # stopped and every valve closed at once.  The backing pump keeps
-            # running to recover; the cascade then restarts from the top.
             stopped = [s for stage in self._stages[1:] for s in stage if s.power]
             for state in stopped:
                 await self.set_power(state.name, False, automatic=True)
@@ -1446,8 +1350,6 @@ class VacuumController:
         if board_valve:
             async with self._io_lock:
                 if open_:
-                    # Opening needs the lease; closing is a safe-direction
-                    # write the controller may always make.
                     self._require_authority()
                 await self.gpio.write_valve(state.read, open_)
             open_ = bool(self.gpio.valve_level(state.read))
@@ -1458,10 +1360,6 @@ class VacuumController:
         state.valve_open = open_
 
     async def _enforce_stage_interlocks(self) -> None:
-        # Reconcile from downstream to upstream before advancing. A dropped
-        # comparator is an interlock event, not merely a dashboard update:
-        # a stage loses power as soon as its upstream stage is not ready.
-        # The backing/mechanical stage is never switched off here.
         for index in range(len(self._stages) - 1, 0, -1):
             if self._stage_holding(self._stages[index - 1]):
                 continue

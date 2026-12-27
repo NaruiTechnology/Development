@@ -128,7 +128,6 @@ def load_deploy_defaults(config_path):
         return {}
 
     with path.open("r", encoding="utf-8") as f:
-        # Credentials are ${VAR} references to the secrets file (see secretstore).
         data = secretstore.expand(json.load(f), strict=False, blank=True)
     deployment = read_dict(data, "Deployment")
     setup_action = read_action_data(data, "setupIobeamAdminDb")

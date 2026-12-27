@@ -79,7 +79,6 @@ CMD_SELECT   = 0b00000000
 CMD_SHIFT    = 0b00010000
 CMD_DELAY    = 0b00100000
 CMD_SYNC     = 0b00110000
-# CMD_SHIFT
 BIT_DATA_OUT =     0b0001
 BIT_DATA_IN  =     0b0010
 
@@ -100,7 +99,6 @@ class SPIControllerSubtarget(Elaboratable):
 
         m.submodules.bus = self.bus
 
-        ###
 
         clkgen_reset = Signal()
         m.submodules.clkgen = clkgen = ResetInserter(clkgen_reset)(ClockGen(self.period_cyc))
@@ -285,7 +283,6 @@ class SPIControllerInterface:
         return octets
 
     async def dummy(self, count):
-        # We intentionally allow sending dummy cycles with no chip selected.
         self._log("dummy=%d", count)
         for chunk in self._chunked(range(count)):
             assert count % 8 == 0, "only multiples of 8 dummy cycles are supported"
@@ -353,8 +350,6 @@ class SPIControllerApplet(GlasgowApplet):
             period_cyc=self.derive_clock(input_hz=target.sys_clk_freq,
                                          output_hz=args.frequency * 1000,
                                          clock_name="sck",
-                                         # 2 cyc MultiReg delay from SCK to CIPO requires a 4 cyc
-                                         # period with current implementation of SERDES
                                          min_cyc=4),
             delay_cyc=self.derive_clock(input_hz=target.sys_clk_freq,
                                         output_hz=1e6,

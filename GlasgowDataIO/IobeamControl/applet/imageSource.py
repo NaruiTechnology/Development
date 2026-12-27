@@ -65,26 +65,6 @@ logger = logging.getLogger(__name__)
 ADC_FULL_SCALE = 0x3FFF
 
 
-# ---------------------------------------------------------------------------- #
-# Path resolution.
-#
-# Why this exists
-# ---------------
-# streamData.json used to carry absolute paths like
-# ``/home/vboxuser/Project/IobeamTech/Development/.../SampleImage.bmp``.
-# That made the file un-shareable between developer boxes, CI, and the
-# production target. The cleanup moves those literals out of the JSON
-# and into a single env-driven root, falling back to:
-#
-#   1. ``IOBEAM_ROOT`` environment variable (preferred; matches the
-#      systemd unit's WorkingDirectory).
-#   2. The walk-up from this file: ``GlasgowDataIO`` lives at
-#      ``<root>/Development/GlasgowDataIO``, so the parent of
-#      ``Development`` is the root.
-#   3. Current working directory, last resort - matches the systemd
-#      unit's ``WorkingDirectory=`` for production but is fragile in
-#      dev shells.
-# ---------------------------------------------------------------------------- #
 
 def _walk_up_to_iobeam_root() -> Path | None:
     """Walk this file's ancestry looking for an IobeamTech project root.
@@ -161,8 +141,7 @@ def load_image(path, resolution=64, invert=False):
     _validate_resolution(resolution)
 
     try:
-        from PIL import Image  # imported lazily so test_glasgow_applet et al.
-        # don't pull in PIL when only pure-amaranth sim is needed.
+        from PIL import Image
     except ImportError:
         logger.warning("Pillow not installed; falling back to random image")
         return random_image(resolution)
@@ -227,7 +206,7 @@ def pattern_image(resolution=64, kind="ramp"):
     elif kind == "bars":
         for y in range(n):
             for x in range(n):
-                out[y * n + x] = ((x * 8) // n) * 2048  # 8 bars, 0,2048,...,14336
+                out[y * n + x] = ((x * 8) // n) * 2048
     elif kind == "bullseye":
         cx = cy = (n - 1) / 2
         max_r = ((cx ** 2) + (cy ** 2)) ** 0.5
@@ -291,7 +270,6 @@ def get_image_data(sim_config):
                                resolution=resolution,
                                invert=bool(sim_config.get("invert", False))),
                     resolution)
-        # Fall through to pattern when source==file but no path given.
         logger.warning(
             "simulation.source='file' but filePath is empty; "
             "falling back to pattern image")

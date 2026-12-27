@@ -73,10 +73,6 @@ class PersistentLauncher(IobeamLauncher):
         self.image_programmed = False
 
     async def _launch_applet(self, applet, applet_args, *, deviceId=None, prepare=None):
-        # Same lifecycle as IobeamLauncher._launch_applet, except for the
-        # reload policy: download_target(reload=False) compares the running
-        # bitstream ID and skips the download (and the post-programming
-        # settle sleeps below) when it already matches.
         self.applet = applet
         device = GlasgowDevice(deviceId)
         target = GlasgowHardwareTarget(revision=device.revision, multiplexer_cls=DirectMultiplexer)
@@ -111,8 +107,6 @@ class PersistentLauncher(IobeamLauncher):
 class PersistentGlasgowConnection(GlasgowConnection):
     """GlasgowConnection that stays open between transfers."""
 
-    #: Grace period for a macro's background sender to finish its drain
-    #: padding after a normally completed scan.
     SENDER_GRACE_S = 2.0
 
     def __init__(self, config, *, force_reload: bool = False, stats: Optional[SessionStats] = None):
@@ -124,10 +118,6 @@ class PersistentGlasgowConnection(GlasgowConnection):
         self._active_command = None
 
     async def transfer_multiple(self, command, **kwargs):
-        # Remember which tasks existed before the macro ran: RasterScanCommand
-        # spawns its sender with a bare asyncio.create_task() and never reaps
-        # it. The web service's hard close killed it implicitly; a soft reset
-        # has to do that explicitly (see _reap_macro_tasks).
         self._task_baseline = set(asyncio.all_tasks())
         self._active_command = command
         inner = super().transfer_multiple(command, **kwargs)
@@ -174,7 +164,7 @@ class PersistentGlasgowConnection(GlasgowConnection):
         started = time.perf_counter()
         try:
             await self.soft_reset()
-        except Exception as exc:  # anything odd: behave exactly like the web service
+        except Exception as exc:
             self._logger.warning("desktop session: soft reset failed (%s: %s); closing USB", type(exc).__name__, exc)
             await self.hard_close()
             return
@@ -186,16 +176,11 @@ class PersistentGlasgowConnection(GlasgowConnection):
     async def soft_reset(self) -> None:
         await self._reap_macro_tasks()
         iface = self._stream.lower
-        # cancel in-flight bulk transfers, assert the mux reset, clear host
-        # buffers, re-arm the IN queue and release reset (demultiplexer._activate).
         await iface.reset()
         applet = self._applet
         device = iface.device
         if applet is not None:
-            # Re-open the applet run gate (a target register, outside the
-            # subtarget's ResetInserter) exactly as the launcher did.
             await device.write_register(applet.addr_reset, 1)
-        # Next transfer must re-synchronise with a new cookie.
         self._synchronized = False
 
     async def hard_close(self) -> None:

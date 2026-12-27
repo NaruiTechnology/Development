@@ -43,7 +43,6 @@ def example():
     return json.loads(EXAMPLE.read_text())
 
 
-# --------------------------------------------------------------------------- map
 
 def test_map_matches_board_model_and_driver(wmap):
     nets = {row["net"]: row["bcm"] for row in wmap.data["header"] if row.get("bcm") is not None}
@@ -94,7 +93,6 @@ def test_render_lists_every_device(wmap):
         assert name in text and name in md
 
 
-# --------------------------------------------------------------------------- profile vs map
 
 def test_example_board_profile_matches_the_map(wmap, example):
     report = sw.check_profile(wmap, example, "4B")
@@ -117,7 +115,7 @@ def test_swapped_relay_is_an_error(wmap, example):
 
 
 def test_wrong_model_and_serial_node_are_errors(wmap, example):
-    report = sw.check_profile(wmap, example, "5")      # example is PiModel 4B
+    report = sw.check_profile(wmap, example, "5")
     checks = {f.check for f in report.errors}
     assert {"profile.model"} <= checks
     example["SBC"]["PiModel"] = "5"
@@ -144,7 +142,6 @@ def test_generated_profile_is_safe_and_matches(wmap, example, model, rs232):
     assert not any("scan IsProduction" in m for m in payload["Message"])
 
 
-# --------------------------------------------------------------------------- host checks
 
 def make_pi_root(root: Path, model_text: str, *, config: str = "", cmdline: str = "",
                  vacuum_groups: bool = False) -> Path:
@@ -174,7 +171,7 @@ def test_host_check_passes_on_a_prepared_pi5(tmp_path, wmap):
 
 
 def test_host_check_finds_the_usual_mistakes(tmp_path, wmap):
-    cfg = "[cm4]\ndtparam=i2c_arm=on\n[all]\nenable_uart=1\n"     # i2c only for another board
+    cfg = "[cm4]\ndtparam=i2c_arm=on\n[all]\nenable_uart=1\n"
     root = make_pi_root(tmp_path, "Raspberry Pi 4 Model B Rev 1.5", config=cfg,
                         cmdline="console=serial0,115200 console=tty1 root=x\n")
     report = sw.check_host(wmap, sw.Host(root))
@@ -205,7 +202,6 @@ def test_pi4_uart5_node_is_resolved_from_the_device_tree(tmp_path, wmap):
     assert report.findings[0].level == "warn" and "/dev/ttyAMA5" in report.findings[0].message
 
 
-# --------------------------------------------------------------------------- probe
 
 def test_probe_passes_on_the_emulated_board(wmap):
     rig = VacuumRig(tool_connected=False)
@@ -213,7 +209,6 @@ def test_probe_passes_on_the_emulated_board(wmap):
     assert report.passed, report.render()
     assert sum(f.check == "i2c" and f.level == "ok" for f in report.findings) == 4
     assert any("E-stop rail" in f.message and "live" in f.message for f in report.findings)
-    # The reset line is back low and released: expanders in reset, outputs off.
     assert not rig.pi.pin_level(emu_board.BCM_IO_RESET_N)
     assert rig.pi.lines[emu_board.BCM_IO_RESET_N].owner is None
 
@@ -242,11 +237,11 @@ def test_probe_never_resets_running_expanders(wmap):
     hal.setup_output(emu_board.BCM_IO_RESET_N, True)
     rig.advance(0.01)
     bus = rig.smbus()
-    bus.write_byte_data(0x20, 0x00, 0x00)        # IODIRA: outputs
-    bus.write_byte_data(0x20, 0x14, 0x01)        # OLATA: K1 on
+    bus.write_byte_data(0x20, 0x00, 0x00)
+    bus.write_byte_data(0x20, 0x14, 0x01)
     rig.advance(0.05)
     assert rig.board.relay_closed(1)
-    rig.pi.lines[emu_board.BCM_IO_RESET_N].owner = None   # "released, still driven high"
+    rig.pi.lines[emu_board.BCM_IO_RESET_N].owner = None
     report = sw.probe_board(wmap, sw.ProbeIO(gpio=_OtherOwner(rig), bus=rig.smbus(), sleep=rig.sleep))
     rig.advance(0.05)
     assert rig.board.relay_closed(1), report.render()
@@ -288,7 +283,6 @@ def test_cli_emulator_preflight(capsys):
     assert "preflight: PASS" in out
 
 
-# --------------------------------------------------------------------------- installer
 
 def load_installer():
     import importlib.util
@@ -368,9 +362,8 @@ def test_install_on_a_fresh_pi(bundle, tmp_path, model_text, model, overlay, rs2
     assert current.is_symlink() and (current / "src/pyproject.toml").exists()
     assert (root / "etc/sbc-vacuum/WIRING-MAP.md").exists()
     assert "REBOOT REQUIRED" in res.stdout
-    assert "would run: systemctl start" not in res.stdout       # not before the reboot
+    assert "would run: systemctl start" not in res.stdout
 
-    # Re-run: nothing changes, no reboot, site files kept.
     res2 = run_install(bundle, root)
     assert res2.returncode == 0, res2.stdout + res2.stderr
     assert "REBOOT REQUIRED" not in res2.stdout
@@ -441,7 +434,6 @@ def test_repo_unit_runs_lgpio_from_a_writable_directory():
     assert "SupplementaryGroups=gpio i2c dialout" in unit
 
 
-# --------------------------------------------------------------------------- emulator CLI
 
 def test_commission_replay_runs_to_the_end(capsys):
     from glasgow_service.emulation.__main__ import main

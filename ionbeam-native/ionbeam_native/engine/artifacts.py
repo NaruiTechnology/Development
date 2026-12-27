@@ -112,5 +112,5 @@ def _log_dump(future: concurrent.futures.Future) -> None:
     try:
         for path in future.result():
             log.info("wrote dump: %s", path)
-    except Exception as exc:  # parity with the service: a dump failure only warns
+    except Exception as exc:
         log.warning("failed to write CSV/PNG dump: %s", exc)

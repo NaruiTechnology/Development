@@ -1,43 +1,38 @@
-# Ref: https://prjunnamed.github.io/prjcombine/xc9500/jtag.html
 
 from ...support.bits import *
 from ...support.bitstruct import *
 
 
 __all__ = [
-    # IR
     "IR_EXTEST", "IR_SAMPLE", "IR_INTEST", "IR_ISPEN",
     "IR_FPGM", "IR_FPGMI", "IR_FERASE", "IR_FBULK", "IR_FVFY", "IR_FVFYI", "IR_ISPEX",
     "IR_HIGHZ", "IR_USERCODE", "IR_IDCODE", "IR_BYPASS",
     "IR_STATUS",
-    # DR
     "DR_ISPENABLE", "DR_ISDATA", "DR_ISCONFIGURATION",
     "CTRL_START", "CTRL_OK", "CTRL_WPROT", "CTRL_WORKING",
     "ADDR_OVERRIDE_MAGIC",
-    # bitstream geometry
     "BS_MAIN_ROWS", "BS_MAIN_COLS", "BS_UIM_ROWS", "BS_UIM_COLS",
     "bs_main_address", "bs_uim_address",
     "USERCODE_BITS", "READ_PROT_BITS", "WRITE_PROT_BIT",
-    # wait times
     "WAIT_ERASE", "WAIT_PROGRAM", "WAIT_ISPEX",
 ]
 
 
-IR_EXTEST   = bits("00000000") # BOUNDARY[..]
-IR_SAMPLE   = bits("00000001") # BOUNDARY[..]
-IR_INTEST   = bits("00000010") # BOUNDARY[..]
-IR_ISPEN    = bits("11101000") # ISPENABLE[4+fb]
-IR_FPGM     = bits("11101010") # ISCONFIGURATION[27]
-IR_FPGMI    = bits("11101011") # ISDATA[10]
-IR_FERASE   = bits("11101100") # ISCONFIGURATION[27]
-IR_FBULK    = bits("11101101") # ISCONFIGURATION[27]
-IR_FVFY     = bits("11101110") # ISCONFIGURATION[27]
-IR_FVFYI    = bits("11101111") # ISDATA[10]
-IR_ISPEX    = bits("11110000") # BYPASS[1]
-IR_HIGHZ    = bits("11111100") # BYPASS[1]
-IR_USERCODE = bits("11111101") # USERCODE[32]
-IR_IDCODE   = bits("11111110") # IDCODE[32]
-IR_BYPASS   = bits("11111111") # BYPASS[1]
+IR_EXTEST   = bits("00000000")
+IR_SAMPLE   = bits("00000001")
+IR_INTEST   = bits("00000010")
+IR_ISPEN    = bits("11101000")
+IR_FPGM     = bits("11101010")
+IR_FPGMI    = bits("11101011")
+IR_FERASE   = bits("11101100")
+IR_FBULK    = bits("11101101")
+IR_FVFY     = bits("11101110")
+IR_FVFYI    = bits("11101111")
+IR_ISPEX    = bits("11110000")
+IR_HIGHZ    = bits("11111100")
+IR_USERCODE = bits("11111101")
+IR_IDCODE   = bits("11111110")
+IR_BYPASS   = bits("11111111")
 
 IR_STATUS = bitstruct("IR_STATUS", 8, [
     ("_fixed1",       1),
@@ -98,10 +93,7 @@ USERCODE_BITS = [
 WRITE_PROT_BIT = (68, 0, 6)
 READ_PROT_BITS = [(11, 3, 6), (68, 3, 6)]
 
-# Everything in µs.
 
-# This is 1_300_000 according to ISE. However, both of my (@wanda-phi's) devices
-# seem to need 2s for an erase for unknown reason. Bump it and give it a bit extra.
 WAIT_ERASE = 2_500_000
 WAIT_PROGRAM = 640
 WAIT_ISPEX = 100

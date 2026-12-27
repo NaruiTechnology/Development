@@ -14,8 +14,8 @@ from GlasgowDataIO.IobeamControl.macros import RasterScanCommand
 from GlasgowDataIO.IobeamControl.commands import DACCodeRange, BeamType
 from GlasgowDataIO.IobeamControl.transfer.mock import MockConnection, MockStream
 
-RUN = b"\xc0"          # RasterPixelRun opcode (0xc0 | output/flags)
-FLUSH_CMD = b"\x02"    # FlushCommand opcode
+RUN = b"\xc0"
+FLUSH_CMD = b"\x02"
 
 
 class EventStream(MockStream):
@@ -54,15 +54,12 @@ class RasterBatchingTest(unittest.TestCase):
         runs = _run_writes(events)
         self.assertGreaterEqual(len(runs), 3, "need several chunks to test batching")
         for i in runs:
-            # no flush directly after a RasterPixelRun write
             self.assertNotEqual(events[i + 1][0], "flush", (resolution, dwell, i))
-        # every flush after the first run is a pipeline boundary / finalization
         for j in range(runs[0], len(events)):
             if events[j][0] == "flush":
                 prev = events[j - 1]
                 self.assertEqual(prev[0], "write")
                 self.assertNotEqual(prev[1][:1], RUN)
-        # at most one flush per max_pipeline runs (+ finalization), not one per run
         flushes = sum(1 for k, _ in events[runs[0]:] if k == "flush")
         self.assertLessEqual(flushes, len(runs) // max(1, max_pipeline) + 3)
         return events
@@ -77,8 +74,6 @@ class RasterBatchingTest(unittest.TestCase):
         self.check(256, 16, 65536, 4)
 
     def test_smoothness_settings_do_not_change_the_batching(self):
-        # resolution / dwell change slope and frequency only, never the flush
-        # structure of the sender.
         for resolution, dwell, latency in ((128, 1, 2048), (256, 3, 16384),
                                            (256, 63, 262144)):
             with self.subTest(resolution=resolution, dwell=dwell):

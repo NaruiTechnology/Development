@@ -1,4 +1,3 @@
-# Ref: https://prjunnamed.github.io/prjcombine/xc9500/index.html
 
 import struct
 import logging
@@ -212,7 +211,6 @@ class XC95xxInterface:
             raise XC9500Error("read failed: device is read protected")
 
         if fast:
-            # Use FVFY just to set the address counter.
             await self._dr_isconfiguration(CTRL_START, 0)
             await self.lower.write_ir(IR_FVFYI)
             for _, coords in device_addresses(self.device):
@@ -222,7 +220,6 @@ class XC95xxInterface:
                     raise XC9500Error(f"fast read failed {res.bits_repr()} at {coords}")
                 bs.put_byte(coords, res.data)
         else:
-            # Use FVFY for all reads.
             prev_coords = None
             for addr, coords in device_addresses(self.device):
                 res = await self._dr_isconfiguration(CTRL_START, addr)
@@ -284,8 +281,6 @@ class XC95xxInterface:
     async def program(self, bs, fast=True):
         self._log("program device")
         if fast:
-            # Use FPGM to program first word and set the address counter.
-            # Use FPGMI for much faster following writes.
             await self.lower.write_ir(IR_FPGM)
             prev_coords = None
             for addr, coords in device_addresses(self.device):
@@ -309,7 +304,6 @@ class XC95xxInterface:
             elif res.control != CTRL_OK:
                 raise XC9500Error(f"fast programming failed {res.bits_repr()} at {prev_coords}")
         else:
-            # Use FPGM for all writes.
             await self.lower.write_ir(IR_FPGM)
             prev_coords = None
             for addr, coords in device_addresses(self.device):
@@ -336,7 +330,6 @@ class XC95xxInterface:
         if write_protect:
             bits += [WRITE_PROT_BIT]
         if not bits:
-            # Nothing to do.
             return
         
         self._log("program protection bits")
@@ -505,7 +498,6 @@ class ProgramXC9500Applet(JTAGProbeApplet):
         finally:
             await xc95xx_iface.programming_disable()
 
-# -------------------------------------------------------------------------------------------------
 
 class ProgramXC9500AppletTool(GlasgowAppletTool, applet=ProgramXC9500Applet):
     help = "manipulate Xilinx XC9500 CPLD bitstreams"

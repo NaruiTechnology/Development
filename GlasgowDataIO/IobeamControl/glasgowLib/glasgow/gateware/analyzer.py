@@ -125,7 +125,6 @@ class EventAnalyzer(Elaboratable):
             return 256
 
     def __init__(self, output_fifo, event_depth=None, delay_width=16):
-        # assert output_fifo.width == 8
 
         self.output_fifo   = output_fifo
         self.delay_width   = delay_width
@@ -151,7 +150,6 @@ class EventAnalyzer(Elaboratable):
         assert len(self.event_sources) < 2 ** 6
         assert max(s.width for s in self.event_sources) <= 32
 
-        # Fill the event, event data, and delay FIFOs.
         throttle_on    = Signal()
         throttle_off   = Signal()
         throttle_edge  = Signal()
@@ -213,7 +211,6 @@ class EventAnalyzer(Elaboratable):
             if event_source.width > 0:
                 throttle_fifos.append(event_source.data_fifo)
 
-        # Throttle applets based on FIFO levels with hysteresis.
         m.d.comb += [
             throttle_on .eq(reduce(lambda a, b: a | b,
                 (f.level >= f.depth - f.depth // (4 if f.depth > 4 else 2)
@@ -223,14 +220,12 @@ class EventAnalyzer(Elaboratable):
                  for f in throttle_fifos))),
         ]
 
-        # Detect imminent FIFO overrun and trip overrun indication.
         m.d.comb += [
             overrun_trip.eq(reduce(lambda a, b: a | b,
                 (f.level == f.depth - 2
                  for f in throttle_fifos)))
         ]
 
-        # Dequeue events, and serialize events and event data.
         m.submodules.event_encoder = event_encoder = \
             _PriorityEncoder(width=len(self.event_sources))
         m.submodules.event_decoder = event_decoder = \

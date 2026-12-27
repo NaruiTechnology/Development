@@ -22,15 +22,15 @@ class FakeStream:
 
     async def write(self, data):
         data = bytes(data)
-        if self._armed and len(data) >= 4:     # pixel-run chunk (flush is 1 byte)
+        if self._armed and len(data) >= 4:
             self.chunks_written += 1
             self._avail.release()
 
     async def flush(self):
-        await asyncio.sleep(self.flush_delay)  # the await in which the race lived
+        await asyncio.sleep(self.flush_delay)
 
     async def read(self, n):
-        if n == 4:                             # sync cookie reply
+        if n == 4:
             self._armed = True
             return b"\x00" * 4
         try:
@@ -50,7 +50,7 @@ class PipelineTokenRaceTest(unittest.IsolatedAsyncioTestCase):
             dwell_time=1, cookie=1, output_mode=OutputMode.SixteenBit,
             max_pipeline=max_pipeline, continuous=True)
         got = 0
-        agen = cmd.transfer(stream, latency=16)       # 4 chunks of 16 px per 64 px frame
+        agen = cmd.transfer(stream, latency=16)
         try:
             async for _ in agen:
                 got += 1

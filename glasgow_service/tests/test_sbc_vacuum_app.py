@@ -11,7 +11,6 @@ from glasgow_service.vacuum import load_vacuum_config
 
 
 CONFIG_PATH = Path(__file__).parents[2] / "GlasgowDataIO" / "Json" / "vacuumSystem.json"
-# Pinned 4-pump profile for behaviour tests (see test_vacuum.CONFIG_PATH).
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "vacuumSystem.4pump.json"
 
 
@@ -165,7 +164,7 @@ def test_emulator_inspection_does_not_block_controller_event_loop(tmp_path, monk
     release = threading.Event()
     def slow_snapshot():
         entered.set()
-        release.wait(5.0)  # Bound failure so the old implementation cannot hang.
+        release.wait(5.0)
         return {"time_s": 1.0}
 
     source = tmp_path / "vacuum.json"
@@ -191,8 +190,6 @@ def test_emulator_inspection_does_not_block_controller_event_loop(tmp_path, monk
                 pending = asyncio.create_task(client.request(method, route, json=payload))
                 try:
                     assert await asyncio.to_thread(entered.wait, 5.0)
-                    # A snapshot waiting for the rig lock must not stop health
-                    # requests or the controller's poll/lease-renewal coroutines.
                     assert (await client.get("/health/live")).status_code == 200
                     assert not pending.done(), "inspection blocked the event loop until its lock was released"
                 finally:
@@ -213,7 +210,6 @@ def test_simulate_false_requires_hardware_and_never_constructs_emulator(tmp_path
     payload.update(Enable=True, Simulate=False)
     source = tmp_path / "vacuum.json"
     source.write_text(json.dumps(payload))
-    # A scanner profile cannot downgrade the SBC to simulation.
     stream = tmp_path / "streamData.json"
     stream.write_text(json.dumps({"IsProduction": False}))
     monkeypatch.setenv("SBC_VACUUM_CONFIG", str(source))
@@ -246,7 +242,6 @@ def test_runtime_pump_list_comes_only_from_canonical_config(tmp_path, monkeypatc
     source = tmp_path / "vacuumSystem.json"
     source.write_text(json.dumps(payload))
     (tmp_path / "streamData.json").write_text(json.dumps({"IsProduction": False}))
-    # A separate example must never add equipment to the selected profile.
     (tmp_path / "vacuumSystem.rpi5-io.example.json").write_text("{}")
     monkeypatch.setenv("SBC_VACUUM_CONFIG", str(source))
     monkeypatch.setenv("SBC_REQUIRE_FENCING", "false")
@@ -291,7 +286,7 @@ def test_restart_endpoint_only_restarts_the_backing_pump(tmp_path, monkeypatch):
         assert state["restarting"] is True
         assert not any(p["power"] or p["valve_open"] for p in state["pumps"])
         assert client.post("/vacuum/pumps/MechanicalVacuumPump/restart",
-                           json={}).status_code == 409                # already restarting
+                           json={}).status_code == 409
 
 
 def test_vacuum_health_reports_a_latched_cascade_that_ready_does_not(tmp_path, monkeypatch):
@@ -314,7 +309,6 @@ def test_vacuum_health_reports_a_latched_cascade_that_ready_does_not(tmp_path, m
         assert degraded.status_code == 503
         assert degraded.json()["cascade_latch"] == "operator"
         assert degraded.json()["problems"] == ["cascade stopped (operator)"]
-        # Process readiness (used by deploy checks) is unchanged.
         ready = client.get("/health/ready")
         assert ready.status_code == 200 and ready.json()["cascade_latch"] == "operator"
 

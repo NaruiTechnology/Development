@@ -26,7 +26,7 @@ CONFIG_PATH = Path(__file__).parents[2] / "GlasgowDataIO" / "Json" / "streamData
 
 RES = 256
 DWELL = 2
-LATENCY = 16384 * DWELL     # 16384 px per chunk -> 4 chunks per 256x256 frame
+LATENCY = 16384 * DWELL
 
 
 class FakeStream:
@@ -69,7 +69,7 @@ def test_single_frame_chunks_are_unchanged():
 def test_continuous_rearms_region_in_band_at_every_frame_start():
     cmd = _cmd(True)
     it = cmd._iter_chunks(LATENCY)
-    chunks = [next(it) for _ in range(4 * 3)]       # three frames
+    chunks = [next(it) for _ in range(4 * 3)]
     assert sum(n for _, n in chunks) == 3 * RES * RES
     region = _region_bytes()
     for i, (commands, _) in enumerate(chunks):
@@ -227,16 +227,14 @@ def test_continuous_transfer_streams_frames_until_abort():
         pixels = 0
         async for chunk in cmd.transfer(stream, latency=LATENCY):
             pixels += len(chunk)
-            if pixels >= 5 * RES * RES:             # five full frames
+            if pixels >= 5 * RES * RES:
                 cmd.abort.set()
         return cmd, stream, pixels
 
     cmd, stream, pixels = asyncio.run(asyncio.wait_for(scenario(), 10))
     assert pixels >= 5 * RES * RES
     sync = bytes(SynchronizeCommand(cookie=123, raster=True, output=OutputMode.SixteenBit))
-    # One synchronize for the whole live session, not one per frame.
     assert stream.written.count(sync) == 1
-    # The first region goes with the sync; later frames re-arm in-band.
     assert stream.written.count(_region_bytes()) >= 5
 
 
@@ -246,7 +244,7 @@ def test_service_frame_ring_keeps_only_the_last_complete_frame():
     for frame in frames:
         for chunk in frame:
             ring.append([0] * 16384)
-    ring.append([1] * 16384)                            # partial 4th frame
+    ring.append([1] * 16384)
     assert ring.frames_completed == 3
     assert len(ring.frame()) == 4
     assert all(c == [0] * 16384 for c in ring.frame())
@@ -286,12 +284,11 @@ def test_blocking_run_ignores_continuous():
     assert result.kind == "raster"
 
 
-# ---------------------------------------------------------------- vector ----
 
 from GlasgowDataIO.IobeamControl.macros.vector import VectorScanCommand
 from glasgow_service.models import VectorRequest
 
-PASS_POINTS = [(x * 64, y * 64, 1) for x in range(32) for y in range(32)]   # 1024
+PASS_POINTS = [(x * 64, y * 64, 1) for x in range(32) for y in range(32)]
 
 
 def test_vector_continuous_replays_passes_on_chunk_boundaries():
@@ -301,7 +298,6 @@ def test_vector_continuous_replays_passes_on_chunk_boundaries():
     counts = []
     while sum(counts) < 3 * len(PASS_POINTS):
         counts.append(next(it)[1])
-    # every pass ends exactly on a chunk boundary
     assert sum(counts) == 3 * len(PASS_POINTS)
     running, ends = 0, []
     for n in counts:
@@ -320,7 +316,7 @@ def test_vector_continuous_transfer_streams_passes_until_abort():
         async for chunk in cmd.transfer(stream, latency=300):
             samples += len(chunk)
             if samples >= 4 * len(PASS_POINTS):
-                cmd.abort.set()          # Stop: must end cleanly (no crash)
+                cmd.abort.set()
         return stream, samples
 
     stream, samples = asyncio.run(asyncio.wait_for(scenario(), 10))
@@ -401,8 +397,6 @@ def _live_gray_service(*, parallel=False):
 def test_live_target_source_change_and_clear_take_effect_on_same_command():
     async def scenario():
         service, owner, command, req = _live_gray_service()
-        # Test the feedback encoder independently of the transport FIFO; the
-        # queue regression tests cover delayed delivery of encoded samples.
         chunks = service._simulated_source_chunks("vector", req, command, pace=True)
         try:
             assert (await anext(chunks))[0] == 120 * 256
@@ -465,7 +459,6 @@ def test_target_chunk_fades_only_roi_pixels_and_clamps_at_selected_gray():
         previous = faded[1]
     assert previous == 33 * 256
     assert original[1] == 200 * 256, "cached acquisition chunk stays immutable"
-    # A transport chunk can begin with an ROI sample, rather than background.
     assert _target_gray_chunk(original, req, 1, 128)[0] == 33 * 256
 
 

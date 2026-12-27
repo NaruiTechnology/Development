@@ -1,12 +1,3 @@
-#-------------------------------------------------------------------------------
-# verifyDistribution_state.py
-#
-# Immediately after extraction, prove the deployed tree is exactly the archive
-# that was verified before anything was stopped: the manifest that landed on
-# disk must equal the pinned archive's manifest, and every file it lists must
-# be present with the recorded size and SHA-256. Also logs the build identity
-# (commit, build time, interpreter) so a deploy log says what is now running.
-#-------------------------------------------------------------------------------
 import json
 import os
 import zipfile

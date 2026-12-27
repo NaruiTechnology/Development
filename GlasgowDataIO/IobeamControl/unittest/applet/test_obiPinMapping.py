@@ -14,7 +14,6 @@ from GlasgowDataIO.IobeamControl.glasgowLib.glasgow.hardware.platform.rev_c impo
 )
 
 
-# OBI names: a_clock, a_latch, a_enable, d_clock, x_latch, y_latch.
 CONTROL = {
     "power_good": ("K1", "i", False),
     "adc_clk": ("G1", "o", True),

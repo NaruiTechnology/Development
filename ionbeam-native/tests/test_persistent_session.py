@@ -71,7 +71,6 @@ def test_consecutive_scans_share_one_session(stream_config):
             assert stats.soft_resets == 3
             assert stats.hard_closes == 0
             assert svc._conn.fake_iface.resets == 3
-            # applet run gate re-asserted on every soft reset
             assert svc._conn.fake_iface.device.registers[0x10] == 1
             assert svc.session_open
             assert not stray_senders()
@@ -83,7 +82,7 @@ def test_consecutive_scans_share_one_session(stream_config):
 def test_abort_then_rescan_has_no_stale_samples(stream_config):
     async def main():
         svc = FakeDesktopService(stream_config)
-        FakePersistentConnection.fake_kwargs = {"time_scale": 5.0}  # slow beam so the abort lands mid-frame
+        FakePersistentConnection.fake_kwargs = {"time_scale": 5.0}
         try:
             gen = svc.raster_scan(raster(res=512, cookie=111, dwell=4), native_samples=True)
             got = 0
@@ -92,9 +91,6 @@ def test_abort_then_rescan_has_no_stale_samples(stream_config):
                 if got >= 16384:
                     assert svc.abort_active_scan()
             await gen.aclose()
-            # (a run-length raster frame is already queued in the gateware when
-            # the abort lands, so how much of it arrives is not asserted; what
-            # matters is that none of it leaks into the next scan)
             assert got >= 16384
             FakePersistentConnection.fake_kwargs = {}
             data = await collect(svc.raster_scan(raster(cookie=222), native_samples=True))
@@ -137,7 +133,7 @@ def test_soft_reset_failure_falls_back_to_hard_close(stream_config):
             assert iface.device.closed
             data = await collect(svc.raster_scan(raster(cookie=3), native_samples=True))
             assert np.array_equal(data, expected(3, data.size))
-            assert svc.session_stats.connects == 2   # reconnected like the web service would
+            assert svc.session_stats.connects == 2
         finally:
             await svc.stop()
     asyncio.run(main())
@@ -226,8 +222,8 @@ def test_engine_repeat_session_ends_after_max_frames(stream_config):
 def test_scan_job_last_frame():
     from ionbeam_native.engine.engine import ScanJob
 
-    assert ScanJob("vector", {}).is_last_frame(0)                       # single run
-    assert not ScanJob("vector", {}, live=True).is_last_frame(99)       # Infinite: until Stop
-    repeat = ScanJob("vector", {}, live=True, max_frames=2)             # Repeat 2
+    assert ScanJob("vector", {}).is_last_frame(0)
+    assert not ScanJob("vector", {}, live=True).is_last_frame(99)
+    repeat = ScanJob("vector", {}, live=True, max_frames=2)
     assert not repeat.is_last_frame(0)
     assert repeat.is_last_frame(1)

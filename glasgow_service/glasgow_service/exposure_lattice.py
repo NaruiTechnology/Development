@@ -14,9 +14,7 @@ from dataclasses import dataclass
 from typing import Iterator, Optional, Sequence, Tuple
 
 DAC_MAX = 16383
-#: Sanity bound on total streamed points (count * passes); rejects pitch typos, not a hardware limit.
 MAX_LATTICE_POINTS = 200_000_000
-#: Lattice cells walked for an exact count before falling back to area / pitch^2.
 MAX_COUNT_CELLS = 4_000_000
 
 
@@ -86,7 +84,7 @@ class Polygon:
             dx, dy = xj - xi, yj - yi
             if (abs(dx * (y - yi) - dy * (x - xi)) <= 1e-10 * max(1.0, math.hypot(dx, dy))
                     and min(xi, xj) <= x <= max(xi, xj) and min(yi, yj) <= y <= max(yi, yj)):
-                return True  # on an edge counts as inside
+                return True
             if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
                 inside = not inside
             j = i
@@ -123,7 +121,7 @@ class Lattice:
     pitch_y: float
     x0: float
     y0: float
-    axis: str  # "x" or "y": the fast (inner) axis
+    axis: str
 
     def centre(self, i: int, j: int) -> Tuple[float, float]:
         return (self.x0 + (i + 0.5) * self.pitch_x, self.y0 + (j + 0.5) * self.pitch_y)
@@ -210,7 +208,6 @@ def count_spots(shape, lattice: Lattice) -> Tuple[int, bool]:
 def spot_centres(shape, lattice: Lattice, start: int = 0, end: Optional[int] = None) -> Iterator[Tuple[float, float]]:
     """Float spot centres inside the shape, in serpentine scan order."""
     rectangular = isinstance(shape, Rect)
-    # Keep one prepared row/column, including when a segment starts mid-row.
     clipped = shape
     if lattice.axis == "y" and isinstance(shape, Polygon):
         clipped = Polygon(tuple((y, x) for x, y in shape.points))

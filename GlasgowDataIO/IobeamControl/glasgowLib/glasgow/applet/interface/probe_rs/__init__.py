@@ -1,9 +1,3 @@
-# The protocol implementation in this applet must be synchronized with the protocol implementation
-# in `probe-rs <https://probe.rs/>`. Breaking changes may be made but must increment the version
-# number in the identifier.
-#
-# This applet incorporates by reference the protocol used by the `swd-probe` applet. Breaking
-# changes to the protocol of that applet are also breaking changes to the protocol of this applet.
 
 import logging
 import asyncio
@@ -27,7 +21,6 @@ __all__ = []
 class ProbeRsTarget(enum.Enum, shape=8):
     Root = 0
     SWD  = 1
-    # JTAG = 2 (future expansion)
 
 
 class ProbeRsCommand(enum.Enum, shape=8):
@@ -152,8 +145,6 @@ class ProbeRsComponent(wiring.Component):
         m.d.comb += swd_target.divisor.eq(root_target.divisor)
 
         if self._ports.srst:
-            # The SRST# buffer is open drain (SRST# is pulled high), to avoid or minimize bus
-            # contention in case something on the board drives it as well.
             m.submodules.srst_buffer = srst_buffer = io.Buffer("o", self._ports.srst)
             m.d.comb += srst_buffer.oe.eq(root_target.dut_rst)
 
@@ -196,7 +187,7 @@ class ProbeRsComponent(wiring.Component):
 
             with m.State("Connect"):
                 with m.If(~targets[o_target].o_stream.valid & targets[o_target].o_flush):
-                    m.next = "End" # `o_flush` could go down; make sure `encoder.i.valid` doesn't
+                    m.next = "End"
                 with m.Else():
                     m.d.comb += cobs_encoder.i.p.data.eq(targets[o_target].o_stream.payload)
                     m.d.comb += cobs_encoder.i.valid.eq(targets[o_target].o_stream.valid)

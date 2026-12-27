@@ -43,7 +43,6 @@ from .common import (
 from .panel import Panel
 from .params import bracketed_bold
 
-# Most frames one Repeat session may run (the Repeat field's limit; web MAX_REPEAT_FRAMES).
 MAX_REPEAT_FRAMES = 50
 
 
@@ -225,7 +224,6 @@ class ScanControls(Panel):
         self.vector_gray_skipped = None
         self.on_action_run_start: Optional[Callable[[], None]] = None
         self.on_repeat_change: Optional[Callable[[int], None]] = None
-        # Repeat N session: frames requested and the countdown shown.
         self._loop_frames = 0
         self._loop_iteration = 0
         self._loop_active = False
@@ -308,7 +306,6 @@ class ScanControls(Panel):
         self.retranslate()
         self.refresh()
 
-    # ------------------------------------------------------------------ configuration from the window
     def configure(self, *, kind: str, repeat: int, show_repeat_control: bool, vector_gray_selection,
                   vector_gray_skipped) -> None:
         kind_changed = kind != self.kind
@@ -321,7 +318,6 @@ class ScanControls(Panel):
             self._clear_loops()
         self.refresh()
 
-    # ------------------------------------------------------------------ derived state
     def _roi_key(self) -> str:
         sel = self.ctl.scan.roi.selection
         return f"{sel['x_start']}:{sel['x_end']}:{sel['y_start']}:{sel['y_end']}" if sel else ""
@@ -368,7 +364,6 @@ class ScanControls(Panel):
     def _roi_ebeam_disabled(self) -> bool:
         return self.roi_action and self.ctl.selected_beam == "ebeam"
 
-    # ------------------------------------------------------------------ request builders
     def _build_vector_request(self) -> dict:
         s = self.ctl.scan
         sel, skipped = self._scan_gray()
@@ -395,7 +390,6 @@ class ScanControls(Panel):
         return ScanType.VECTOR_ADAPTIVE_GRAN_FEED_BLANK if req.get("feedback_mode") == "adaptive_gray_feedback" \
             else ScanType.VECTOR
 
-    # ------------------------------------------------------------------ loops
     def _clear_loops(self) -> None:
         self._loop_frames = 0
         self._loop_iteration = 0
@@ -414,8 +408,6 @@ class ScanControls(Panel):
         frames. Stop ends it early."""
         self._clear_loops()
         frames = self._repeat_frames()
-        # A session completes once (after its last frame), so its ROI gray
-        # feedback is always kept, like a single run.
         self.ctl.engine.vector.retain_feedback_on_complete = True
         if frames > 1:
             self._loop_frames = frames
@@ -429,14 +421,12 @@ class ScanControls(Panel):
         """Repeat countdown per frame; the session's end clears it."""
         kind = event.get("event")
         if kind == "frame":
-            # A frame of a live session finished (not its last one).
             if self._loop_active:
                 done = int(event.get("index", 0)) + 1
                 self._loop_iteration = max(1, self._loop_frames - done)
                 self.refresh()
             return
         if kind == "finished":
-            # The session ended: after its last frame, on Stop, or on error.
             if self._loop_active:
                 self._clear_loops()
                 self.refresh()
@@ -450,7 +440,6 @@ class ScanControls(Panel):
             self._clear_loops()
             self.refresh()
 
-    # ------------------------------------------------------------------ actions
     def _controls_disabled(self) -> bool:
         return self.ctl.panel_disabled or self.ctl.scan_active or self.ctl.reconnecting
 
@@ -547,7 +536,6 @@ class ScanControls(Panel):
         if self.ctl.stream_active:
             self.ctl.stop_stream()
         elif self.ctl.scan_active:
-            # validated run in flight: abort like promise.abort() + streamReset
             self.ctl.abort_validated()
             self.ctl.scan.stream_reset()
         else:
@@ -599,7 +587,6 @@ class ScanControls(Panel):
             self.on_repeat_change(value)
         self.refresh()
 
-    # ------------------------------------------------------------------ equipment selectors
     def _regions(self) -> list:
         rows = self.ctl.equipment
         return [(v, key) for v, key in SITE_OPTIONS if any(r.get("site") == v for r in rows)]
@@ -653,7 +640,6 @@ class ScanControls(Panel):
         self.equipment.blockSignals(False)
         self.equipment.setEnabled(not disabled and bool(region_rows))
 
-    # ------------------------------------------------------------------ view
     def retranslate(self):
         self.region_lbl.setText(t("scan.region.label"))
         self.region.setToolTip(t("scan.region.title"))
@@ -677,7 +663,6 @@ class ScanControls(Panel):
 
     def refresh(self):
         s = self.ctl.scan
-        # the web clears the loops when the ROI selection / kind changes and on error / idle
         key = self._roi_key()
         if key != self._selection_key:
             self._selection_key = key
@@ -729,7 +714,6 @@ class ScanControls(Panel):
         self.error.setVisible(bool(err))
 
 
-# ---------------------------------------------------------------------------- run report
 
 OUTPUT_PREFIX_KEY = "ionbeam:downloadOutputPrefix"
 DOWNLOAD_DIR_KEY = "ionbeam-native:downloadDir"
@@ -867,7 +851,6 @@ class RunReport(Panel):
         self._check_db()
         self.refresh()
 
-    # ------------------------------------------------------------------ data
     @property
     def scan_kind(self) -> str:
         return self.kind_override or ("vector" if self.ctl.scan.kind == "vector" else "raster")
@@ -1038,7 +1021,6 @@ class RunReport(Panel):
         self._fig_state = "fetching"
         self.download_csv(then=self.download_figure)
 
-    # ------------------------------------------------------------------ view
     def retranslate(self):
         self.prefix_lbl.setText(t("validation.outputPrefix"))
         self.prefix.setPlaceholderText(t("validation.outputPrefix.placeholder"))
@@ -1070,7 +1052,6 @@ class RunReport(Panel):
         error = s.errorMessage
         self.error_box.setText(error or "")
         self.error_box.setVisible(bool(error))
-        # meta row
         if result and not error:
             parts = [f"{t('validation.meta.kind')} <b>{t('tabs.vector' if result.get('kind') == 'vector' else 'tabs.raster')}</b>",
                      f"{t('validation.meta.chunks')} <b>{fmt(result.get('chunks', 0))}</b>"
@@ -1140,7 +1121,6 @@ def _esc(text) -> str:
     return html.escape(str(text))
 
 
-# ---------------------------------------------------------------------------- error wedge
 
 class ErrorWedge(Panel):
     TOPICS = frozenset({"scan", "status", "auth", "panel"})

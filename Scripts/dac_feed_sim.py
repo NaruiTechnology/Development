@@ -31,7 +31,6 @@ parser.add_argument("--flush-ratio", type=float, default=46.0,
                     help="host flush cost / beam time of one legacy chunk (log: 51 ms / 1.1 ms)")
 args = parser.parse_args()
 
-# Reuse the e2e harness (bench, board model, timing) without running its main().
 sys.argv = [sys.argv[0], "--root", args.root] + (["--json", args.json] if args.json else [])
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e_scan_sim as h  # noqa: E402
@@ -39,7 +38,7 @@ import e2e_scan_sim as h  # noqa: E402
 np = h.np
 DWELL = 1
 CYCLES_PER_POINT = (DWELL + 1) * 2 * h.TIMING.half_period
-LEGACY_CHUNK_POINTS = max(1, args.width // 4)          # 513 of 2048 points, as on hardware
+LEGACY_CHUNK_POINTS = max(1, args.width // 4)
 FLUSH_CYCLES = int(args.flush_ratio * LEGACY_CHUNK_POINTS * CYCLES_PER_POINT)
 
 
@@ -84,10 +83,10 @@ async def run(cmd, bench, latency):
 
 def analyse(trace, width, step):
     """Per line: time from first to last X step, and the longest flat stretch inside it."""
-    xs = [(t, x) for t, x in trace if t > 1]   # t == 1 is the board model's reset value
+    xs = [(t, x) for t, x in trace if t > 1]
     lines, cur = [], []
     for t, x in xs:
-        if cur and x < cur[-1][1]:            # flyback: a new line starts
+        if cur and x < cur[-1][1]:
             lines.append(cur)
             cur = []
         cur.append((t, x))

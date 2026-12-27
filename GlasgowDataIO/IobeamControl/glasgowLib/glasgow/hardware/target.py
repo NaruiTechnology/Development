@@ -40,8 +40,6 @@ class GlasgowHardwareTarget(Elaboratable):
         self.i2c_target = I2CTarget(self.platform.request("i2c", dir={"scl": "-", "sda": "-"}))
         self.registers = I2CRegisters(self.i2c_target)
 
-        # Always add a register at address 0x00, to be able to check that the FPGA configuration
-        # succeeded and that I2C communication works.
         addr_health_check = self.registers.add_existing_ro(0xa5)
         assert addr_health_check == 0x00
 
@@ -50,8 +48,6 @@ class GlasgowHardwareTarget(Elaboratable):
             "flag": "-", "fd": "-"
         }))
 
-        # Modern platforms reserve A/B resources in _init_glasgow_pins().
-        # Adapt those ports to the legacy multiplexer without requesting twice.
         self._claimed_io_pins = set()
 
         def request_io(port, number):
@@ -101,7 +97,6 @@ class GlasgowHardwareTarget(Elaboratable):
                 m.submodules[f"unused_pin_{idx}"] = io.Buffer("o", unused_pin.oe)
 
         try:
-            # See note in `rev_c.py`.
             unused_balls = self.platform.request("unused", dir="-")
             m.submodules[f"unused_balls"] = io.Buffer("io", unused_balls)
         except ResourceError:
@@ -114,19 +109,12 @@ class GlasgowHardwareTarget(Elaboratable):
 
     def build_plan(self, **kwargs):
         overrides = {
-            # always emit complete build log to stdout; whether it's displayed is controlled by
-            # the usual logging options, e.g. `-vv` or `-v -F build`
             "verbose": True,
-            # don't flush cache if all that's changed is the location of a Signal; nobody really
-            # looks at the RTLIL src attributes anyway
             "emit_src": False,
-            # latest yosys and nextpnr versions default to this configuration, but we support some
-            # older ones in case yowasp isn't available and this keeps the configuration consistent
             "synth_opts": "-abc9",
             "nextpnr_opts": "--placer heap",
         }
         overrides.update(kwargs)
-        #--return GlasgowBuildPlan(find_toolchain(), self.platform.prepare(self, **overrides))
-        build_plan = self.platform.prepare(self, **overrides)   #-- elaborates design → produces files
+        build_plan = self.platform.prepare(self, **overrides)
         toolchain  = find_toolchain()
         return GlasgowBuildPlan(build_plan, toolchain) 

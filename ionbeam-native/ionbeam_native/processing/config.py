@@ -66,8 +66,8 @@ class StairRecipeCollection:
 @dataclass
 class ProcessingConfig:
     header: dict = field(default_factory=dict)
-    specs: list = field(default_factory=list)       # every well-formed entry, skipped or not
-    errors: list = field(default_factory=list)      # human-readable problems with single entries
+    specs: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
     stair_recipes: dict[str, StairRecipeCollection] = field(default_factory=dict)
     path: Optional[Path] = None
 
@@ -237,11 +237,12 @@ def load_models(path) -> tuple:
     return cfg, build_models(cfg)
 
 
-def load_database_models() -> tuple:
+def load_database_models(backend=None) -> tuple:
     """Use the shared database catalogue through the backend, without a JSON fallback."""
     from ..backend.client import Backend
     try:
-        backend = Backend()
+        if backend is None:
+            backend = Backend()
         response = backend.request("GET", "/api/processing/catalogue")
         payload = backend.read_json(response, "processing catalogue")
         if not response.is_success or payload.get("ok") is False:

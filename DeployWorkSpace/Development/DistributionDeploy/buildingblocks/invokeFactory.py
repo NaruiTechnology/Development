@@ -1,13 +1,5 @@
-# -------------------------------------------------------------------------------
-# Name:        InvokeFactory
-# Purpose:      To provide a singleton to access BMC or Aardvark
-#
 # Author:      henry.li@intel.com
-#
-# Created:     28/10/2017
 # Copyright:   (c) liyingho 2017
-# Licence:     <your licence>
-# -------------------------------------------------------------------------------
 import os,json
 from .invokePyipmiTool import InvokePyipmiTool
 from .invokeAadvark import InvokeAadvark
