@@ -18,7 +18,7 @@ const STRUCTURE_FLOOR_PERCENTILE = 0.1;
 const STRUCTURE_PEAK_PERCENTILE = 0.9;
 /** Weakest metal-to-dielectric brightness ratio accepted when the Materials table has no metal to derive it from (Al versus Si). */
 export const DEFAULT_METAL_RATIO = 1.47;
-const MIN_METAL_RELIEF = 12;
+export const MIN_METAL_RELIEF = 12;
 const MIN_BRIGHT_FRACTION = 0.1;
 const MAX_BRIGHT_FRACTION = 0.9;
 
@@ -46,6 +46,8 @@ export interface ProfileMeasurement extends ProfileContrast {
   regions: ProfileContrast[];
   structure?: ProfileStructure;
   alignmentUnavailable?: true;
+  /** Gray selection actually applied to this pass, absent on unfiltered profiles. */
+  grayFilter?: import("./profileGrayFilter").ProfileFilterAction;
   /** Saved material choices. When omitted, match against the current catalogue. */
   materialMatches?: string[];
   /** Simulation-only fixture used to produce this measurement. */
@@ -567,7 +569,7 @@ function waitForNextImage(signal: AbortSignal) {
   });
 }
 
-export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample) => void, repeat = 1) {
+export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample, gray: Float64Array, width: number, height: number) => void, repeat = 1) {
   const {images, depthsNM, technologyNodeNM} = await (await profileResponse("", signal)).json() as {
     images: string[]; depthsNM?: Record<string, number>; technologyNodeNM?: number;
   };
@@ -591,8 +593,8 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
   for (let cycle = 0; cycle < repeatCount; cycle++) {
     for (const [index, name] of images.entries()) {
       const {gray, width, height, sourceWidth, sourceHeight, imageData} = await next;
-      onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
-        imageData, imageWidth: sourceWidth, imageHeight: sourceHeight, ...comparison.measure(gray, width, height)});
+      await onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
+        imageData, imageWidth: sourceWidth, imageHeight: sourceHeight, ...comparison.measure(gray, width, height)}, gray, width, height);
       if (index + 1 < images.length || cycle + 1 < repeatCount) {
         // Fetch and decode the next frame while the replay interval elapses.
         next = frame((index + 1) % images.length);

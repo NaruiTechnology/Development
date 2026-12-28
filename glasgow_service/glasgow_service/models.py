@@ -293,6 +293,7 @@ class VectorScanPath(str, Enum):
 class VectorFeedbackMode(str, Enum):
     standard = "standard"
     adaptive_gray_feedback = "adaptive_gray_feedback"
+    profile_gray_mask = "profile_gray_mask"
 
 
 class VectorPoint(BaseModel):
@@ -414,7 +415,26 @@ class ExposureDiagnosticContext(BaseModel):
     segment_index: int = Field(ge=1)
 
 
+class ProfileGrayMask(BaseModel):
+    """Unshifted capture coordinates and absolute gray bytes, in raster order."""
+    roi: "ROIRequest"
+    resolution: int = Field(ge=2, le=256)
+    pixels: str = Field(max_length=87384)
+
+    @model_validator(mode="after")
+    def _check_raster(self):
+        import base64
+        if len(base64.b64decode(self.pixels, validate=True)) != self.resolution ** 2:
+            raise ValueError("profile gray raster size mismatch")
+        r = self.roi
+        if not (r.x_start < r.x_end and r.y_start < r.y_end and
+                all(v.is_integer() for v in (r.x_start, r.x_end, r.y_start, r.y_end))):
+            raise ValueError("invalid profile gray raster bounds")
+        return self
+
+
 class VectorRequest(BaseModel):
+    profile_gray_mask: Optional[ProfileGrayMask] = None
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     pattern:        VectorPattern = VectorPattern.default
     scan_path:      VectorScanPath = VectorScanPath.horizontal_sawtooth
@@ -523,6 +543,21 @@ class VectorRequest(BaseModel):
     def _check_lattice(self):
         if (self.pattern is VectorPattern.lattice) != (self.lattice is not None):
             raise ValueError("`lattice` is required for, and only valid with, pattern=lattice")
+        if (self.feedback_mode is VectorFeedbackMode.profile_gray_mask) != (self.profile_gray_mask is not None):
+            raise ValueError("profile_gray_mask requires its matching feedback mode and raster")
+        if self.profile_gray_mask is not None:
+            if not self.simulation_only:
+                raise ValueError("Profile gray masks require simulation_only")
+            if (self.lattice is None or self.lattice.passes != 1 or self.continuous or
+                    self.frames not in (None, 1) or self.points is not None or self.parallel_rois or
+                    self.gray_level_range is None or self.gray_level_skipped is None):
+                raise ValueError("profile filtering requires one finite lattice pass and a Skip/Sputt range")
+            from .exposure_lattice_adapter import shape_from_request
+            x0, x1, y0, y1 = shape_from_request(self.lattice.shape).bounds()
+            r = self.profile_gray_mask.roi
+            if not (r.x_start <= int(x0 + .5) <= int(x1 + .5) <= r.x_end and
+                    r.y_start <= int(y0 + .5) <= int(y1 + .5) <= r.y_end):
+                raise ValueError("profile gray raster must cover the entire lattice")
         if self.pattern is VectorPattern.lattice and self.pre_process:
             raise ValueError("pre_process is not supported with pattern=lattice (the stream is generated lazily)")
         return self

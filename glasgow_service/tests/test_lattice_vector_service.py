@@ -142,6 +142,48 @@ def test_lattice_simulation_batches_samples_and_preserves_the_last_image():
         asyncio.run(acquire())
 
 
+def _filtered_payload():
+    import base64
+    return dict(pattern="lattice", simulation_only=True, feedback_mode="profile_gray_mask",
+                gray_level_range=[100, 255], gray_level_skipped=True,
+                profile_gray_mask=dict(resolution=2, pixels=base64.b64encode(bytes([255, 99, 5, 100])).decode(),
+                                       roi=dict(x_start=0, x_end=7, y_start=0, y_end=7)),
+                lattice=dict(shape=dict(kind="rect", x0=0, x1=7, y0=0, y1=7),
+                             pitch_x=2, dwell=7, dac_offset=(40, 30)))
+
+
+def test_profile_gray_blanking_is_complementary_and_precedes_drift():
+    svc = make_service()
+    assert svc.defaults()["profile_gray_mask"]
+    payload = _filtered_payload()
+    skip = list(svc._build_vector_cmd(VectorRequest(**payload))._iter_points)
+    payload["gray_level_skipped"] = False
+    sputt = list(svc._build_vector_cmd(VectorRequest(**payload))._iter_points)
+    assert len(skip) == len(sputt) == 16
+    for (x, y, dwell, blank, _), other in zip(skip, sputt):
+        assert (x, y, dwell) == other[:3] and dwell == 7
+        assert blank == ((x <= 42) == (y <= 32))
+        assert blank != other[3]
+    payload["lattice"].update(cell_start=3, cell_end=10)
+    assert list(svc._build_vector_cmd(VectorRequest(**payload))._iter_points) == sputt[3:10]
+
+
+def test_profile_gray_rejects_uncovered_or_stale_masks():
+    for field, value in (("simulation_only", False), ("feedback_mode", "standard"), ("gray_level_range", None),
+                         ("gray_level_skipped", None), ("profile_gray_mask", None), ("continuous", True)):
+        with pytest.raises(ValidationError):
+            VectorRequest(**{**_filtered_payload(), field: value})
+    for field, value in (("pixels", "abcd"), ("pixels", "!!!"), ("resolution", 257)):
+        payload = _filtered_payload()
+        payload["profile_gray_mask"][field] = value
+        with pytest.raises(ValidationError):
+            VectorRequest(**payload)
+    payload = _filtered_payload()
+    payload["profile_gray_mask"]["roi"]["x_end"] = 6
+    with pytest.raises(ValidationError):
+        VectorRequest(**payload)
+
+
 def test_lattice_cell_ranges_are_validated_before_hardware_work():
     for start, end in [(10, 5), (0, 999999), (200, 201)]:
         with pytest.raises(ValidationError):

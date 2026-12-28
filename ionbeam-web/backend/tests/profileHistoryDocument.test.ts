@@ -80,6 +80,14 @@ const sample = (replayIndex: number, extra: Record<string, unknown> = {}) => ({
   image: `${replayIndex + 1}.png`, replayIndex, recordedDepthNM: null, grayLevel: 63, ...contrast, regions: [], ...extra,
 });
 
+test("live profiles retain only validated gray filter actions", () => {
+  const live = {pass: 1, estimatedDepthNM: null, grayLevel: 28, ...contrast, regions: []};
+  for (const grayFilter of [{mode: "open"}, {mode: "skip", threshold: 55}, {mode: "sputt", threshold: 124}])
+    assert.deepEqual(parseProfileDocument({samples: [{...live, grayFilter}]}).samples[0], {...live, grayFilter});
+  for (const grayFilter of [{mode: "skip"}, {mode: "sputt", threshold: 256}, {mode: "other"}])
+    assert.throws(() => parseProfileDocument({samples: [{...live, grayFilter}]}));
+});
+
 test("saved plots keep the signal-window structure used for metal-like contrast", () => {
   const structure = { floor: 49, peak: 88, brightFraction: 0.39, stripeX: 3, stripeY: 6 };
   const {samples} = parseProfileDocument({samples: [sample(0), sample(1, { structure, ignored: true })]});
@@ -342,10 +350,17 @@ test("profile frame routes validate the raster and return the exact stored captu
     "the rendered raster is a valid PNG");
   result = JSON.stringify({pass: 2, width: 2, height: 2, bounds: capture.bounds, raster: null,
     liveview: {image, width: 168, height: 139, bounds: capture.bounds}});
-  await load(request, res);
+  // Immutable frames are cached by ID. Exercise a second frame, then the
+  // existence check on a cache hit and its eviction after deletion.
+  const second = {...request, params: {id: "21234567-89ab-4cde-8123-456789abcdef"}} as Request;
+  await load(second, res);
   assert.equal(body.source, "liveview");
   assert.equal(body.image, image);
-  result = "";
-  await load(request, res);
+  result = "t";
+  body = {};
+  await load(second, res);
+  assert.equal(body.image, image);
+  result = "f";
+  await load(second, res);
   assert.equal(status, 404);
 });

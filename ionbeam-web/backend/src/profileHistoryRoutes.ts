@@ -246,6 +246,14 @@ function profileFrame(body: Fields) {
     raster, bounds: captureBounds(bounds), liveview: view};
 }
 
+function grayFilter(value: unknown) {
+  const {mode, threshold} = object(value);
+  if (mode === "open" && threshold === undefined) return {mode};
+  if ((mode !== "skip" && mode !== "sputt") || typeof threshold !== "number" ||
+      !Number.isInteger(threshold) || threshold < 1 || threshold > 255) invalidDocument();
+  return {mode, threshold};
+}
+
 export function parseProfileDocument(value: unknown) {
   const {samples, replayDepth, patternKey, controller, recess, layerProfileZoom} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
@@ -280,6 +288,7 @@ export function parseProfileDocument(value: unknown) {
         ...(technologyNodeNM == null ? {} : {technologyNodeNM: measurement(technologyNodeNM, 0)})};
     }
     return {...sample, pass: index, estimatedDepthNM: measurement(fields.estimatedDepthNM, 0),
+      ...(fields.grayFilter === undefined ? {} : {grayFilter: grayFilter(fields.grayFilter)}),
       ...(fields.cumulativeDose === undefined ? {} : {cumulativeDose: measurement(fields.cumulativeDose, 0)})};
   });
   const validKeys = new Set(normalized.map(sample => "image" in sample

@@ -1710,6 +1710,7 @@ class DeviceService:
                 "hardware_interlock": False,
             },
             "exposure_cell_ranges": True,
+            "profile_gray_mask": True,
             "milling_drift_registration": True,
             "milling_registration_resolutions": list(REGISTRATION_RESOLUTIONS),
             "raster": dict(self._raster_defaults),

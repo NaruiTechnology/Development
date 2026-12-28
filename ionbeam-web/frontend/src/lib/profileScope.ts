@@ -16,6 +16,12 @@ export function profileReplayPatternKey({ processing, exposure, settings, status
   return key && processing.instances[key]?.typeKey === PROFILE_PATTERN_KEY ? key : null;
 }
 
+export function profileSimulation({processing, exposure, status}: Pick<RootState, "processing" | "exposure" | "status">) {
+  const key = processing.activeKey ?? exposure.profileExpandedKey;
+  return Boolean(key && processing.instances[key]?.typeKey === PROFILE_PATTERN_KEY && exposure.profileCreation &&
+    !scansUseHardware(status.defaults?.is_production, status.sessionSimulation ?? status.defaults?.simulation));
+}
+
 export function profileTechnologyNode(pattern: PatternInstance | undefined): string | null {
   const node = pattern?.typeKey === "stairCut" ? pattern.stairRecipeNode : pattern?.technicalNode;
   return node?.trim() ? node : null;
@@ -55,6 +61,7 @@ export interface ProfileGateState {
   stopPass?: number;
   /** Explicit, operator-selected transition target for a milling stop. */
   millingTargetPass?: number;
+  grayFiltered?: boolean;
   boundaryPass?: number;
   recessEnabled?: boolean;
   recessEquivalent?: number;

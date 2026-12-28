@@ -14,7 +14,16 @@ export default defineConfig(({ mode }) => {
   const proxyTargetWs = env.VITE_PROXY_TARGET_WS || "ws://127.0.0.1:4000";
 
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      name: "ionbeam-dev-cache",
+      apply: "serve",
+      config(config) {
+        // Regression runners start middleware servers with different dependency
+        // discovery settings. Keep their optimizer writes away from live tabs.
+        if (!config.server?.middlewareMode && !config.cacheDir)
+          return { cacheDir: "node_modules/.vite-ionbeam-dev" };
+      },
+    }],
     server: {
       port: 5173,
       allowedHosts: ALLOWED_HOSTS,

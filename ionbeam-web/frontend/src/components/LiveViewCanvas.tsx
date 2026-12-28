@@ -1,3 +1,5 @@
+import {profileReplayPatternKey, profileSeriesKey, profileTechnologyNode} from "../lib/profileScope";
+import {patternBounds} from "../lib/processingPatterns";
 import { isMillingChangeHighlighted } from "../lib/millingChange";
 import { sharpenGrayImage } from "../lib/sharpenGray";
 import { CHANGE_ZERO, LIVE_FULL_SCALE, liveAutoLevels, liveChanges, liveStatistics, normalizedLiveGray, retainLiveContrast } from "../lib/liveContrast";
@@ -20,16 +22,27 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   const roi=useAppSelector(s=>s.scan.roi),patterns=useAppSelector(s=>s.processing);
   const threshold=useAppSelector(s=>s.exposure.millingChangeThresholdPercent);
   const zoom=useAppSelector(s=>s.exposure.viewZoom),rawFrame=useAppSelector(s=>s.image.millingFrame);
-  const frame=rawFrame?.key.startsWith(`${patterns.activeKey}:`)?rawFrame:null;
+  // Replay supplies a PNG instead of detector samples. Follow acquisition
+  // independently of the frame being inspected in FilterHistory.
+  const replayKey = useAppSelector(s => ["running", "paused"].includes(s.exposure.phase)
+    ? profileReplayPatternKey(s, true) : null);
+  const replayRoi = replayKey ? patterns.instances[replayKey]?.roi : null;
+  const replayImage = useAppSelector(s => {
+    if (!replayKey) return null;
+    const key = profileSeriesKey(replayKey, profileTechnologyNode(patterns.instances[replayKey]));
+    const sample = s.exposure.profileSeries[key]?.samples.at(-1);
+    return sample && "replayIndex" in sample ? sample.imageData : null;
+  });
+  const frame=!replayKey && rawFrame?.key.startsWith(`${patterns.activeKey}:`)?rawFrame:null;
   const completedPassCount=frame?.completedPassCount??(frame?.passComplete?(frame.pass??0):0);
   const canvasRef=useRef<HTMLCanvasElement|null>(null);
   const [offset,setOffset]=useState<Point|null>(null);
   const drag=useRef<{start:Point;offset:Point}|null>(null);
-  const shapeKey=JSON.stringify([frame?.key,frame?.bounds,frame?.lattice?.shape]);
+  const shapeKey=JSON.stringify([frame?.key,frame?.bounds,frame?.lattice?.shape,replayKey,replayRoi]);
   useEffect(()=>{setOffset(null);},[shapeKey]);
   // Content geometry is frozen with the exposure lattice. The regular image
   // supplies only the coordinate system for placing this movable overlay.
-  const source=frame?.bounds ?? null;
+  const source=replayImage && replayRoi ? patternBounds(replayRoi) : frame?.bounds ?? null;
   const field=imageWorldBounds(roi),viewport=viewportBounds(roi);
   const sizing=source && frame?.lattice?.shape.kind==="ellipse" ? circularLiveViewBounds(source,field,viewport,zoom) : source;
   const placement=offset ?? (sizing?defaultLiveViewOffset(sizing,zoom,field):{x:0,y:0});
@@ -180,6 +193,8 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
         onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();drag.current={start:pointerWorld(e.clientX,e.clientY),offset:placement};e.currentTarget.setPointerCapture(e.pointerId);}}
         onPointerMove={e=>{if(!drag.current)return;const p=pointerWorld(e.clientX,e.clientY);setOffset({x:drag.current.offset.x+p.x-drag.current.start.x,y:drag.current.offset.y+p.y-drag.current.start.y});}}
         onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>
+        {replayImage && <img src={replayImage} alt="" draggable={false}
+          style={{width:"100%",height:"100%",display:"block",pointerEvents:"none"}} />}
         <span>LiveView · {zoom}×</span>
       </div>}
     </div>
