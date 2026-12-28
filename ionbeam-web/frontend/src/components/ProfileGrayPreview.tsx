@@ -47,7 +47,6 @@ export const ProfileGrayPreview = memo(function ProfileGrayPreview({preview}: {p
       <span><b style={{color: mill}}>■</b> {t("processing.profileCreation.grayMill")} {percent(1 - protectedFraction)}</span>
       <span><b style={{color: protect}}>■</b> {t("processing.profileCreation.grayProtect")} {percent(protectedFraction)}</span>
     </div>
-    <span>{live ? `LiveView · μ ${live.mean.toFixed(1)} · σ ${live.sigma.toFixed(1)} · μ + 3σ ${Math.ceil(live.mean + 3 * live.sigma)}`
-      : t("processing.profileCreation.grayRaster")}</span>
+    {live && <span>LiveView · μ {live.mean.toFixed(1)} · σ {live.sigma.toFixed(1)} · μ + 3σ {Math.ceil(live.mean + 3 * live.sigma)}</span>}
   </section>;
 });
