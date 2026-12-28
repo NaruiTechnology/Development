@@ -9,7 +9,7 @@ test("profile gray filtering tracks bright islands through confirmation, removal
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   t.after(() => vite.close());
-  const {createProfileGrayFilter, liveBackground, profileBlankLookup} = await vite.ssrLoadModule("/src/lib/profileGrayFilter.ts");
+  const {createProfileGrayFilter, liveBackground, profileBlankLookup} = await vite.ssrLoadModule("/src/lib/grayLevelFilter/index.ts");
   const {ProfileComparison} = await vite.ssrLoadModule("/src/lib/profileGray.ts");
   const {scaleScanSample} = await vite.ssrLoadModule("/src/lib/scanSamples.ts");
   const roi = {x_start: 0, x_end: 159, y_start: 0, y_end: 159};

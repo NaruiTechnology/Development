@@ -1,10 +1,10 @@
-import type {LatticeShapeRequest, ROIRequest, VectorRequest} from "../types/api";
-import {MIN_METAL_RELIEF, profileMetalEvidenceSeries, type ProfileSample} from "./profileGray";
-import {liveStatistics, LIVE_FULL_SCALE} from "./liveContrast";
-import {millingShapeContains} from "./millingLiveView";
-import {dacCodePitch} from "./pixelSize";
-import type {MillingFrame} from "../store/imageSlice";
-import {scaleScanSample} from "./scanSamples";
+import type {LatticeShapeRequest, ROIRequest, VectorRequest} from "../../types/api";
+import {MIN_METAL_RELIEF, profileMetalEvidenceSeries, type ProfileSample} from "../profileGray";
+import {liveStatistics, LIVE_FULL_SCALE} from "../liveContrast";
+import {millingShapeContains} from "../millingLiveView";
+import {dacCodePitch} from "../pixelSize";
+import type {MillingFrame} from "../../store/imageSlice";
+import {scaleScanSample} from "../scanSamples";
 
 export type ProfileFilterAction = {mode: "open"} | {mode: "skip" | "sputt"; threshold: number};
 export interface ProfileFilterPreview {

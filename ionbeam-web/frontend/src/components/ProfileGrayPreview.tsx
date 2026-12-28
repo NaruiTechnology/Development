@@ -1,6 +1,6 @@
 import {memo, useEffect, useRef} from "react";
 import {useTranslation} from "../i18n";
-import type {ProfileFilterPreview} from "../lib/profileGrayFilter";
+import type {ProfileFilterPreview} from "../lib/grayLevelFilter";
 
 const protect = "#ffb45c";
 

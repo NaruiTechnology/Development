@@ -1,13 +1,11 @@
-import {useEffect, useState, type ReactNode} from "react";
+import {useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
-import { profileCreationActive } from "../lib/profileScope";
-import { profileFilterPreviewSelected, exposureBusy, setProfileCaptureInterval, setMillingImageRecognition, setProfileCreation, setProfileGrayFilter } from "../store/exposureSlice";
+import { exposureBusy, setMillingImageRecognition, setProfileCreation } from "../store/exposureSlice";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { HelpPopover } from "./HelpPopover";
-import { NumberStepperInput } from "./NumberStepperField";
-import { FilterHistory } from "./FilterHistory";
 import { PatternTechnologyNode } from "./PatternTechnologyNode";
+import { GrayLevelFilterCard } from "./GrayLevelFilterCard";
 
 export function PatternProfilePanel({ children, liveViewPanel, imageRecognition, imageRecognitionOpen, onImageRecognitionOpenChange }: {
   children: ReactNode; liveViewPanel?: ReactNode; imageRecognition?: ReactNode; imageRecognitionOpen?: boolean;
@@ -16,7 +14,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const [recognitionOpen, setRecognitionOpen] = useState(false);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, profileCaptureInterval, profileSaving, phase, viewPhase } = useAppSelector(s => s.exposure);
+  const { profileCreation, profileSaving, phase, viewPhase } = useAppSelector(s => s.exposure);
   const selectedPattern = useAppSelector(s => {
     const key = s.processing.activeKey ?? s.exposure.profileExpandedKey ?? PROFILE_PATTERN_KEY;
     return s.processing.specs.find(spec => spec.key === key) ??
@@ -27,12 +25,6 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = profileSaving || exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation;
-  const visible = useAppSelector(profileCreationActive);
-  useEffect(() => {
-    if (!visible && !locked && profileGrayFilter) dispatch(setProfileGrayFilter(false));
-    if (visible && createProfile && !locked && !profileGrayFilter) dispatch(setProfileGrayFilter(true));
-  }, [dispatch,visible,locked,profileGrayFilter,createProfile]);
-  const intervalLabel = t("processing.profileCreation.interval");
   const recognitionExpanded = imageRecognitionOpen ?? recognitionOpen;
   const toggleRecognition = () => {
     const next = !recognitionExpanded;
@@ -89,17 +81,6 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
       {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
     </section>}
     {liveViewPanel}
-    {profileFilterHistory.length > 0 &&
-      <FilterHistory items={profileFilterHistory} selectedPass={profileFilterPreview?.pass}
-        onSelect={pass => dispatch(profileFilterPreviewSelected(pass))} />}
-    {createProfile && <div className="pattern-profile-panel__interval">
-      <span>{intervalLabel}</span>
-      <NumberStepperInput value={profileCaptureInterval} min={1} max={10000} inputMode="numeric"
-        ariaLabel={intervalLabel} disabled={locked || (visible && profileGrayFilter)} resetOnBlur
-        onValueChange={value => dispatch(setProfileCaptureInterval(Number(value)))} />
-      <HelpPopover title={intervalLabel} ariaLabel={t("processing.profileCreation.helpAria")}>
-        <p>{t("processing.profileCreation.help")}</p>
-      </HelpPopover>
-    </div>}
+    <GrayLevelFilterCard locked={locked} />
   </div>;
 }

@@ -47,7 +47,7 @@ export interface ProfileMeasurement extends ProfileContrast {
   structure?: ProfileStructure;
   alignmentUnavailable?: true;
   /** Gray selection actually applied to this pass, absent on unfiltered profiles. */
-  grayFilter?: import("./profileGrayFilter").ProfileFilterAction;
+  grayFilter?: import("./grayLevelFilter").ProfileFilterAction;
   /** Saved material choices. When omitted, match against the current catalogue. */
   materialMatches?: string[];
   /** Simulation-only fixture used to produce this measurement. */

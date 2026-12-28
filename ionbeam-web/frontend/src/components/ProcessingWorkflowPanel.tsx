@@ -9,7 +9,7 @@ import { useAppSelector } from "../store";
 export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) {
   const { t } = useTranslation();
   const { workflowProgress, specs, instances, workflows, materials, lensLookup, stairReceipes } = useAppSelector(s => s.processing);
-  const {progress: exposureProgress, phase: exposurePhase, millingProgress, profileCaptureInterval} = useAppSelector(s => s.exposure);
+  const {progress: exposureProgress, phase: exposurePhase, millingProgress} = useAppSelector(s => s.exposure);
   const field = useAppSelector(s => s.scan.roi);
   const simulation = useAppSelector(s => s.status.defaults?.is_production === false);
   const adcHalfPeriod = useAppSelector(s => Number(s.status.defaults?.adc?.adcHalfPeriod ?? 3));
@@ -62,8 +62,8 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
       return estimateSeconds * 1000 + currentProfileCaptureMs;
     const plannedPasses = planned.reduce((sum, node) => sum + (node.exposure?.plan.passes ?? 0), 0);
     const finishedPasses = planned.reduce((sum, node) => sum + (node.exposure?.completedPasses ?? 0), 0);
-    const intervalCaptures = Math.floor(plannedPasses / profileCaptureInterval) - Math.floor(finishedPasses / profileCaptureInterval);
-    const finalCapture = finishedPasses < plannedPasses && plannedPasses % profileCaptureInterval !== 0 ? 1 : 0;
+    // Every completed pass is captured.
+    const remainingCaptures = Math.max(0, plannedPasses - finishedPasses);
     return planned.reduce((remaining, node) => {
       if (node.status !== "current" && node.status !== "upcoming") return remaining;
       const exposure = node.exposure!;
@@ -80,8 +80,8 @@ export function ProcessingWorkflowPanel({ patternKey }: { patternKey: string }) 
         ? Math.max(0, now - cycleStart)
         : exposure.currentPassExposureMs ?? 0;
       return remaining + Math.max(0, pendingPasses * cycleMs - Math.min(cycleMs, currentPassMs));
-    }, currentProfileCaptureMs + (intervalCaptures + finalCapture) * profileCaptureMs);
-  }, [exposurePhase, exposureProgress, millingProgress, now, patternKey, estimateSeconds, profileCaptureInterval]);
+    }, currentProfileCaptureMs + remainingCaptures * profileCaptureMs);
+  }, [exposurePhase, exposureProgress, millingProgress, now, patternKey, estimateSeconds]);
   const completed = nodes.filter(n => n.status === "completed").length;
   const currentNode = nodes.find(node => node.status === "current");
   const passLabel = (node: WorkflowProgress) => {

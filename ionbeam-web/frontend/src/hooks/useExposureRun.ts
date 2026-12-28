@@ -15,10 +15,10 @@ import {createProfileMissCounter, encodeProfileRaster, profileUuid, ProfileRunAb
 import { weakestMetalRatio } from "../lib/materialGrayLookup";
 import { simulationEndpointStep, type SimulationEndpointState } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
-import { createProfileGrayFilter, profileBlankLookup, type ProfileFilterDecision } from "../lib/profileGrayFilter";
+import { createMillingGrayFilter, grayFilterSupported, profileBlankLookup, type ProfileFilterDecision } from "../lib/grayLevelFilter";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileSimulation, profileCreationActive, profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
-  shouldCreateProfile, shouldCaptureProfilePass, simulationProfileStopPass, profileMillingStopPass } from "../lib/profileScope";
+  shouldCreateProfile, simulationProfileStopPass, profileMillingStopPass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
 import { ExposureStream, exposureJson } from "../lib/exposureStream";
@@ -459,9 +459,7 @@ export function useExposureRun() {
     let previousFixtureMetal: boolean | null = null;
     const adaptive = profileCreationActive(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern === selected;
     const filter = adaptive && createProfile && !replayPattern
-      ? createProfileGrayFilter(metalRatio) : null;
-    const filterState: {next: ((shape: LatticeRequest["shape"]) => ProfileFilterDecision | null) | null} = {next: null};
-    let appliedFilter: ProfileFilterDecision["action"] | undefined;
+      ? createMillingGrayFilter(metalRatio) : null;
     let previousMode: "skip" | "sputt" | "open" = "open";
     async function review(decision: ProfileFilterDecision, pass: number, signal: AbortSignal) {
       const mode = decision.action.mode;
@@ -578,14 +576,13 @@ export function useExposureRun() {
           throw new Error(t("processing.customPatterns.profileModeChanged"));
         }
       }
-      if (filter && (endpointConfig.enabled || snapshot.exposure.profileCaptureInterval !== 1))
+      if (filter && endpointConfig.enabled)
         throw new Error(t("processing.profileCreation.grayRequiresLive"));
       if (advancedMilling || filter) {
         capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
           headers: scanAuthHeaders(), signal}) as ServerDefaults;
         if (cancelled.current) return;
-        if (filter && (capabilities.profile_gray_mask !== true || typeof capabilities.is_production !== "boolean" ||
-            capabilities.is_production !== snapshot.status.defaults?.is_production))
+        if (filter && !grayFilterSupported(capabilities, snapshot.status.defaults?.is_production))
           throw new Error(t("processing.profileCreation.grayUnsupported"));
         if (filter && !scansUseHardware(capabilities.is_production, snapshot.status.sessionSimulation))
           simulationOnly.current = true;
@@ -596,7 +593,7 @@ export function useExposureRun() {
         if (replayPattern && profileKey) {
           dispatch(profileRunStarted({key: profileKey, patternKey: replayPattern}));
           dispatch(exposurePrepared([]));
-          const replayFilter = adaptive ? createProfileGrayFilter(metalRatio) : null;
+          const replayFilter = adaptive ? createMillingGrayFilter(metalRatio) : null;
           await replayProfileImages(signal, async (sample, gray, width, height) => {
             recordFixtureSample(sample);
             if (!replayFilter || !("replayIndex" in sample)) return;
@@ -605,7 +602,9 @@ export function useExposureRun() {
             const pixels = new Uint16Array(n * n);
             for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
               pixels[y*n+x] = Math.round(gray[Math.floor(y*height/n)*width + Math.floor(x*width/n)] * 65532 / 255);
-            const decision = replayFilter(sample, pixels, n, {x_start:0,y_start:0,x_end:16383,y_end:16383}, {left:0,right:1});
+            replayFilter.observe({sample, pixels, resolution: n, roi: {x_start:0,y_start:0,x_end:16383,y_end:16383},
+              strip: {left:0,right:1}, frame: null});
+            const decision = replayFilter.take();
             const pass = sample.replayIndex + 1;
             if (!decision) throw new Error(t("processing.profileCreation.grayMissing", {pass}));
             dispatch(profileFilterPreviewed({...decision.preview, pass, replay:sample.imageData, bounds: undefined}));
@@ -716,7 +715,7 @@ export function useExposureRun() {
         captureProfile = async (pass, estimatedDepthNM, correction = [0, 0], cumulativeDose = null) => {
           // Consume a decision for exactly one pass. A missed capture must
           // never reuse a previous mask or fall back to an unfiltered pass.
-          filterState.next = null;
+          filter?.discard();
           const [dx, dy] = correction;
           const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
             y_start: roi.y_start + dy, y_end: roi.y_end + dy};
@@ -728,7 +727,7 @@ export function useExposureRun() {
             const gap = profileAnalyzer ? profileAnalyzer.alignmentGap() : Promise.resolve(comparison.alignmentGap());
             profileAnalysisQueue = profileAnalysisQueue.then(async () => {
               const sample = {pass, estimatedDepthNM, cumulativeDose, ...await gap,
-                ...(appliedFilter ? {grayFilter: appliedFilter} : {})};
+                ...(filter?.applied ? {grayFilter: filter.applied} : {})};
               recent.push({sample, capture: null, metalOnset: false});
               if (recent.length > 5) recent.shift();
               if (production) await keepCapture(sample, null, {reason: "outsideRange"});
@@ -761,7 +760,7 @@ export function useExposureRun() {
             profileAnalysisQueue = profileAnalysisQueue.then(async () => {
               const gap = profileAnalyzer ? await profileAnalyzer.alignmentGap() : comparison.alignmentGap();
               const sample = {pass, estimatedDepthNM, cumulativeDose, ...gap,
-                ...(appliedFilter ? {grayFilter: appliedFilter} : {})};
+                ...(filter?.applied ? {grayFilter: filter.applied} : {})};
               recent.push({sample, capture: null, metalOnset: false});
               if (recent.length > 5) recent.shift();
               await keepCapture(sample, null, {reason: "captureFailed", detail});
@@ -803,7 +802,7 @@ export function useExposureRun() {
               measurement = comparison.alignmentGap();
             }
             const sample = {pass, estimatedDepthNM, cumulativeDose, ...measurement,
-              ...(appliedFilter ? {grayFilter: appliedFilter} : {})};
+              ...(filter?.applied ? {grayFilter: filter.applied} : {})};
             const metal = profileMetalContrast(sample, metalRatio);
             const onset = metal?.metalLike === true && previousMetal === false;
             if (metal) previousMetal = metal.metalLike;
@@ -816,12 +815,8 @@ export function useExposureRun() {
               const completed = pass > 0 && liveFrame?.key.startsWith(selected + ":") ? liveFrame : null;
               if (!sample.structure || sample.alignmentUnavailable || sample.grayLevel === null)
                 throw new Error(t("processing.profileCreation.grayMissing", {pass}));
-              filterState.next = shape => {
-                const decision = filter(sample, frame.pixels, resolution, roi, strip, completed, shape);
-                return decision && liveCapture
-                  ? {...decision, preview: {...decision.preview, replay: liveCapture.image}}
-                  : decision;
-              };
+              filter.observe({sample, pixels: frame.pixels, resolution, roi, strip, frame: completed,
+                replay: liveCapture?.image});
             }
             const measurements = recent.map(item => item.sample);
             for (const index of profileSnapshotCandidateIndices(measurements, recent.map(item => item.metalOnset))) {
@@ -1086,10 +1081,8 @@ export function useExposureRun() {
         }
         if (cancelled.current) break;
         if (reference) dispatch(millingProgressUpdated({stage: "exposing", pass}));
-        const passFilter = filterState.next?.(round[0].request.lattice!.shape);
-        filterState.next = null;
+        const passFilter = filter?.take(round[0].request.lattice!.shape);
         if (filter && !passFilter) throw new Error(t("processing.profileCreation.grayMissing", {pass: pass - 1}));
-        appliedFilter = passFilter?.action;
         if (passFilter) dispatch(profileFilterPreviewed({...passFilter.preview, pass}));
         for (const run of round) dispatch(exposurePassStarted(run.entry.node.id));
         const queues = round.map(run => ({run, requests: (cellRanges
@@ -1225,7 +1218,7 @@ export function useExposureRun() {
             dispatch(simulationEndpointStatus(`Simulation frame ${frame}; pass ${completedProfilePasses}; ${endpointState.result}.`));
             if (endpointState.result === "target") break exposureCycles;
             if (endpointState.result === "guard") throw new Error("Simulation endpoint dose guard reached without a confirmed gray boundary.");
-          } else if (shouldCaptureProfilePass(completedProfilePasses, snapshot.exposure.profileCaptureInterval, processDone))
+          } else
             await captureProfile(pass,
               profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
               alignment?.correction?.dac,

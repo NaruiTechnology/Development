@@ -210,7 +210,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     assert.equal(profileTransition(regionalTrial(true, true), 2), null);
     const {fetchProcessingPatterns, createPatternRoi, selectPattern, setPatternTechnicalNode, setStairRecipeNode} =
       await vite.ssrLoadModule("/src/store/processingSlice.ts");
-    const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm, setProfileCreation, setProfileCaptureInterval} =
+    const {profileRunStarted, profileSampleRecorded, setMillingDriftLimitUm, setProfileCreation, setProfileGrayFilter} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     const {profileSeriesKey, profileTechnologyNode} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
     const {setSelectedEquipmentId} = await vite.ssrLoadModule("/src/lib/adminActivity.ts");
@@ -246,7 +246,7 @@ test("Profile replays in simulation while other patterns expose and analyze Live
         React.createElement(ProcessingPatternsPanel, {disabled: false, imageAvailable}),
         React.createElement(ProcessingPatternCards, {disabled: false})));
     loadDefaults();
-    store.dispatch(setProfileCaptureInterval(1));
+    store.dispatch(setProfileGrayFilter(false));
     await act(async () => {
       renderer = create(renderPanel(false));
     });
@@ -621,18 +621,6 @@ test("Profile replays in simulation while other patterns expose and analyze Live
     await run();
     assert.deepEqual(requests, ["vector", "vector"], "milling with profiling off has no profile raster");
     assert.deepEqual(samples(), savedSamples);
-
-    // One baseline and the final frame when the interval spans both passes.
-    requests.length = 0;
-    await act(async () => {
-      store.dispatch(setProfileCreation(true));
-      store.dispatch(setProfileCaptureInterval(2));
-    });
-    await run();
-    assert.deepEqual(requests, ["raster:64", "vector", "vector", "raster:64"]);
-    assert.deepEqual(samples().map(sample => sample.pass), [0, 2]);
-    assert.equal(samples()[1].estimatedDepthNM, null);
-    await act(async () => store.dispatch(setProfileCaptureInterval(1)));
 
     const catalog = configuredPatterns.flatMap(entry =>
       Object.entries(entry).filter(([, spec]) => !spec.skip)

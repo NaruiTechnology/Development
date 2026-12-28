@@ -5,19 +5,19 @@ import { Provider } from "react-redux";
 import { act, create } from "react-test-renderer";
 import {createServer} from "vite";
 
-test("profile creation is opt-in for all patterns and captures the final pass", async () => {
+test("profile creation is opt-in for all patterns and the gray level filter starts enabled", async () => {
   const vite = await createServer({configFile: false, server: {middlewareMode: true, watch: null, ws: false},
     optimizeDeps: {noDiscovery: true, include: []}, appType: "custom"});
   let renderer;
   try {
-    const {shouldCreateProfile, shouldCaptureProfilePass} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
-    const {default: reducer, setProfileCreation, setProfileGrayFilter, setStartMetal, setProfileCaptureInterval, setExposureRepeat, exposurePreparing,
+    const {shouldCreateProfile} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+    const {default: reducer, setProfileCreation, setProfileGrayFilter, setStartMetal, setExposureRepeat, exposurePreparing,
       exposurePrepared, profileProgressStarted, exposurePassCompleted} =
       await vite.ssrLoadModule("/src/store/exposureSlice.ts");
     let state = reducer(undefined, {type: "init"});
     assert.equal(state.profileCreation, false);
     assert.equal(state.startMetal, 8);
-    assert.equal(state.profileCaptureInterval, 1);
+    assert.equal(state.profileGrayFilter, true);
     assert.equal(state.repeat, 1);
     state = reducer(state, setStartMetal(0));
     assert.equal(state.startMetal, 0);
@@ -31,22 +31,16 @@ test("profile creation is opt-in for all patterns and captures the final pass", 
     assert.equal(state.repeat, 2);
     state = reducer(state, setExposureRepeat(1001));
     assert.equal(state.repeat, 2);
-    assert.equal(shouldCaptureProfilePass(1, state.profileCaptureInterval, false), true);
     assert.equal(shouldCreateProfile(true, state.profileCreation, "SolidBoxModel"), false);
     state = reducer(state, setProfileCreation(true));
     for (const model of ["SolidBoxModel", "OpenBoxModel", "LineModel", "CleaningLineModel", "CircleModel", "RingModel", "FreeHandModel"])
       assert.equal(shouldCreateProfile(true, state.profileCreation, model), true, model);
     assert.equal(shouldCreateProfile(true, state.profileCreation, "StairCutModel"), true);
     assert.equal(shouldCreateProfile(false, state.profileCreation, "SolidBoxModel"), false);
-    state = reducer(state, setProfileCaptureInterval(3));
-    assert.equal(state.profileGrayFilter, false);
-    const filtered = reducer(state, setProfileGrayFilter(true));
-    assert.equal(filtered.profileCaptureInterval, 1);
-    assert.equal(reducer(filtered, setProfileCaptureInterval(2)).profileCaptureInterval, 1);
-    assert.equal(reducer(filtered, setProfileGrayFilter(false)).profileCaptureInterval, 3);
-    assert.equal(reducer(reducer(filtered, exposurePreparing()), setProfileGrayFilter(false)).profileGrayFilter, true);
-    assert.deepEqual(Array.from({length: 7}, (_, i) => i + 1).filter(pass =>
-      shouldCaptureProfilePass(pass, state.profileCaptureInterval, pass === 7)), [3, 6, 7]);
+    const bypassed = reducer(state, setProfileGrayFilter(false));
+    assert.equal(bypassed.profileGrayFilter, false);
+    assert.equal(reducer(bypassed, setProfileCreation(false)).profileGrayFilter, false, "the choice is kept");
+    assert.equal(reducer(reducer(state, exposurePreparing()), setProfileGrayFilter(false)).profileGrayFilter, true, "locked during a run");
     state = reducer(state, exposurePreparing());
     assert.equal(reducer(state, setProfileCreation(false)).profileCreation, true, "locked during a run");
     state = reducer(state, profileProgressStarted({key: "stairs", boundary: 2}));
@@ -60,8 +54,19 @@ test("profile creation is opt-in for all patterns and captures the final pass", 
     await act(async () => {
       renderer = create(React.createElement(Provider, {store}, React.createElement(PatternProfilePanel)));
     });
-    await act(async () => renderer.root.findByProps({role: "switch"}).props.onChange({target: {checked: true}}));
-    assert.equal(renderer.root.findByProps({"aria-label": "Capture every N passes"}).props.value, "1");
+    const filterSwitch = () => renderer.root.findByProps({"aria-label": "Gray level filter: Enable"});
+    const expanded = () => renderer.root.findByProps({"aria-label": "Gray level filter: Expand Controls"});
+    assert.equal(filterSwitch().props.checked, true);
+    assert.equal(expanded().props["aria-expanded"], false, "collapsed by default");
+    await act(async () => store.dispatch(exposurePreparing()));
+    assert.equal(expanded().props["aria-expanded"], false, "Start without Create profile keeps it collapsed");
+    await act(async () => store.dispatch({type: "exposure/exposureFinished", payload: {phase: "completed"}}));
+    await act(async () => store.dispatch(setProfileCreation(true)));
+    assert.equal(expanded().props["aria-expanded"], false);
+    await act(async () => store.dispatch(exposurePreparing()));
+    assert.equal(renderer.root.findByProps({"aria-label": "Gray level filter: Collapse Controls"}).props["aria-expanded"], true);
+    assert.equal(filterSwitch().props.disabled, true);
+    assert.equal(renderer.root.findAllByProps({"aria-label": "Capture every N passes"}).length, 0);
   } finally {
     if (renderer) await act(async () => renderer.unmount());
     await vite.close();

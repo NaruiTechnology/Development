@@ -1,7 +1,7 @@
 import {memo, useEffect, useRef} from "react";
 import {useTranslation} from "../i18n";
 import {ProfileGrayPreview} from "./ProfileGrayPreview";
-import type {ProfileFilterPreview} from "../lib/profileGrayFilter";
+import type {ProfileFilterPreview} from "../lib/grayLevelFilter";
 
 /** Filter preview plus a selectable strip of every preview produced this run. */
 export function FilterHistory({items, selectedPass, onSelect}: {

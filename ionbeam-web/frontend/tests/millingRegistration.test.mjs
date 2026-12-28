@@ -220,17 +220,6 @@ test("Advanced Milling starts without a reference circle and registers outside t
     await act(async () => nodeSelector.props.onChange({target: {value: "7nm"}}));
     assert.equal(store.getState().processing.instances.box.technicalNode, "7nm");
     await act(async () => createProfile.props.onChange({target: {checked: true}}));
-    const captureRow = profilePanel.findByProps({className: "pattern-profile-panel__interval"});
-    const captureInterval = captureRow.findByType("input");
-    assert.equal(captureInterval.props["aria-label"], "Capture every N passes");
-    assert.equal(captureInterval.props.value, "1");
-    assert.equal(captureRow.findByProps({className: "help-btn"}).props["aria-haspopup"], "dialog");
-    await act(async () => captureRow.findByProps({"aria-label": "Increase value"}).props.onClick());
-    assert.equal(store.getState().exposure.profileCaptureInterval, 2);
-    await act(async () => captureInterval.props.onChange({target: {value: "0"}}));
-    await act(async () => captureInterval.props.onBlur());
-    assert.equal(captureInterval.props.value, "2");
-    await act(async () => captureInterval.props.onChange({target: {value: "1"}}));
     await act(async () => savedPatternsToggle.props.onClick());
     const driftLimit = () => panel().findByProps({
       className: "milling-registration-panel__row milling-registration-panel__buffer",

@@ -9,7 +9,7 @@ import {createServer} from "vite";
 const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
 
 /** Drives the real exposure hook against a scripted instrument and database, IsProduction=true. */
-async function productionRun({shortFrames = [], failWrite, interval = 1} = {}) {
+async function productionRun({shortFrames = [], failWrite, grayFilter = false} = {}) {
   const previous = {window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch};
   const storage = new Map([["ionbeam:selectedEquipmentId", "7"],
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({id: 7, region: "Test region"})],
@@ -81,7 +81,7 @@ async function productionRun({shortFrames = [], failWrite, interval = 1} = {}) {
     store.dispatch(scan.updateRaster({resolution: 16}));
     store.dispatch(exposure.setExposureMode("milling"));
     store.dispatch(exposure.setProfileCreation(true));
-    store.dispatch(exposure.setProfileCaptureInterval(interval));
+    store.dispatch(exposure.setProfileGrayFilter(grayFilter));
     let controls;
     function Harness() { controls = useExposureRun(); return null; }
     await act(async () => { renderer = create(React.createElement(Provider, {store}, React.createElement(Harness))); });
@@ -134,11 +134,10 @@ test("a complete capture resets the count and the baseline never counts", async 
   assert.equal(state.profileFailure, null);
 });
 
-test("passes skipped by the capture interval neither count nor reset", async () => {
-  const {state, exposures} = await productionRun({interval: 2, shortFrames: [1, 2, 3]});
-  assert.equal(state.phase, "error");
-  assert.equal(exposures, 6);
-  assert.deepEqual(state.profileFailure.misses.map(miss => miss.pass), [2, 4, 6]);
+test("the gray level filter switch decides whether the service must support gray masks", async () => {
+  const {state, exposures} = await productionRun({grayFilter: true});
+  assert.match(state.error, /cannot confirm profile gray filtering/);
+  assert.equal(exposures, 0);
 });
 
 test("a failed dataset write stops the run immediately", async () => {

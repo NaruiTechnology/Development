@@ -138,8 +138,3 @@ export function profilePointReached(live: readonly ProfileSample[], point: Profi
   if (point && "replayIndex" in point && "replayIndex" in latest) return latest.replayIndex >= point.replayIndex;
   return live.length - 1 >= pointIndex;
 }
-
-/** Always capture the final completed pass, even when it is between intervals. */
-export function shouldCaptureProfilePass(completed: number, interval: number, final: boolean): boolean {
-  return final || (Number.isInteger(interval) && interval > 0 && completed % interval === 0);
-}
