@@ -2,7 +2,7 @@ import {useEffect, useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
 import { profileCreationActive } from "../lib/profileScope";
-import { profileFilterPreviewSelected, exposureBusy, setProfileCaptureInterval, setProfileCreation, setProfileGrayFilter } from "../store/exposureSlice";
+import { profileFilterPreviewSelected, exposureBusy, setProfileCaptureInterval, setMillingImageRecognition, setProfileCreation, setProfileGrayFilter } from "../store/exposureSlice";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { HelpPopover } from "./HelpPopover";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -23,6 +23,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
       s.processing.specs.find(spec => spec.key === PROFILE_PATTERN_KEY);
   });
   const driftLimit = useAppSelector(s => s.exposure.millingDriftLimitUm);
+  const driftCompensation = useAppSelector(s => s.exposure.millingImageRecognition);
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = profileSaving || exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation;
@@ -70,6 +71,13 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
             <li>{t("processing.advanced.helpCorrection", {limit: driftLimit})}</li>
           </ol>
         </HelpPopover>
+        <label className="checkbox vacuum-switch app-switch pattern-card__enable pattern-profile-panel__recognition-enable">
+          <input type="checkbox" role="switch" aria-label={`${t("processing.imageRecognition")}: ${t("processing.enable")}`}
+            checked={driftCompensation} disabled={locked}
+            onChange={event => dispatch(setMillingImageRecognition(event.target.checked))} />
+          <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+          <span>{t("processing.enable")}</span>
+        </label>
         <button type="button" className="pattern-profile-panel__recognition-chevron-button"
           aria-expanded={recognitionExpanded}
           aria-label={t(recognitionExpanded ? "controls.collapse" : "controls.expand")}

@@ -411,6 +411,8 @@ export function useExposureRun() {
       ? Math.min(1000, Math.max(1, snapshot.exposure.repeat)) : 1;
     const milling = snapshot.exposure.mode === "milling";
     const advancedMilling = milling && registerMilling;
+    // Switched off: mill at the drawn coordinates, without reference capture or matching.
+    const driftCompensation = advancedMilling && snapshot.exposure.millingImageRecognition;
     const simulationConfigured = snapshot.status.defaults?.is_production === false;
     const activePattern = snapshot.processing.activeKey;
     const selected = activePattern && snapshot.processing.instances[activePattern]?.enabled
@@ -445,7 +447,7 @@ export function useExposureRun() {
     simulationOnly.current = simulationStopPass !== undefined;
     dispatch(exposurePreparing());
     if (profileKey) dispatch(setProfileExpanded(profilePattern));
-    if (advancedMilling && !replayPattern) dispatch(millingProgressStarted());
+    if (driftCompensation && !replayPattern) dispatch(millingProgressStarted());
     dispatch(clearExposureViewFrames());
     let profileAnalyzer: ReturnType<typeof createProfileAnalyzer> = null;
     let profileAnalysisQueue = Promise.resolve();
@@ -627,9 +629,9 @@ export function useExposureRun() {
       const field = snapshot.scan.roi;
       const limitUm = snapshot.exposure.millingDriftLimitUm;
       const selectedRoi = selected ? snapshot.processing.instances[selected]?.roi : null;
-      const registrationBounds = advancedMilling && selectedRoi
+      const registrationBounds = driftCompensation && selectedRoi
         ? millingRegistrationBounds(selectedRoi, field, limitUm) : null;
-      if (advancedMilling && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
+      if (driftCompensation && !registrationBounds) throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
       let captureProfile: ((pass: number, estimatedDepthNM: number | null, correction?: [number, number], cumulativeDose?: number | null) => Promise<void>) | undefined;
       if (milling && selectedRoi && selected && profileKey) {
         const patternBoundsForCapture = registrationBounds ?? patternBounds(selectedRoi);
@@ -856,7 +858,7 @@ export function useExposureRun() {
           cache: "no-store", headers: scanAuthHeaders(), signal: auth.current?.signal,
         })).exposure_cell_ranges === true;
       if (cancelled.current) return;
-      if (advancedMilling && capabilities) {
+      if (driftCompensation && capabilities) {
         const options = millingRegistrationOptions(capabilities);
         if (!options.length) throw new Error(t("processing.advanced.serviceError"));
         if (registrationResolution === undefined || !options.includes(registrationResolution))
@@ -928,7 +930,7 @@ export function useExposureRun() {
       if (!Number.isSafeInteger(runRepeatCount) || runRepeatCount > 1000)
         throw new Error("The saved profile target exceeds the supported exposure pass limit.");
       const totalPasses = stopPass === undefined ? plannedPasses : Math.min(stopPass, plannedPasses * runRepeatCount);
-      if (advancedMilling && registrationResolution !== undefined) {
+      if (driftCompensation && registrationResolution !== undefined) {
         if (!plannedEntries.every(e => latticeFitsWithOffset(e.request.lattice!, [0, 0])))
           throw new Error(t("processing.advanced.geometryError", {limit: limitUm}));
         if (!mask) throw new Error(t(referenceSelection ? "processing.advanced.referenceSelectionInvalid" : "processing.advanced.noReference"));

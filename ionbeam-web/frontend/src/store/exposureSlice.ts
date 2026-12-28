@@ -65,6 +65,8 @@ export interface ExposureState {
   millingChangeThresholdPercent: number;
   millingRegistrationResolution: number | null;
   millingDriftLimitUm: number;
+  /** Use image recognition to compensate pattern drift during Advanced Milling. */
+  millingImageRecognition: boolean;
   millingReferenceSelection: {x: number; y: number; radius: number; canvas?: {x: number; y: number; radius: number}} | null;
   millingReferenceSelectionActive: boolean;
   advancedMillingContext: boolean;
@@ -105,7 +107,7 @@ const initialState: ExposureState = {
   profileSaving: false,
   simulationEndpoint: {enabled: false, targetFrame: 7, passesPerFrame: 2, extraPasses: 0, status: ""},
   mode: "milling", profileCreation: false, profileGrayFilter: false, profileTraining: false, ratings: [], profileFilterHistory: [], startMetal: 8, profileCaptureInterval: 1, millingChangeThresholdPercent: 50, parallel: false, repeat: 1, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
-  millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
+  millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingImageRecognition: true, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
   profileSeries: {}, profileExpandedKey: null, profileImageReview: null, profileFailure: null, profileGates: {}, profileSaveActions: {}, recessLocks: {}, profileProgress: null, profileHighlight: null,
@@ -140,6 +142,11 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   setMillingDriftLimitUm(s, a: PayloadAction<number>) {
     if (!exposureBusy(s.phase) && Number.isFinite(a.payload) && a.payload >= 0)
       s.millingDriftLimitUm = a.payload;
+  },
+  setMillingImageRecognition(s, a: PayloadAction<boolean>) {
+    if (exposureBusy(s.phase)) return;
+    s.millingImageRecognition = a.payload;
+    if (!a.payload) s.millingReferenceSelectionActive = false;
   },
   setMillingReferenceSelectionActive(s, a: PayloadAction<boolean>) {
     if (!exposureBusy(s.phase)) s.millingReferenceSelectionActive = a.payload;
@@ -452,7 +459,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterHistoryCleared, profileRunCachesCleared, profileFilterPreviewSelected, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterHistoryCleared, profileRunCachesCleared, profileFilterPreviewSelected, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingImageRecognition, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, continueProfileReview, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

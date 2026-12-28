@@ -9853,6 +9853,8 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   text-transform: uppercase;
   cursor: pointer;
 }
+.pattern-profile-panel__recognition-enable { margin-inline-start: auto; font-size: 12px; }
+.pattern-profile-panel__recognition-enable + .pattern-profile-panel__recognition-chevron-button { margin-inline-start: 0; }
 .pattern-profile-panel__recognition-toggle:hover {
   color: var(--c-text);
   background: rgb(95 184 255 / 5%);

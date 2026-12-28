@@ -111,10 +111,11 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
   const preferredResolution = useAppSelector(s => s.exposure.millingRegistrationResolution);
   const advancedMilling = tableTab === "custom" && exposureMode === "milling";
   const replayingProfile = useAppSelector(s => profileReplayPatternKey(s, advancedMilling) !== null);
+  const driftCompensation = useAppSelector(s => s.exposure.millingImageRecognition) && advancedMilling;
   const registrationResolutions = millingRegistrationOptions(defaults);
   const registrationResolution = millingRegistrationSelection(registrationResolutions, preferredResolution);
   const [invalidDriftLimit, setInvalidDriftLimit] = useState(false);
-  const driftLimitInvalid = advancedMilling && invalidDriftLimit;
+  const driftLimitInvalid = driftCompensation && invalidDriftLimit;
 
   useEffect(() => {
     if (!advancedMilling) setInvalidDriftLimit(false);
@@ -148,7 +149,7 @@ export function ProcessingPatternsPanel({ disabled, exposureDisabled = disabled,
           <p className={`patterns-card__status${status === "error" ? " patterns-card__status--error" : ""}`}>{messages.join("\n")}</p>
         )}
         <ExposureControls advancedMilling={advancedMilling} imageAvailable={imageAvailable}
-          registrationUnavailable={advancedMilling && registrationResolution === undefined}
+          registrationUnavailable={driftCompensation && registrationResolution === undefined}
           driftLimitInvalid={driftLimitInvalid}
           disabled={controlsDisabled} />
       </PatternTableCustom>

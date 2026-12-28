@@ -118,7 +118,8 @@ export function MillingRegistrationPanel({ resolutions, resolution, driftLimitIn
   const limit = useAppSelector(s => s.exposure.millingDriftLimitUm);
   const exposureLocked = useAppSelector(s => exposureBusy(s.exposure.phase) || s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning");
   const { scanBusy, otherBusy } = useExposureScanLocks();
-  const disabled = exposureLocked || scanBusy || otherBusy;
+  const enabled = useAppSelector(s => s.exposure.millingImageRecognition);
+  const disabled = !enabled || exposureLocked || scanBusy || otherBusy;
   return <div className="milling-registration-panel">
     <label className="milling-registration-panel__row">
       <span>{t("processing.advanced.resolution")}</span>
@@ -210,7 +211,8 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
   const exposureUnavailable = registrationUnavailable || driftLimitInvalid || patterns.status !== "ready" ||
     !patterns.lensLookup || !enabled || imageRequired;
   const field = useAppSelector(s => s.scan.roi);
-  const spec = advancedMilling && !replayingProfile && !driftLimitInvalid ? enabled : undefined;
+  // The drift margin only constrains the ROI while drift compensation is on.
+  const spec = advancedMilling && state.millingImageRecognition && !replayingProfile && !driftLimitInvalid ? enabled : undefined;
   const instance = spec && patterns.instances[spec.key];
   const roi = instance?.roi;
   const limit = state.millingDriftLimitUm;
