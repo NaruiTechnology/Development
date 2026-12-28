@@ -546,8 +546,6 @@ class VectorRequest(BaseModel):
         if (self.feedback_mode is VectorFeedbackMode.profile_gray_mask) != (self.profile_gray_mask is not None):
             raise ValueError("profile_gray_mask requires its matching feedback mode and raster")
         if self.profile_gray_mask is not None:
-            if not self.simulation_only:
-                raise ValueError("Profile gray masks require simulation_only")
             if (self.lattice is None or self.lattice.passes != 1 or self.continuous or
                     self.frames not in (None, 1) or self.points is not None or self.parallel_rois or
                     self.gray_level_range is None or self.gray_level_skipped is None):

@@ -169,7 +169,9 @@ def test_profile_gray_blanking_is_complementary_and_precedes_drift():
 
 
 def test_profile_gray_rejects_uncovered_or_stale_masks():
-    for field, value in (("simulation_only", False), ("feedback_mode", "standard"), ("gray_level_range", None),
+    # Masked lattice commands are valid in production as well as simulation.
+    VectorRequest(**{**_filtered_payload(), "simulation_only": False})
+    for field, value in (("feedback_mode", "standard"), ("gray_level_range", None),
                          ("gray_level_skipped", None), ("profile_gray_mask", None), ("continuous", True)):
         with pytest.raises(ValidationError):
             VectorRequest(**{**_filtered_payload(), field: value})

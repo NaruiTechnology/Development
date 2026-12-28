@@ -17,7 +17,7 @@ import { simulationEndpointStep, type SimulationEndpointState } from "../lib/pro
 import { profileTestEnabled } from "../lib/profileTestSetting";
 import { createProfileGrayFilter, profileBlankLookup, type ProfileFilterDecision } from "../lib/profileGrayFilter";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
-import { profileSimulation, profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
+import { profileSimulation, profileCreationActive, profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
   shouldCreateProfile, shouldCaptureProfilePass, simulationProfileStopPass, profileMillingStopPass } from "../lib/profileScope";
 import { patternBounds } from "../lib/processingPatterns";
 import { DAC_MAX, worldSelectionToDacROI } from "../lib/roiDac";
@@ -455,8 +455,7 @@ export function useExposureRun() {
     const persistedFixtureFrames = new Set<string>();
     const metalRatio = weakestMetalRatio(snapshot.processing.materials) ?? DEFAULT_METAL_RATIO;
     let previousFixtureMetal: boolean | null = null;
-    const adaptive = profileSimulation(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern ===
-      (snapshot.processing.activeKey ?? snapshot.exposure.profileExpandedKey);
+    const adaptive = profileCreationActive(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern === selected;
     const filter = adaptive && createProfile && !replayPattern
       ? createProfileGrayFilter(metalRatio) : null;
     const filterState: {next: ((shape: LatticeRequest["shape"]) => ProfileFilterDecision | null) | null} = {next: null};
@@ -583,7 +582,7 @@ export function useExposureRun() {
         capabilities = await exposureJson(apiUrl("/api/defaults"), {cache: "no-store",
           headers: scanAuthHeaders(), signal}) as ServerDefaults;
         if (cancelled.current) return;
-        if (filter && (capabilities.simulation_only_guard !== true || capabilities.profile_gray_mask !== true || typeof capabilities.is_production !== "boolean" ||
+        if (filter && (capabilities.profile_gray_mask !== true || typeof capabilities.is_production !== "boolean" ||
             capabilities.is_production !== snapshot.status.defaults?.is_production))
           throw new Error(t("processing.profileCreation.grayUnsupported"));
         if (filter && !scansUseHardware(capabilities.is_production, snapshot.status.sessionSimulation))
@@ -1129,7 +1128,8 @@ export function useExposureRun() {
               feedbackLookup = getFeedbackLookup(lattice, frame);
           }
           const segmentStarted = performance.now();
-          await runRequest({...sourceRequest, ...passFilter?.request, lattice, preview: true}, undefined, queue.run.entry.node.id,
+          const runFilter = queue.run.entry.node.id === profilePattern ? passFilter?.request : undefined;
+          await runRequest({...sourceRequest, ...runFilter, lattice, preview: true}, undefined, queue.run.entry.node.id,
             undefined, undefined, feedbackLookup);
           dispatch(exposureSegmentTimed({id: queue.run.entry.node.id, elapsedMs: performance.now() - segmentStarted}));
           if (alignment && correction && !correction.applied) {

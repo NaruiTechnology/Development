@@ -18,8 +18,17 @@ export function profileReplayPatternKey({ processing, exposure, settings, status
 
 export function profileSimulation({processing, exposure, status}: Pick<RootState, "processing" | "exposure" | "status">) {
   const key = processing.activeKey ?? exposure.profileExpandedKey;
-  return Boolean(key && processing.instances[key]?.typeKey === PROFILE_PATTERN_KEY && exposure.profileCreation &&
+  return Boolean(key && processing.instances[key]?.roi && exposure.profileCreation &&
     !scansUseHardware(status.defaults?.is_production, status.sessionSimulation ?? status.defaults?.simulation));
+}
+
+/** Create profile applies to the selected ROI in either simulation or production. */
+export function profileCreationActive({processing, exposure}: Pick<RootState, "processing" | "exposure">) {
+  const active = processing.activeKey ? processing.instances[processing.activeKey] : undefined;
+  const key = active?.enabled && active.roi
+    ? processing.activeKey
+    : processing.specs.find(spec => processing.instances[spec.key]?.enabled && processing.instances[spec.key]?.roi)?.key;
+  return Boolean(key && exposure.profileCreation);
 }
 
 export function profileTechnologyNode(pattern: PatternInstance | undefined): string | null {

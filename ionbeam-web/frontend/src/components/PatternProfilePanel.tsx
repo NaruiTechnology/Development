@@ -1,7 +1,7 @@
 import {useEffect, useState, type ReactNode} from "react";
 import { useTranslation } from "../i18n";
 import { useAppDispatch, useAppSelector } from "../store";
-import { profileSimulation } from "../lib/profileScope";
+import { profileCreationActive } from "../lib/profileScope";
 import { profileFilterPreviewSelected, exposureBusy, setProfileCaptureInterval, setProfileCreation, setProfileGrayFilter } from "../store/exposureSlice";
 import { PROFILE_PATTERN_KEY } from "../lib/processingPatterns";
 import { HelpPopover } from "./HelpPopover";
@@ -26,7 +26,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const stairCut = selectedPattern?.model === "StairCutModel";
   const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation;
-  const visible = useAppSelector(profileSimulation);
+  const visible = useAppSelector(profileCreationActive);
   useEffect(() => {
     if (!visible && !locked && profileGrayFilter) dispatch(setProfileGrayFilter(false));
     if (visible && createProfile && !locked && !profileGrayFilter) dispatch(setProfileGrayFilter(true));
