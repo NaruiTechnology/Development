@@ -7,8 +7,9 @@ import { apiUrl } from "../lib/backendUrl";
 import { useTranslation } from "../i18n";
 import { TECHNICAL_NODES, type TechnicalNode } from "../lib/technicalNodeDefaults";
 import { useAppDispatch, useAppSelector } from "../store";
-import { setProfileExpanded } from "../store/exposureSlice";
+import { profileRunCachesCleared, setProfileExpanded } from "../store/exposureSlice";
 import { setPatternTechnicalNode } from "../store/processingSlice";
+import { clearSavedProfileCache } from "../lib/savedProfileLoader";
 
 export function PatternTechnologyNode({ patternKey, disabled }: {
   patternKey: string | null;
@@ -64,6 +65,8 @@ export function PatternTechnologyNode({ patternKey, disabled }: {
     <select className="select" data-profile={!!node && hasProfile(node)} id={id} value={node ?? ""} disabled={disabled || !node}
       onChange={event => {
         if (!patternKey) return;
+        dispatch(profileRunCachesCleared());
+        clearSavedProfileCache();
         dispatch(setPatternTechnicalNode({ key: patternKey, nodeName: event.target.value as TechnicalNode }));
         // The chart owns the saved-profile read. Mount it even before an ROI is drawn.
         if (!hasActiveRoi) dispatch(setProfileExpanded(patternKey));

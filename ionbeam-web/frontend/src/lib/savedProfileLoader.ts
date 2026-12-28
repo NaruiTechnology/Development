@@ -7,6 +7,11 @@ const REMEMBERED_PLOTS = 8;
 /** Last plot read per scope endpoint. A reload of an unchanged plot reuses the same series object. */
 const remembered = new Map<string, {version: string; series: ProfileSeries}>();
 
+/** Drop the per-tab saved JSON cache after its Tech Node scope changes. */
+export function clearSavedProfileCache() {
+  remembered.clear();
+}
+
 type Pending = {resolve: (result: SavedProfileResponse) => void; reject: (error: unknown) => void};
 let shared: {worker: Worker; pending: Map<number, Pending>} | null = null;
 let nextId = 0;

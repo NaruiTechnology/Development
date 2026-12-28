@@ -16,7 +16,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   const [recognitionOpen, setRecognitionOpen] = useState(false);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, profileCaptureInterval, phase, viewPhase } = useAppSelector(s => s.exposure);
+  const { profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, profileCaptureInterval, profileSaving, phase, viewPhase } = useAppSelector(s => s.exposure);
   const selectedPattern = useAppSelector(s => {
     const key = s.processing.activeKey ?? s.exposure.profileExpandedKey ?? PROFILE_PATTERN_KEY;
     return s.processing.specs.find(spec => spec.key === key) ??
@@ -24,7 +24,7 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
   });
   const driftLimit = useAppSelector(s => s.exposure.millingDriftLimitUm);
   const stairCut = selectedPattern?.model === "StairCutModel";
-  const locked = exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
+  const locked = profileSaving || exposureBusy(phase) || viewPhase === "queued" || viewPhase === "scanning";
   const createProfile = profileCreation;
   const visible = useAppSelector(profileCreationActive);
   useEffect(() => {
@@ -81,8 +81,8 @@ export function PatternProfilePanel({ children, liveViewPanel, imageRecognition,
       {(imageRecognitionOpen ?? recognitionOpen) && <div className="pattern-profile-panel__recognition-body">{imageRecognition}</div>}
     </section>}
     {liveViewPanel}
-    {visible && profileFilterPreview &&
-      <FilterHistory items={profileFilterHistory} selectedPass={profileFilterPreview.pass}
+    {profileFilterHistory.length > 0 &&
+      <FilterHistory items={profileFilterHistory} selectedPass={profileFilterPreview?.pass}
         onSelect={pass => dispatch(profileFilterPreviewSelected(pass))} />}
     {createProfile && <div className="pattern-profile-panel__interval">
       <span>{intervalLabel}</span>

@@ -208,6 +208,27 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     if (index >= 0) s.profileFilterHistory[index] = a.payload;
     else s.profileFilterHistory.push(a.payload);
   },
+  profileFilterHistoryCleared(s) {
+    s.profileFilterPreview = undefined;
+    s.profileFilterHistory = [];
+  },
+  profileRunCachesCleared(s) {
+    s.profileSeries = {};
+    s.profileGates = {};
+    s.profileSaveActions = {};
+    s.profileImageReview = null;
+    s.profileFailure = null;
+    s.profileProgress = null;
+    s.profileHighlight = null;
+    s.profileFilterPreview = undefined;
+    s.profileFilterHistory = [];
+    s.ratings = [];
+    s.profileTraining = false;
+    s.profileGrayFilter = false;
+    if (s.unfilteredCaptureInterval !== undefined) s.profileCaptureInterval = s.unfilteredCaptureInterval;
+    s.unfilteredCaptureInterval = undefined;
+    s.reviewPass = undefined;
+  },
   profileFilterPreviewSelected(s, a: PayloadAction<number>) {
     const selected = s.profileFilterHistory.find(item => item.pass === a.payload);
     if (selected) s.profileFilterPreview = selected;
@@ -431,7 +452,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterPreviewSelected, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterHistoryCleared, profileRunCachesCleared, profileFilterPreviewSelected, setStartMetal, setProfileCaptureInterval, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, continueProfileReview, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,
