@@ -1,3 +1,3 @@
-/** Gray level filter for milling during layer profile creation. */
+/** Gray level filter for layer profile creation and pattern exposure. */
 export * from "./filter";
 export * from "./millingSession";

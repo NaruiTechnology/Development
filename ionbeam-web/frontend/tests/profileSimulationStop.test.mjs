@@ -91,6 +91,11 @@ test("simulated Profile finishes at the selected pass limit across repeated expo
       });
     });
     await act(async () => run.start());
+    assert.match(store.getState().exposure.error, /cannot confirm profile gray filtering/);
+    assert.equal(vectors, 0, "a bound node requires mask support by default");
+    // This vector-only simulator can still run the selected target with filtering switched off.
+    store.dispatch(exposure.setProfileGrayFilter(false));
+    await act(async () => run.start());
     const result = store.getState().exposure;
     assert.equal(result.phase, "completed", result.error);
     assert.equal(vectors, 8);

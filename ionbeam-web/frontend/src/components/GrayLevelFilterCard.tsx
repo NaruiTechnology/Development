@@ -5,7 +5,7 @@ import {profileFilterPreviewSelected, setProfileGrayFilter} from "../store/expos
 import {FilterHistory} from "./FilterHistory";
 import {HelpPopover} from "./HelpPopover";
 
-/** Filter switch and mask wedges. Collapsed until a layer profile run starts. */
+/** Filter switch and mask wedges. Collapsed until a filtered run starts. */
 export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const {t} = useTranslation();
   const dispatch = useAppDispatch();
@@ -14,8 +14,8 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const [open, setOpen] = useState(false);
   // Start moves the run into "preparing".
   useEffect(() => {
-    if (phase === "preparing" && profileCreation) setOpen(true);
-  }, [phase, profileCreation]);
+    if (phase === "preparing" && profileCreation || (phase === "running" && profileFilterHistory.length === 1)) setOpen(true);
+  }, [phase, profileCreation, profileFilterHistory.length]);
   const title = t("processing.profileCreation.grayCard");
   const helpLabel = t("processing.profileCreation.grayHelpLabel");
   const toggle = () => setOpen(value => !value);

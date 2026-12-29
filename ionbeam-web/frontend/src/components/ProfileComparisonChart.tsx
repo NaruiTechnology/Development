@@ -290,6 +290,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const liveSeries = useAppSelector(s => s.exposure.profileSeries[scopeKey]);
   const simulationEndpoint = useAppSelector(s => s.exposure.simulationEndpoint);
   const startMetal = useAppSelector(s => s.exposure.startMetal);
+  const filterEnabled = useAppSelector(s => s.exposure.profileGrayFilter);
   const profileCreation = useAppSelector(s => s.exposure.profileCreation);
   const millingMode = useAppSelector(s => s.exposure.mode === "milling");
   const simulatedProfile = useAppSelector(s => !s.exposure.profileCreation &&
@@ -1930,10 +1931,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
             }} />
         </label>
         </div>
-        {!profileCreation && millingMode && hardware && grayFiltered && <small role="status">
+        {!profileCreation && millingMode && hardware && grayFiltered && !filterEnabled && <small role="status">
           {t("processing.profileCreation.grayTarget")}
         </small>}
-        {!profileCreation && millingMode && !(hardware && grayFiltered) && stopPass !== undefined && <small role="status" className="profile-gray__stop">
+        {!profileCreation && millingMode && !(hardware && grayFiltered && !filterEnabled) && stopPass !== undefined && <small role="status" className="profile-gray__stop">
           {t(completed && cursorPass === stopPass
             ? "processing.customPatterns.profileStoppedAt" : "processing.customPatterns.profileStopAt",
             {pass: stopPass, boundary: targetPass ?? stopPass,

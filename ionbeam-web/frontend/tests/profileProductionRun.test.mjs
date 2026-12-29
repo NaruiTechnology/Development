@@ -9,7 +9,7 @@ import {createServer} from "vite";
 const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
 
 /** Drives the real exposure hook against a scripted instrument and database, IsProduction=true. */
-async function productionRun({shortFrames = [], failWrite, grayFilter = false} = {}) {
+async function productionRun({shortFrames = [], failWrite, grayFilter = false, createProfile = true, bound = false, supported = false, filteredTarget = false} = {}) {
   const previous = {window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch};
   const storage = new Map([["ionbeam:selectedEquipmentId", "7"],
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({id: 7, region: "Test region"})],
@@ -21,10 +21,17 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false} =
     dispatchEvent: event => { event.detail?.reply?.({image: "data:image/png;base64,TElWRQ==", width: 4, height: 4,
       bounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}, displayBounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}}); return true; }};
   storage.set("ionbeam:selectedEquipmentId", "7");
-  const frames = [], events = [];
+  const frames = [], events = [], requests = [], writes = [];
   let captures = 0, store, feedbackLookup;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if (url.includes("profile-history") && init?.method && init.method !== "GET") writes.push(url);
+    if (url.endsWith("/defaults") && supported)
+      return Response.json({is_production: true, profile_gray_mask: true, exposure_cell_ranges: true});
+    if (url.includes("/profile-history?") && !createProfile) {
+      assert.equal(new URL(url, "http://example.test").searchParams.get("technologyNode"), "7nm");
+      return Response.json({document: bound ? {patternKey: "other", samples: [{pass: 0, grayLevel: 30}]} : null});
+    }
     if (url.includes("current-account")) return Response.json({ok: true, registered: true, user: {is_active: true, role: 5}});
     if (url.endsWith("/profile-history/frames")) {
       const body = JSON.parse(init.body);
@@ -46,8 +53,17 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false} =
           const short = shortFrames.includes(captures++);
           events.push("capture");
           const samples = request.resolution ** 2 - (short ? 1 : 0);
-          this.onmessage?.({data: new Uint8Array(samples * 2).fill(0x70).buffer});
+          const pixels = new Uint8Array(samples * 2).fill(0x70);
+          if (supported) {
+            for (let i = 0; i < samples; i++) {
+              const x = i % request.resolution;
+              const level = x < 3 || x >= 13 ? 250 : captures > 1 && x < 7 ? 200 : 20;
+              pixels[2*i] = pixels[2*i+1] = level;
+            }
+          }
+          this.onmessage?.({data: pixels.buffer});
         } else {
+          requests.push(request);
           events.push("expose");
           const frame = store.getState().image.millingFrame;
           const {coordinates} = feedbackLookup(request.lattice, frame.projection, frame.bounds, frame.resolution);
@@ -77,11 +93,16 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false} =
         name, label: name, type: typeof value === "string" ? "choice" : "float", default: value,
         choices: typeof value === "string" ? [value] : []}))}], lensLookup}, "session"));
     store.dispatch(processing.setPatternRoi({key: "box", roi: {x_start: 0.4, x_end: 0.6, y_start: 0.4, y_end: 0.6}}));
-    store.dispatch(processing.setPatternTechnicalNode({key: "box", technicalNode: "7nm"}));
+    store.dispatch(processing.setPatternTechnicalNode({key: "box", nodeName: "7nm"}));
     store.dispatch(scan.updateRaster({resolution: 16}));
     store.dispatch(exposure.setExposureMode("milling"));
-    store.dispatch(exposure.setProfileCreation(true));
+    store.dispatch(exposure.setProfileCreation(createProfile));
     store.dispatch(exposure.setProfileGrayFilter(grayFilter));
+    if (filteredTarget) {
+      const {profileSeriesKey} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
+      store.dispatch(exposure.profileGatePublished({key: profileSeriesKey("box", "7nm"),
+        gate: {status: "available", transitions: [], grayFiltered: true, stopPass: 3}}));
+    }
     let controls;
     function Harness() { controls = useExposureRun(); return null; }
     await act(async () => { renderer = create(React.createElement(Provider, {store}, React.createElement(Harness))); });
@@ -93,7 +114,7 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false} =
     await act(async () => { dialog = create(React.createElement(Provider, {store}, React.createElement(ProfileFailureDialog))); });
     const markup = JSON.stringify(dialog.toJSON());
     await act(async () => dialog.unmount());
-    return {markup, state, samples: series?.samples ?? [], frames, events,
+    return {markup, state, requests, writes, samples: series?.samples ?? [], frames, events,
       exposures: events.filter(event => event === "expose").length};
   } finally {
     await act(async () => renderer?.unmount());
@@ -156,4 +177,45 @@ test("a failed baseline write stops the run before any milling", async () => {
   const {state, exposures} = await productionRun({failWrite: 0});
   assert.equal(state.phase, "error");
   assert.equal(exposures, 0);
+});
+
+test("a saved TECH NODE profile enables live masks on regular lattice passes without writing profile data", async () => {
+  const {state, requests, events, writes} = await productionRun({
+    createProfile: false, grayFilter: true, bound: true, supported: true});
+  assert.equal(state.phase, "completed", state.error ?? undefined);
+  assert.deepEqual(events, requests.flatMap(() => ["capture", "expose"]));
+  assert.equal(state.profileFilterHistory.length, requests.length);
+  assert.equal(requests[0].feedback_mode, "standard");
+  assert.ok(requests.some(request => request.feedback_mode === "profile_gray_mask" && request.profile_gray_mask));
+  assert.deepEqual(writes, []);
+  assert.deepEqual(state.profileSeries, {});
+});
+
+test("regular exposure bypasses capture when switched off or unbound", async () => {
+  for (const bound of [true, false]) {
+    const {state, events, requests} = await productionRun({createProfile: false, bound, grayFilter: !bound});
+    assert.equal(state.phase, "completed", state.error ?? undefined);
+    assert.ok(requests.length && requests.every(request => !request.profile_gray_mask));
+    assert.ok(!events.includes("capture"));
+  }
+});
+
+test("a missing regular filter capture stops before another lattice pass", async () => {
+  const {state, exposures, writes} = await productionRun({
+    createProfile: false, grayFilter: true, bound: true, supported: true, shortFrames: [1]});
+  assert.equal(state.phase, "error");
+  assert.equal(exposures, 1);
+  assert.deepEqual(writes, []);
+});
+
+test("a filtered hardware target requires the filter and stops at the selected pass", async () => {
+  const options = {createProfile: false, filteredTarget: true, supported: true};
+  const off = await productionRun(options);
+  assert.match(off.state.error, /unfiltered hardware milling target/);
+  assert.deepEqual(off.events, []);
+  const on = await productionRun({...options, grayFilter: true});
+  assert.equal(on.state.phase, "completed", on.state.error ?? undefined);
+  assert.equal(on.exposures, 3);
+  assert.equal(on.state.profileFilterHistory.length, 3);
+  assert.deepEqual(on.writes, []);
 });
