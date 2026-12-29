@@ -1,3 +1,5 @@
+import {createProfileGuard, guardSettings} from "../lib/profileGuard";
+import {guardUpdated, guardPaused} from "../store/exposureSlice";
 import { MillingSpotChanges } from "../lib/millingChange";
 import { millingHistoryStorage } from "../lib/millingHistoryStore";
 import { millingFeedbackLookup, millingPreviewResolution, millingPreviewGeometry, type MillingFeedbackLookup } from "../lib/millingLiveView";
@@ -162,7 +164,7 @@ export function useExposureRun() {
     });
   }
   function resume() {
-    if (store.getState().exposure.reviewPass !== undefined || viewResumeLocked.current || store.getState().exposure.phase !== "paused") return;
+    if (store.getState().exposure.guardPause || store.getState().exposure.reviewPass !== undefined || viewResumeLocked.current || store.getState().exposure.phase !== "paused") return;
     dispatch(exposureResumed());
     resumeWaiter.current?.();
   }
@@ -265,7 +267,7 @@ export function useExposureRun() {
 
   async function view() {
     const current = store.getState().exposure;
-    if ((cancelled.current && running.current) || viewPending.current || current.viewPhase === "scanning") return;
+    if (current.guardPause || (cancelled.current && running.current) || viewPending.current || current.viewPhase === "scanning") return;
     if (running.current) {
       if (current.phase === "paused") {
         // The loop is waiting for Resume, so the beam is free for one frame.
@@ -435,7 +437,8 @@ export function useExposureRun() {
     // Replay runs on the Profile card it draws into; live exposure on the selected pattern.
     const gatePattern = replayPattern ?? selected;
     const gateNode = gatePattern ? profileTechnologyNode(snapshot.processing.instances[gatePattern]) : null;
-    const gateKey = gatePattern && profileExposureGateApplies({
+    const guardEnabled = snapshot.exposure.profileGuardEnabled;
+    const gateKey = guardEnabled && gatePattern && profileExposureGateApplies({
       isProduction: snapshot.status.defaults?.is_production, profileSwitchOn: snapshot.exposure.profileCreation,
       model: snapshot.processing.specs.find(spec => spec.key === gatePattern)?.model, technologyNode: gateNode,
     }) ? profileSeriesKey(gatePattern, gateNode) : null;
@@ -456,6 +459,49 @@ export function useExposureRun() {
     const fixtureRecent: Array<{sample: ProfileSample; metalOnset: boolean}> = [];
     const persistedFixtureFrames = new Set<string>();
     const metalRatio = weakestMetalRatio(snapshot.processing.materials) ?? DEFAULT_METAL_RATIO;
+    let runId = "";
+    let guard:ReturnType<typeof createProfileGuard> | undefined;
+    let capturedPixels:Uint16Array | undefined;
+    const beginGuard = () => {
+      if (!profileKey) return;
+      runId = profileUuid();
+      if (!guardEnabled) return;
+      const prior = store.getState().exposure.profileGates[profileKey]?.detection;
+      guard = createProfileGuard(guardSettings(profileKey), metalRatio, prior);
+      dispatch(guardUpdated({key:profileKey,report:guard.snapshot()}));
+    };
+    async function checkGuard(done:boolean, signal:AbortSignal) {
+      if (!guard || !profileKey || cancelled.current) return;
+      const sample = store.getState().exposure.profileSeries[profileKey]?.samples.at(-1);
+      if (!sample) throw new Error("Profile measurement missing.");
+      const report = guard.observe(sample,capturedPixels);
+      let thumbnail:string|undefined;
+      if (capturedPixels) {
+        const n = Math.sqrt(capturedPixels.length);
+        let bytes = "";
+        for (let y=0;y<48;y++) for (let x=0;x<48;x++)
+          bytes += String.fromCharCode(scaleScanSample(capturedPixels[Math.floor(y*n/48)*n + Math.floor(x*n/48)]));
+        thumbnail = btoa(bytes);
+      }
+      capturedPixels = undefined;
+      dispatch(guardUpdated({key:profileKey, report, thumbnail}));
+      if (report.reason) throw new Error(t("processing.guard.image"));
+      if (done || !report.config.enabled || report.since < report.limit) return;
+      dispatch(guardPaused(profileKey));
+      await new Promise<void>(resolve => {
+        const check = () => {
+          if (!signal.aborted && store.getState().exposure.guardPause === profileKey) return;
+          unsubscribe(); signal.removeEventListener("abort",check); resolve();
+        };
+        const unsubscribe = store.subscribe(check);
+        signal.addEventListener("abort",check,{once:true});
+        check();
+      });
+      signal.throwIfAborted();
+      const state = store.getState().exposure;
+      if (state.phase !== "running") throw new Error("Profile review interrupted.");
+      dispatch(guardUpdated({key:profileKey, report:guard.extend(state.guardChoice)}));
+    }
     let previousFixtureMetal: boolean | null = null;
     const adaptive = profileCreationActive(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern === selected;
     let filter = adaptive && createProfile && !replayPattern
@@ -600,8 +646,10 @@ export function useExposureRun() {
           dispatch(profileRunStarted({key: profileKey, patternKey: replayPattern}));
           dispatch(exposurePrepared([]));
           const replayFilter = adaptive ? createMillingGrayFilter(metalRatio) : null;
-          await replayProfileImages(signal, async (sample, gray, width, height) => {
+          beginGuard();
+          await replayProfileImages(signal, async (sample, gray, width, height, final) => {
             recordFixtureSample(sample);
+            await checkGuard(final, signal);
             if (!replayFilter || !("replayIndex" in sample)) return;
             // Replay has no lattice. Sample the image at normalized ROI coordinates for review only.
             const n = Math.min(256, Math.max(width, height));
@@ -676,7 +724,7 @@ export function useExposureRun() {
         profileAnalyzer = createProfileAnalyzer();
         // IsProduction=true keeps every scheduled capture and stops the run when the dataset has holes.
         const production = snapshot.status.defaults?.is_production === true;
-        const runId = production ? profileUuid() : "";
+
         const countMiss = createProfileMissCounter();
         const writeProfileData = async (dataset: "frames" | "snapshots", pass: number, body: Record<string, unknown>) => {
           const response = await fetch(apiUrl(`/api/processing/profile-history/${dataset}`), {
@@ -722,6 +770,7 @@ export function useExposureRun() {
         captureProfile = async (pass, estimatedDepthNM, correction = [0, 0], cumulativeDose = null) => {
           // Consume a decision for exactly one pass. A missed capture must
           // never reuse a previous mask or fall back to an unfiltered pass.
+          capturedPixels = undefined;
           filter?.discard();
           const [dx, dy] = correction;
           const shiftedRoi = {x_start: roi.x_start + dx, x_end: roi.x_end + dx,
@@ -741,7 +790,7 @@ export function useExposureRun() {
               if (production) await keepCapture(sample, null, {reason: "outsideRange"});
               else dispatch(profileSampleRecorded({key: profileKey, sample}));
             });
-            if (production || filter) await profileAnalysisQueue;
+            if (production || filter || guard) await profileAnalysisQueue;
             if (filter) throw new Error(t("processing.profileCreation.grayMissing", {pass}));
             return;
           }
@@ -760,6 +809,7 @@ export function useExposureRun() {
             await runRequest({...raster, roi: shiftedRoi}, [frame]);
           } catch (error) {
             // A dead exposure session cannot carry another pass, so that failure still ends the run.
+            if (!cancelled.current && (!production || filter || socket.current?.failed)) guard?.imageFailure("capture");
             if (!profileKey || !production || cancelled.current || socket.current?.failed) throw error;
             const detail = error instanceof Error ? error.message : String(error);
             console.warn("[profile] Capture failed", {pass, detail});
@@ -792,6 +842,7 @@ export function useExposureRun() {
               bounds: capturedBounds}));
             dispatch(exposureViewChanged({phase: "completed"}));
           }
+          if (guard) capturedPixels = frame.pixels;
           const record = profileAnalyzer
             ? profileAnalyzer.measure(frame.pixels, resolution, resolution, strip)
             : Promise.resolve(comparison.measure(frame.pixels, resolution, resolution, strip));
@@ -824,8 +875,10 @@ export function useExposureRun() {
             }
             if (filter) {
               const completed = pass > 0 && liveFrame?.key.startsWith(selected + ":") ? liveFrame : null;
-              if (!sample.structure || sample.alignmentUnavailable || sample.grayLevel === null)
+              if (!sample.structure || sample.alignmentUnavailable || sample.grayLevel === null) {
+                guard?.imageFailure("measurement");
                 throw new Error(t("processing.profileCreation.grayMissing", {pass}));
+              }
               filter.observe({sample, pixels: frame.pixels, resolution, roi, strip, frame: completed,
                 replay: liveCapture?.image});
             }
@@ -852,7 +905,7 @@ export function useExposureRun() {
               }
             }
           });
-          if (production || filter) await profileAnalysisQueue;
+          if (production || filter || guard) await profileAnalysisQueue;
         };
       }
       if (cancelled.current) return;
@@ -1021,6 +1074,7 @@ export function useExposureRun() {
         if (profileKey) {
           dispatch(profileRunStarted({key: profileKey, patternKey: selected}));
           profileStarted = true;
+          beginGuard();
         }
         if (virtualSpecimen && profileKey) {
           for (let i = 0; i < 3; i++) {
@@ -1030,6 +1084,7 @@ export function useExposureRun() {
               fixtureImage: {name: image, data: imageData, width: imageWidth, height: imageHeight}, ...measurement});
           }
         } else await captureProfile(0, 0, undefined, 0);
+        await checkGuard(false, signal);
       }
       if (cancelled.current) return;
       let finalRecessDwell: number | null = null;
@@ -1230,13 +1285,14 @@ export function useExposureRun() {
             const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
             endpointState = simulationEndpointStep(endpointConfig, endpointState, samples, completedProfilePasses);
             dispatch(simulationEndpointStatus(`Simulation frame ${frame}; pass ${completedProfilePasses}; ${endpointState.result}.`));
-            if (endpointState.result === "target") break exposureCycles;
+            if (endpointState.result === "target") { await checkGuard(true,signal); break exposureCycles; }
             if (endpointState.result === "guard") throw new Error("Simulation endpoint dose guard reached without a confirmed gray boundary.");
           } else
             await captureProfile(pass,
               profileDepthPerPassNM === null ? null : completedProfilePasses * profileDepthPerPassNM,
               alignment?.correction?.dac,
               profileDosePerPass === null ? null : completedProfilePasses * profileDosePerPass);
+          await checkGuard(processDone,signal);
         }
         await runQueuedView(pauseForReview, queues[queues.length - 1]?.run.entry.node.id);
         if (atTarget) break exposureCycles;
@@ -1250,6 +1306,7 @@ export function useExposureRun() {
       if (virtualSpecimen && endpointState.result === "tracking" && !cancelled.current)
         dispatch(simulationEndpointStatus("Simulation ended before the target was confirmed."));
     } catch (e) {
+      if (e instanceof ProfileRunAbort && e.failure.kind === "misses") guard?.imageFailure("missing");
       if (e instanceof ProfileRunAbort) {
         // A lost dataset write is reported even if the operator pressed Stop meanwhile.
         dispatch(profileRunFailed(e.failure));
@@ -1265,10 +1322,38 @@ export function useExposureRun() {
       simulationOnly.current = false;
       profileAnalyzer?.terminate();
       await pendingStop.current;
+      // Diagnostics have their own identity and never replace the node binding.
+      if (guard && profileKey) {
+        try { await profileAnalysisQueue; } catch (error) { failure ??= String(error); }
+        const report = guard.finish(cancelled.current, !!(failure || stopError.current));
+        dispatch(guardUpdated({key:profileKey, report}));
+        const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
+        if (samples.length) {
+          try {
+            const response = await fetch(apiUrl("/api/processing/profile-history/diagnostics"), {
+              method:"POST", headers:{"Content-Type":"application/json", ...scanAuthHeaders()},
+              signal:AbortSignal.timeout(15000),
+              body:JSON.stringify({runId, equipmentId:profileEquipment, region:profileRegion,
+                technologyNode:profileNode, patternKey:profilePattern, detection:report,
+                samples:samples.map(sample=>{
+                  const copy = {...sample};
+                  delete copy.fixtureImage;
+                  if ("imageData" in copy) delete copy.imageData;
+                  return copy;
+                }),
+                thumbnails:store.getState().exposure.guardFrames}),
+            });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+          } catch (error) {
+            failure = [failure, "Profile diagnostics could not be saved: "+String(error)].filter(Boolean).join(" • ");
+          }
+        }
+      }
       // Capture frames are written as they are acquired. Save the corresponding
       // measurements and dose in the profile document too, so the next page load
       // can render the run and derive depth later if material calibration arrives.
-      if (snapshot.status.defaults?.is_production === true && !replayPattern && profileKey && profilePattern) {
+      if (snapshot.status.defaults?.is_production === true && !replayPattern && profileKey && profilePattern &&
+          !failure && !cancelled.current && (!guardEnabled || guard?.snapshot().quality === "VALID")) {
         try {
           await profileAnalysisQueue;
           const samples = store.getState().exposure.profileSeries[profileKey]?.samples ?? [];
@@ -1280,7 +1365,7 @@ export function useExposureRun() {
               signal: AbortSignal.timeout(15_000)});
             if (!existingResponse.ok) throw new Error(`Could not load saved profile before updating it: HTTP ${existingResponse.status}`);
             const existingDocument = (await existingResponse.json().catch(() => null))?.document;
-            const document: Record<string, unknown> = {samples, patternKey: profilePattern};
+            const document: Record<string, unknown> = {samples, patternKey: profilePattern, detection:guard?.snapshot()};
             const validKeys = new Set(samples.map(sample => "pass" in sample ? `pass:${sample.pass}` : `frame:${sample.replayIndex}`));
             if (existingDocument && typeof existingDocument === "object" && !Array.isArray(existingDocument)) {
               const saved = existingDocument as Record<string, unknown>;
@@ -1296,6 +1381,7 @@ export function useExposureRun() {
               if (controller && typeof controller.target === "string" && validKeys.has(controller.target))
                 document.controller = controller;
             }
+            if (cancelled.current) throw new Error("Profile update cancelled.");
             const response = await fetch(endpoint, {
               method: "PUT", headers: {"Content-Type": "application/json", ...scanAuthHeaders()},
               signal: AbortSignal.timeout(15_000), body: JSON.stringify(document),

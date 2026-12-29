@@ -9,7 +9,7 @@ import {createServer} from "vite";
 const lensLookup = JSON.parse(readFileSync(new URL("../../../GlasgowDataIO/Json/processingPatterns.json", import.meta.url))).LensLookup;
 
 /** Drives the real exposure hook against a scripted instrument and database, IsProduction=true. */
-async function productionRun({shortFrames = [], failWrite, grayFilter = false, createProfile = true, bound = false, supported = false, filteredTarget = false} = {}) {
+async function productionRun({shortFrames = [], failWrite, grayFilter = false, createProfile = true, bound = false, supported = false, filteredTarget = false, guardConfig, onPause, changing = false} = {}) {
   const previous = {window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch};
   const storage = new Map([["ionbeam:selectedEquipmentId", "7"],
     ["ionbeam:selectedEquipmentRegion", JSON.stringify({id: 7, region: "Test region"})],
@@ -21,10 +21,12 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false, c
     dispatchEvent: event => { event.detail?.reply?.({image: "data:image/png;base64,TElWRQ==", width: 4, height: 4,
       bounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}, displayBounds: {x_start: 0, x_end: 1, y_start: 0, y_end: 1}}); return true; }};
   storage.set("ionbeam:selectedEquipmentId", "7");
-  const frames = [], events = [], requests = [], writes = [];
+  if (guardConfig) storage.set('ionbeam:profileGuard:["Test region",7,"7nm"]', JSON.stringify(guardConfig));
+  const frames = [], events = [], requests = [], writes = [], diagnostics = [], pauses = [];
   let captures = 0, store, feedbackLookup;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if (url.endsWith("/diagnostics")) diagnostics.push(JSON.parse(init.body));
     if (url.includes("profile-history") && init?.method && init.method !== "GET") writes.push(url);
     if (url.endsWith("/defaults") && supported)
       return Response.json({is_production: true, profile_gray_mask: true, exposure_cell_ranges: true});
@@ -53,7 +55,7 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false, c
           const short = shortFrames.includes(captures++);
           events.push("capture");
           const samples = request.resolution ** 2 - (short ? 1 : 0);
-          const pixels = new Uint8Array(samples * 2).fill(0x70);
+          const pixels = new Uint8Array(samples * 2).fill(changing ? 80+captures*4 : 0x70);
           if (supported) {
             for (let i = 0; i < samples; i++) {
               const x = i % request.resolution;
@@ -106,7 +108,19 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false, c
     let controls;
     function Harness() { controls = useExposureRun(); return null; }
     await act(async () => { renderer = create(React.createElement(Provider, {store}, React.createElement(Harness))); });
+    const unsubscribe = store.subscribe(()=>{
+      const current = store.getState().exposure;
+      if (!current.guardPause || pauses.includes(requests.length)) return;
+      pauses.push(requests.length);
+      queueMicrotask(()=>{
+        controls.resume();
+        assert.equal(store.getState().exposure.phase,"paused");
+        if (onPause?.(pauses.length) === "stop") void controls.stop();
+        else store.dispatch(exposure.guardDecision(undefined));
+      });
+    });
     await act(async () => { await controls.start(); });
+    unsubscribe();
     const state = store.getState().exposure;
     const series = Object.values(state.profileSeries)[0];
     const {ProfileFailureDialog} = await vite.ssrLoadModule("/src/components/ProfileFailureDialog.tsx");
@@ -114,7 +128,7 @@ async function productionRun({shortFrames = [], failWrite, grayFilter = false, c
     await act(async () => { dialog = create(React.createElement(Provider, {store}, React.createElement(ProfileFailureDialog))); });
     const markup = JSON.stringify(dialog.toJSON());
     await act(async () => dialog.unmount());
-    return {markup, state, requests, writes, samples: series?.samples ?? [], frames, events,
+    return {markup, state, requests, writes, diagnostics, pauses, samples: series?.samples ?? [], frames, events,
       exposures: events.filter(event => event === "expose").length};
   } finally {
     await act(async () => renderer?.unmount());
@@ -219,3 +233,87 @@ test("a filtered hardware target requires the filter and stops at the selected p
   assert.equal(on.state.profileFilterHistory.length, 3);
   assert.deepEqual(on.writes, []);
 });
+
+test("flat runs pause between passes, limit extensions and archive on Stop without rebinding", async ()=>{
+  const run = await productionRun({guardConfig:{flat:3,extension:2}, onPause:n=>n===2?"stop":"continue"});
+  assert.deepEqual(run.pauses,[3,5]);
+  assert.equal(run.exposures,5);
+  assert.equal(run.state.phase,"stopped");
+  assert.equal(run.samples.length,6);
+  assert.equal(run.diagnostics[0].detection.quality,"OPERATOR_ABORTED");
+  assert.deepEqual(run.diagnostics[0].detection.extensions,[3]);
+  assert.ok(!run.writes.some(url=>url.includes("profile-history?")));
+});
+
+test("changing gray alone is not a confirmed layer and cannot overwrite a profile", async ()=>{
+  const run = await productionRun({guardConfig:{flat:50,changing:3,extension:100},changing:true});
+  assert.deepEqual(run.pauses,[3]);
+  assert.equal(run.state.phase,"completed");
+  assert.equal(run.diagnostics[0].detection.quality,"NO_VALID_TRANSITION");
+  assert.ok(!run.writes.some(url=>url.includes("profile-history?")));
+});
+
+test("guard counts only valid frames and resets only on sustained transitions", async t=>{
+  const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,ws:false},
+    optimizeDeps:{noDiscovery:true,include:[]},appType:"custom"});
+  t.after(()=>vite.close());
+  const {createProfileGuard,guardDefaults,guardBindable} = await vite.ssrLoadModule("/src/lib/profileGuard.ts");
+  const guard = createProfileGuard(guardDefaults,1.47);
+  const sample = (pass,metal=false)=>({pass,grayLevel:109,referenceRelativeGray:0,contrastJump:0,referenceThreshold:2,
+    regions:[],structure:{floor:30,peak:metal?180:30,brightFraction:0.4}});
+  for(let p=0;p<=20;p++) guard.observe(sample(p));
+  assert.equal(guard.snapshot().since,20);
+  assert.equal(guard.snapshot().changing,false);
+  assert.equal(guard.finish(false,false).quality,"NO_STRUCTURE_DETECTED");
+  assert.equal(guardBindable(guard.snapshot()),false);
+  const test = createProfileGuard(guardDefaults,1.47);
+  for(let p=0;p<=5;p++) test.observe(sample(p));
+  test.observe({...sample(6),alignmentUnavailable:true});
+  assert.equal(test.snapshot().since,5);
+  for(let p=7;p<=9;p++) test.observe(sample(p,true));
+  assert.equal(test.snapshot().since,0);
+  test.observe(sample(10));
+  assert.equal(test.snapshot().since,1);
+  assert.equal(test.snapshot().transitions.length,1);
+  test.observe(sample(11));test.observe(sample(12));
+  assert.deepEqual(test.snapshot().transitions.map(d=>d.direction),["Oxide → Metal","Metal → Oxide"]);
+  assert.equal(test.finish(false,false).quality,"VALID");
+  const manual = createProfileGuard(guardDefaults,1.47);
+  manual.observe(sample(0)); manual.observe(sample(1,true));
+  manual.extend({pass:1,action:"metal"});
+  assert.equal(manual.finish(false,false).quality,"PARTIAL");
+  assert.equal(manual.snapshot().transitions[0].source,"manual");
+});
+
+test("review panel distinguishes a stable signal, noise, saturation and a calibrated warning", async t=>{
+  const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,ws:false},
+    optimizeDeps:{noDiscovery:true,include:[]},appType:"custom"});
+  t.after(()=>vite.close());
+  const {createProfileGuard,guardDefaults} = await vite.ssrLoadModule("/src/lib/profileGuard.ts");
+  const {GuardPanel} = await vite.ssrLoadModule("/src/components/GuardPanel.tsx");
+  const {store} = await vite.ssrLoadModule("/src/store/index.ts");
+  const exposure = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
+  const sample = pass=>({pass,grayLevel:109+pass%2,referenceRelativeGray:0,contrastJump:0,referenceThreshold:4,
+    regions:[],structure:{floor:30,peak:31,brightFraction:0.4}});
+  const guard = createProfileGuard(guardDefaults,1.47,{quality:"VALID",transitions:[{pass:4}]});
+  for(let i=0;i<=20;i++) guard.observe(sample(i));
+  const report = guard.snapshot();
+  assert.equal(report.warning,5);
+  assert.equal(report.limit,20);
+  assert.equal(report.changing,false);
+  assert.equal(report.threshold,4);
+  const scope = JSON.stringify(["Test",7,"7nm","box"]);
+  store.dispatch(exposure.exposurePrepared([]));
+  store.dispatch(exposure.guardPaused(scope));
+  let renderer;
+  await act(async()=>{renderer = create(React.createElement(Provider,{store},React.createElement(GuardPanel,
+    {scope,query:"",busy:true,series:{detection:report,samples:[]}})));});
+  assert.match(JSON.stringify(renderer.toJSON()),/No detectable layer structure/);
+  const button = renderer.root.findAllByType("button").find(b=>b.children.join("").includes("Continue up to 10"));
+  await act(async()=>button.props.onClick());
+  assert.equal(store.getState().exposure.phase,"running");
+  await act(async()=>renderer.unmount());
+  guard.observe(sample(21),new Uint16Array(16));
+  assert.equal(guard.finish(false,true).quality,"IMAGE_QUALITY_FAILURE");
+});
+

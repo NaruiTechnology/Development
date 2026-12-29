@@ -569,7 +569,7 @@ function waitForNextImage(signal: AbortSignal) {
   });
 }
 
-export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample, gray: Float64Array, width: number, height: number) => void, repeat = 1) {
+export async function replayProfileImages(signal: AbortSignal, onMeasurement: (sample: ProfileSample, gray: Float64Array, width: number, height: number, final:boolean) => void, repeat = 1) {
   const {images, depthsNM, technologyNodeNM} = await (await profileResponse("", signal)).json() as {
     images: string[]; depthsNM?: Record<string, number>; technologyNodeNM?: number;
   };
@@ -594,7 +594,7 @@ export async function replayProfileImages(signal: AbortSignal, onMeasurement: (s
     for (const [index, name] of images.entries()) {
       const {gray, width, height, sourceWidth, sourceHeight, imageData} = await next;
       await onMeasurement({image: name, replayIndex: cycle * images.length + index, recordedDepthNM: depthsNM?.[name] ?? null, technologyNodeNM,
-        imageData, imageWidth: sourceWidth, imageHeight: sourceHeight, ...comparison.measure(gray, width, height)}, gray, width, height);
+        imageData, imageWidth: sourceWidth, imageHeight: sourceHeight, ...comparison.measure(gray, width, height)}, gray, width, height, index+1 === images.length && cycle+1 === repeatCount);
       if (index + 1 < images.length || cycle + 1 < repeatCount) {
         // Fetch and decode the next frame while the replay interval elapses.
         next = frame((index + 1) % images.length);

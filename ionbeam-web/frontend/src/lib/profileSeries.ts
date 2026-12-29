@@ -21,6 +21,7 @@ export interface ProfileControllerConfig {
 }
 
 export interface ProfileDocument {
+  detection?: import("./profileGuard").GuardReport;
   /** Pattern which produced the reference; absent on legacy plots. */
   patternKey?: string;
   samples: ProfileSample[];
@@ -41,8 +42,8 @@ export function profileTransitionSampleKey(sample: {replayIndex: number} | {pass
   return "replayIndex" in sample ? `frame:${sample.replayIndex}` : `pass:${sample.pass}`;
 }
 
-export function buildProfileSeries({samples, replayDepth, patternKey, controller, recess, layerProfileZoom}: ProfileDocument): ProfileSeries {
-  const series: ProfileSeries = {samples: [], candidates: [], replayDepth, patternKey, controller, recess, layerProfileZoom};
+export function buildProfileSeries({detection, samples, replayDepth, patternKey, controller, recess, layerProfileZoom}: ProfileDocument): ProfileSeries {
+  const series: ProfileSeries = {detection, samples: [], candidates: [], replayDepth, patternKey, controller, recess, layerProfileZoom};
   for (const sample of samples) recordProfileSample(series, sample);
   return series;
 }

@@ -9425,6 +9425,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   color: var(--c-text);
 }
 .profile-gray__layer-profile > legend > .card__collapse-btn { margin-left: auto; }
+.profile-gray__layer-profile > legend > .pattern-profile-panel__recognition-enable + .card__collapse-btn { margin-left: 0; }
 .profile-gray__layer-profile-toggle { flex: 0 0 22px; }
 .profile-gray__layer-profile-body {
   clear: both;
@@ -10223,3 +10224,15 @@ dialog.calibration-save:not([open]) { display: none; }
 .profile-failure__detail { margin: 0; padding: 10px; border: 1px solid var(--c-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .profile-failure__run { font-size: 12px; color: var(--c-text-dim); overflow-wrap: anywhere; }
 .profile-failure__actions { display: flex; justify-content: flex-end; }
+
+.profile-guard { display:grid; gap:6px; padding:9px; margin:8px 0; border:1px solid #418db375; border-radius:6px; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.profile-guard[data-warn=true] { border-color:#d79832; background:#d7983212; }
+.profile-guard[data-warn=true] strong { color:#ecab40; }
+.profile-guard summary { cursor:pointer; font-weight:600; }
+.profile-guard fieldset { display:grid; gap:5px; min-width:0; border:0; padding:8px 0; }
+.profile-guard label, .profile-guard__setting { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+
+.profile-guard-frames { display:flex; gap:5px; margin:6px 0; }
+.profile-guard-frames > div { width:32%; text-align:center; }
+.profile-guard-frames :is(canvas,img) { display:block; width:100%; aspect-ratio:1; object-fit:contain; }
+.profile-guard :is(.btn,select) { max-width:100%; white-space:normal; height:auto; }

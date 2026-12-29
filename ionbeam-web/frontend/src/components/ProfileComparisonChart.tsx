@@ -8,6 +8,8 @@ import { HelpPopover } from "./HelpPopover";
 import {prepareExposureSequence} from "../lib/exposureSequence";
 import { profileBoundaries, recessEquivalentPasses, recessPreview } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
+import {GuardPanel} from "./GuardPanel";
+import {guardBindable} from "../lib/profileGuard";
 import { apiUrl } from "../lib/backendUrl";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { scanAuthHeaders } from "../lib/authIdentity";
@@ -26,7 +28,7 @@ import { nearestMetalByRatio, weakestMetalRatio } from "../lib/materialGrayLooku
 import { profilePointReached, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode, subscribeProfileEquipment, type ProfileGateStatus } from "../lib/profileScope";
 import { useAppDispatch, useAppSelector } from "../store";
 import { buildProfileSeries, closeProfileImageReview, exposureBusy, profileGatePublished, profileTransitionSampleKey,
-  setProfileSaveAction, setProfileSaving, setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
+  setProfileGuardEnabled, setProfileSaveAction, setProfileSaving, setSimulationEndpoint, type ProfileDocument, type ProfileTransitionSampleKey } from "../store/exposureSlice";
 import { Icon } from "./Icon";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { NumberStepperInput } from "./NumberStepperField";
@@ -311,6 +313,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const [rowPreview, setRowPreview] = useState<{key: string; phase: string} | null>(null);
   const [targetIndex, setTargetIndex] = useState<number | null>(null);
   const [layerProfileCollapsed, setLayerProfileCollapsed] = useState(true);
+  const guardEnabled = useAppSelector(s => s.exposure.profileGuardEnabled);
+  const guardPaused = useAppSelector(s=>s.exposure.guardPause === scopeKey);
+  useEffect(()=>{if (guardPaused) setLayerProfileCollapsed(false);},[guardPaused]);
   const [previewFrame, setPreviewFrame] = useState<number | null>(1);
   const [savedImageExpanded, setSavedImageExpanded] = useState(true);
   const [layerProfileZoom, setLayerProfileZoom] = useState<Record<string, number>>({});
@@ -528,7 +533,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const selectedBoundary = targetIndex === null ? undefined : boundaries[targetIndex];
   const canPreview = savedSamples.length > 0;
   useEffect(() => {
-    const action = profileCreation && hasLiveSamples && liveSeries !== savedLiveSeries && !loadingInitialPlot
+    const action = profileCreation && guardBindable(liveSeries?.detection) && hasLiveSamples && liveSeries !== savedLiveSeries && !loadingInitialPlot
       ? (savedSeries ? "update" : "save") : null;
     dispatch(setProfileSaveAction({key: patternKey, action}));
     return () => { dispatch(setProfileSaveAction({key: patternKey, action: null})); };
@@ -660,7 +665,21 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return () => controller.abort();
   }, [canPreview, captureKey, captureLabel, snapshot, replayImage, embeddedImage, storedFrame, endpoint]);
   const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
-  const layers = useMemo(() => profileLayerTypes(metalEvidence), [metalEvidence]);
+  const layers = useMemo(() => {
+    const result = profileLayerTypes(metalEvidence);
+    const transitions = series?.detection?.transitions ?? [];
+    // A reviewed annotation applies only until the next confirmed boundary.
+    transitions.forEach((item,i)=>{
+      if (item.source !== "manual") return;
+      const end = transitions[i+1]?.pass ?? Infinity;
+      allSamples.forEach((sample,index)=>{
+        const position = "pass" in sample ? sample.pass : sample.replayIndex;
+        if (position >= item.pass && position < end)
+          result[index] = item.direction === "Oxide → Metal" ? LayerType.Metal : LayerType.Oxide;
+      });
+    });
+    return result;
+  }, [metalEvidence,series?.detection,allSamples]);
   const layerTypes = useAppSelector(s => s.processing.layerTypes);
   const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
     const choice = overrides[profileTransitionSampleKey(sample)];
@@ -836,7 +855,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     recessValueChanged ||
     (!!savedRecess && selectedBoundaryKey !== savedRecess.target));
   const savingLayerProfileZoom = savedSeries !== null && JSON.stringify(layerProfileZoom) !== JSON.stringify(savedSeries.layerProfileZoom ?? {});
-  const canSave = hasScope && !pending && !busy &&
+  const canSave = hasScope && !pending && !busy && (!profileCreation || guardBindable(liveSeries?.detection)) &&
     (hasLiveSamples || savingMaterials || (!profileCreation && (savingRecess || savingLayerProfileZoom)));
   const passOf = (sample: ProfileSample) => "pass" in sample ? sample.pass : sample.replayIndex;
   // In simulated PNG profiles one frame represents one pass. A different current
@@ -901,12 +920,12 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const grayFiltered = useMemo(() => savedSamples.some(sample => sample.grayFilter !== undefined), [savedSamples]);
   const transitionSignature = transitionRows.map(profileTransitionSampleKey).join(" ");
   useEffect(() => {
-    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, grayFiltered, stopPass, millingTargetPass: transitionStopPass,
+    dispatch(profileGatePublished({key: scopeKey, gate: {status: gateStatus, detection:savedSeries?.detection, grayFiltered, stopPass, millingTargetPass: transitionStopPass,
       recessEnabled,
       recessEquivalent,
       boundaryPass: targetPass,
       transitions: transitionSignature ? transitionSignature.split(" ") as ProfileTransitionSampleKey[] : []}}));
-  }, [dispatch, scopeKey, gateStatus, grayFiltered, transitionSignature, stopPass, recessEnabled, recessEquivalent, targetPass, transitionStopPass]);
+  }, [dispatch, scopeKey, gateStatus, savedSeries?.detection, grayFiltered, transitionSignature, stopPass, recessEnabled, recessEquivalent, targetPass, transitionStopPass]);
   useEffect(() => () => { dispatch(profileGatePublished({key: scopeKey, gate: null})); }, [dispatch, scopeKey]);
   // Highlight the Source row when the run reaches its transition.
   const reachedSignature = cursorIndex !== null || highlight?.tracking ? transitionRows.flatMap(row => {
@@ -1454,6 +1473,8 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   }
   async function saveProfile(confirmedOverride = false) {
     if (!canSave) return;
+    if (!profileCreation && !(savingRecess || savingMaterials || savingLayerProfileZoom)) return;
+    if (profileCreation && !confirmedOverride && liveSeries?.detection?.quality === "PARTIAL" && !window.confirm(t("processing.guard.confirm"))) return;
     if (profileCreation && savedSeries && !confirmedOverride) {
       setConfirmProfileOverride(true);
       return;
@@ -1469,10 +1490,10 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       const recess = !profileCreation && savingRecess && boundarySample ? {target: profileTransitionSampleKey(boundarySample),
         percent: recessPercent, passes: null, enabled: recessEnabled} : savedSeries?.recess;
       const document: ProfileDocument = editingSavedPlot
-        ? {samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
+        ? {detection:savedSeries?.detection, samples: savedSamples.map(sample => sampleWithMaterialChoice(sample, savedMaterials)), patternKey: editingSavedPlot.patternKey,
           replayDepth: editingSavedPlot.replayDepth, controller: editingSavedPlot.controller, recess,
           layerProfileZoom: profileCreation ? editingSavedPlot.layerProfileZoom : layerProfileZoom}
-        : {samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, layerProfileZoom};
+        : {detection:liveSeries?.detection, samples: liveSamples.map(sample => sampleWithMaterialChoice(sample, liveMaterials)), patternKey, layerProfileZoom};
       if (!editingSavedPlot && liveReplay) {
         const liveStep = liveDepthStep ?? recipeDepthStep;
         document.replayDepth = {
@@ -1541,6 +1562,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
   const hasPlot = samples.length > 0 || savedPlotSamples.length > 0;
   const showLayerProfileCard = profileCreation || showController || hasPlot || endpointAvailable;
   const layerProfileDetails = <>
+    {profileCreation && guardEnabled && !hasPlot && <GuardPanel key={scopeKey} scope={scopeKey} query={String(query)} busy={busy} series={liveSeries} />}
     {endpointAvailable && <fieldset disabled={busy} className="profile-gray__actions profile-gray__controller profile-gray__endpoint">
       <legend>{t("processing.customPatterns.profileEndpoint")}</legend>
       <label className="checkbox profile-gray__endpoint-enable"><input type="checkbox" checked={simulationEndpoint.enabled} onChange={e => dispatch(setSimulationEndpoint({enabled: e.target.checked}))} /> {t("processing.customPatterns.profileVirtualSpecimen")}</label>
@@ -1579,6 +1601,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         <span>{t("processing.profileCreation.nominalDose")}: {lastPlottedSample.cumulativeDose.toLocaleString(undefined, {maximumSignificantDigits: 4})} nC/µm²</span>}
     </figcaption>
     <DeferredProfilePlot render={renderPlot} />
+    {profileCreation && guardEnabled && <GuardPanel key={scopeKey} scope={scopeKey} query={String(query)} busy={busy} series={liveSeries} />}
     <div className="profile-gray__plot-controls">
       <select className="select profile-gray__scale-select" aria-label={t("processing.customPatterns.profileGrayLevel")}
         title={scale === "auto" ? t("processing.customPatterns.profileAutoScale") : scale === "percent" ? "0–100%" : "0–255"}
@@ -1844,6 +1867,13 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         {profileTitle}
         {loadingInitialPlot && <LoadingSpinner size={20} inline className="profile-gray__loading"
           ariaLabel={t("processing.customPatterns.profileLoading")} />}
+        {profileCreation && <label className="checkbox vacuum-switch app-switch pattern-card__enable pattern-profile-panel__recognition-enable">
+          <input type="checkbox" role="switch" aria-label={t("processing.guard.enableReview")}
+            checked={guardEnabled} disabled={busy}
+            onChange={event => dispatch(setProfileGuardEnabled(event.target.checked))} />
+          <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+          <span>{t("processing.guard.enableReview")}</span>
+        </label>}
         <button type="button" className="card__collapse-btn profile-gray__layer-profile-toggle"
           aria-expanded={!layerProfileCollapsed}
           aria-label={t(layerProfileCollapsed ? "controls.expand" : "controls.collapse")}

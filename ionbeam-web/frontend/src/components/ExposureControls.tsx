@@ -234,6 +234,7 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
     </p>}
     {state.error && <p className="scan-inline-error" role="alert">{state.error}</p>}
     <ProfileFailureDialog />
+    {state.guardPause && <p className="scan-inline-note" role="alert">{t("processing.guard.paused")}</p>}
     <div className="patterns-exposure__controls">
       <button type="button" className="btn btn--stop" disabled={!busy || state.phase === "stopping"}
         onClick={() => void stop()}><Icon name="hand" />{t("scan.stop")}</button>
@@ -246,7 +247,7 @@ export function ExposureControls({disabled = false, advancedMilling = false, ima
           dispatch(setPatternRoi({key: fit.key, roi: fit.proposal}));
         }} />}
       {state.phase === "paused"
-        ? <button type="button" className="btn btn--primary" disabled={viewBusy} title={t("processing.exposure.resumeHelp")}
+        ? <button type="button" className="btn btn--primary" disabled={viewBusy || !!state.guardPause} title={t("processing.exposure.resumeHelp")}
             onClick={resume}><Icon name="play" tone="success" />{t("processing.exposure.resume")}</button>
         : <button type="button" className="btn btn--primary" disabled={showProfileSave ? state.profileSaving : startDisabled}
             title={fit ? t("processing.advanced.geometryError", {limit}) : replayingProfile ? t("processing.customPatterns.profileReplay") :

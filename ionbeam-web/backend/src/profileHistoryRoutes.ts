@@ -254,6 +254,33 @@ function grayFilter(value: unknown) {
   return {mode, threshold};
 }
 
+/** Diagnostic runs are never returned by the node-binding lookup. */
+function detectionReport(value:unknown, diagnostic:boolean) {
+  const report = object(value);
+  const config = object(report.config);
+  const integer = (n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  const qualities = diagnostic ? ["VALID","PARTIAL","NO_STRUCTURE_DETECTED","NO_VALID_TRANSITION",
+    "IMAGE_QUALITY_FAILURE","OPERATOR_ABORTED","RUN_ERROR"] : ["VALID","PARTIAL"];
+  if (typeof report.quality !== "string" || !qualities.includes(report.quality) ||
+      !["enabled","adaptive","manual"].every(k=>typeof config[k] === "boolean") ||
+      !["baseline","warning","flat","changing","extension"].every(k=>integer(config[k]) && Number(config[k]) > 0 && Number(config[k]) <= 10000) ||
+      !["pass","valid","since","limit","warning","repeated"].every(k=>integer(report[k])) ||
+      !["threshold","variation","corrected"].every(k=>Number.isFinite(report[k])) ||
+      typeof report.changing !== "boolean" ||
+      ![report.candidates,report.rejected,report.extensions].every(v=>Array.isArray(v) && v.every(integer)) ||
+      !Array.isArray(report.transitions) || (!diagnostic && !report.transitions.length)) invalidDocument();
+  let last = 0;
+  for (const item of report.transitions) {
+    const {pass,direction,source} = object(item);
+    if (typeof pass !== "number" || !integer(pass) || pass <= last || pass > Number(report.pass) ||
+        (direction !== "Oxide → Metal" && direction !== "Metal → Oxide") ||
+        (source !== "automatic" && source !== "manual") ||
+        (source === "manual" && report.quality === "VALID")) invalidDocument();
+    last = pass;
+  }
+  return report;
+}
+
 export function parseProfileDocument(value: unknown) {
   const {samples, replayDepth, patternKey, controller, recess, layerProfileZoom} = object(value);
   if (patternKey !== undefined && (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200)) invalidDocument();
@@ -321,7 +348,8 @@ export function parseProfileDocument(value: unknown) {
         (passes !== null && (typeof passes !== "number" || !Number.isSafeInteger(passes) || passes < 0))) invalidDocument();
     normalizedRecess = {target, percent, passes, ...(enabled === undefined ? {} : {enabled})};
   }
-  const result = {samples: normalized, ...(normalizedRecess ? {recess: normalizedRecess} : {}), ...(normalizedController ? {controller: normalizedController} : {}),
+  const detection = object(value).detection;
+  const result = {samples: normalized, ...(detection === undefined ? {} : {detection:detectionReport(detection,false)}), ...(normalizedRecess ? {recess: normalizedRecess} : {}), ...(normalizedController ? {controller: normalizedController} : {}),
     ...(normalizedLayerProfileZoom ? {layerProfileZoom: normalizedLayerProfileZoom} : {}),
     ...(patternKey === undefined ? {} : {patternKey})};
   if (replayDepth === undefined) return result;
@@ -381,6 +409,38 @@ export const SAVE_PROFILE_SQL = `WITH input AS (SELECT $$payload$$ AS p), saved 
 
 export function registerProfileHistoryRoutes(app: Express, authorize: RequestHandler,
   sendError: (res: Response, error: unknown) => void, query = queryAdminStoredStrict) {
+  app.post(`${path}/diagnostics`, authorize, async (req,res) => {
+    try {
+      const scope = parseProfileScope(req.body ?? {});
+      const {patternKey,samples,thumbnails = {}} = req.body;
+      const runId = uuid(req.body.runId);
+      const detection = detectionReport(req.body.detection,true);
+      const document = parseProfileDocument({patternKey,samples});
+      if (!patternKey || Object.entries(object(thumbnails)).some(([pass,bytes]) =>
+          !/^\d+$/.test(pass) || typeof bytes !== "string" || !/^[A-Za-z0-9+/]{3072}$/.test(bytes))) invalidDocument();
+      const result = await query(`WITH input AS (SELECT $$payload$$ AS p), saved AS (
+        INSERT INTO ionbeam_asset.profile_diagnostic (run_id,equipment_id,region,technology_node,pattern_key,document)
+        SELECT (p->>'runId')::uuid, e.id, e.site, p->>'technologyNode', p->>'patternKey', p->'document'
+        FROM input JOIN ionbeam_asset.equipment e ON e.id=(p->>'equipment')::integer AND e.site=p->>'region'
+        ON CONFLICT DO NOTHING RETURNING 1
+      ) SELECT count(*) FROM saved;`, {...scope,runId,patternKey,document:{...document,detection,thumbnails}});
+      if (result !== "1") throw new ConfigError("Diagnostic run already exists or equipment was not found.",409);
+      res.sendStatus(201);
+    } catch(error) {sendError(res,error);}
+  });
+  app.get(`${path}/diagnostics`, authorize, async (req,res) => {
+    try {
+      const scope = parseProfileScope(req.query);
+      const {patternKey} = req.query;
+      if (typeof patternKey !== "string" || !patternKey.trim() || patternKey.length > 200) invalidDocument();
+      const result = await query(`SELECT jsonb_build_object('runId',run_id,'createdAt',created_at,'document',document)
+        FROM ionbeam_asset.profile_diagnostic, (SELECT $$payload$$ AS p) input
+        WHERE equipment_id=(p->>'equipment')::integer AND region=p->>'region'
+          AND technology_node=p->>'technologyNode' AND pattern_key=p->>'patternKey'
+        ORDER BY created_at DESC LIMIT 1;`, {...scope,patternKey});
+      res.set("Cache-Control","no-store").json(result ? JSON.parse(result) : null);
+    } catch(error) {sendError(res,error);}
+  });
   app.post(`${path}/frames`, authorize, async (req, res) => {
     try {
       const scope = parseProfileScope(req.body ?? {});

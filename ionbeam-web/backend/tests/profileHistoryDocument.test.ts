@@ -364,3 +364,26 @@ test("profile frame routes validate the raster and return the exact stored captu
   await load(second, res);
   assert.equal(status, 404);
 });
+
+test("diagnostics are saved separately and unresolved profiles cannot be bound", async()=>{
+  const {registerProfileHistoryRoutes} = await import("../src/profileHistoryRoutes");
+  const handlers = new Map<string,(req:Request,res:Response)=>Promise<void>>();
+  const app = Object.fromEntries(["get","put","post"].map(method=>[method,
+    (path:string,_auth:unknown,handler:never)=>handlers.set(method+path,handler)])) as unknown as Express;
+  let sql = "";
+  registerProfileHistoryRoutes(app, (()=>undefined) as never, (_,error)=>{throw error;},
+    async statement=>{sql = statement; return "1";});
+  const detection = {config:{enabled:true,adaptive:true,manual:true,baseline:5,warning:10,flat:20,changing:20,extension:10},
+    pass:1,valid:1,since:1,limit:20,warning:10,repeated:0,threshold:2,variation:0,corrected:0,changing:false,
+    quality:"NO_STRUCTURE_DETECTED",transitions:[],candidates:[],extensions:[],rejected:[]};
+  const body = {equipmentId:3,region:"Glasgow",technologyNode:"7nm",patternKey:"box",
+    runId:"01234567-89ab-4cde-8123-456789abcdef",samples:[sample(0),sample(1)],detection};
+  assert.throws(()=>parseProfileDocument(body));
+  const route = handlers.get("post/api/processing/profile-history/diagnostics")!;
+  await route({body} as Request,{sendStatus:()=>{}} as unknown as Response);
+  assert.match(sql,/INSERT INTO ionbeam_asset.profile_diagnostic/);
+  assert.doesNotMatch(sql,/pattern_gray_profile/);
+  const manual = {...detection,quality:"PARTIAL",transitions:[{pass:1,direction:"Oxide → Metal",source:"manual"}]};
+  assert.deepEqual(parseProfileDocument({...body,detection:manual}).detection,manual);
+  assert.throws(()=>parseProfileDocument({...body,detection:{...manual,quality:"VALID"}}));
+});

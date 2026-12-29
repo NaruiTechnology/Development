@@ -46,12 +46,16 @@ export interface MillingProgress {
   appliedCorrectionCount: number;
 }
 export interface ExposureState {
+  guardPause?: string;
+  guardChoice?: {pass:number; action:"metal"|"oxide"|"reject"};
+  guardFrames?: Record<number,string>;
   mode: "auto" | "milling";
   profileCreation: boolean;
   profileTraining: boolean;
   reviewPass?: number;
   ratings: Array<Pick<ProfileFilterPreview, "pass" | "action" | "live" | "protectedFraction"> & {score: number}>;
   /** Operator switch: apply the gray level filter while creating a layer profile. */
+  profileGuardEnabled: boolean;
   profileGrayFilter: boolean;
   profileFilterPreview?: ProfileFilterPreview;
   profileFilterHistory: ProfileFilterPreview[];
@@ -105,7 +109,7 @@ export interface ExposureState {
 const initialState: ExposureState = {
   profileSaving: false,
   simulationEndpoint: {enabled: false, targetFrame: 7, passesPerFrame: 2, extraPasses: 0, status: ""},
-  mode: "milling", profileCreation: false, profileGrayFilter: true, profileTraining: false, ratings: [], profileFilterHistory: [], startMetal: 8, millingChangeThresholdPercent: 50, parallel: false, repeat: 1, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
+  mode: "milling", profileCreation: false, profileGuardEnabled: false, profileGrayFilter: true, profileTraining: false, ratings: [], profileFilterHistory: [], startMetal: 8, millingChangeThresholdPercent: 50, parallel: false, repeat: 1, viewPauseSeconds: 5, pauseAfterView: false, viewZoom: 2, phase: "idle", progress: [], retainedPreview: [], activeStepIds: [], error: null, pausedAfterId: null,
   millingRegistrationResolution: null, millingDriftLimitUm: DEFAULT_MILLING_DRIFT_LIMIT_UM, millingImageRecognition: true, millingProgress: null, viewPhase: "idle", viewError: null, viewRequestId: 0,
   millingReferenceSelection: null, millingReferenceSelectionActive: false, advancedMillingContext: false,
   viewReceivedSamples: 0, viewReceivedChunks: 0, viewExpectedSamples: 0,
@@ -234,6 +238,9 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     const selected = s.profileFilterHistory.find(item => item.pass === a.payload);
     if (selected) s.profileFilterPreview = selected;
   },
+  setProfileGuardEnabled(s, a: PayloadAction<boolean>) {
+    if (!exposureBusy(s.phase)) s.profileGuardEnabled = a.payload;
+  },
   setProfileGrayFilter(s, a: PayloadAction<boolean>) {
     if (!exposureBusy(s.phase) && s.viewPhase !== "queued" && s.viewPhase !== "scanning") {
       if (s.profileGrayFilter === a.payload) return;
@@ -259,7 +266,21 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   setExposureViewPauseSeconds(s, a: PayloadAction<number>) {
     s.viewPauseSeconds = Math.max(0, Math.min(15, Math.round(a.payload)));
   },
+  guardUpdated(s, a: PayloadAction<{key:string; report:import("../lib/profileGuard").GuardReport; thumbnail?:string}>) {
+    const series = s.profileSeries[a.payload.key];
+    if (series) series.detection = a.payload.report;
+    if (a.payload.thumbnail) (s.guardFrames ??= {})[a.payload.report.pass] = a.payload.thumbnail;
+  },
+  guardPaused(s, a:PayloadAction<string>) {
+    if (s.phase !== "running") return;
+    s.guardPause = a.payload; s.guardChoice = undefined; s.phase = "paused";
+  },
+  guardDecision(s, a:PayloadAction<ExposureState["guardChoice"]>) {
+    if (!s.guardPause || s.phase !== "paused") return;
+    s.guardChoice = a.payload; s.guardPause = undefined; s.phase = "running";
+  },
   exposurePreparing(s) {
+    s.guardPause = undefined; s.guardChoice = undefined; s.guardFrames = undefined;
     s.reviewPass = undefined; s.ratings = [];
     s.phase = "preparing"; s.error = null; s.activeStepIds = []; s.pausedAfterId = null;
     s.profileFilterPreview = undefined; s.profileFilterHistory = [];
@@ -386,9 +407,10 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     },
   },
   exposurePaused(s, a: PayloadAction<string>) { if (s.phase === "running") { s.phase = "paused"; s.pausedAfterId = a.payload; } },
-  exposureResumed(s) { if (s.phase === "paused") { s.phase = "running"; s.pausedAfterId = null; } },
+  exposureResumed(s) { if (!s.guardPause && s.phase === "paused") { s.phase = "running"; s.pausedAfterId = null; } },
   exposureStopping(s) {
-    s.profileSeries = {}; s.ratings = []; s.profileFilterPreview = undefined;
+    if (!s.profileCreation) s.profileSeries = {};
+    s.guardPause = undefined; s.ratings = []; s.profileFilterPreview = undefined;
     s.profileFilterHistory = [];
     s.profileTraining = false; s.profileSaveActions = {};
     s.profileHighlight = null; s.profileImageReview = null; s.profileFailure = null; s.profileProgress = null;
@@ -402,9 +424,10 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
       return {payload: {...result, at: Date.now()}};
     },
     reducer(s, a: PayloadAction<{phase: "completed" | "stopped" | "error"; error?: string; at: number}>) {
-      s.reviewPass = undefined;
+      s.guardPause = undefined; s.reviewPass = undefined;
       if (a.payload.phase === "stopped") {
-        s.profileSeries = {}; s.ratings = []; s.profileFilterPreview = undefined;
+        if (!s.profileCreation) s.profileSeries = {};
+        s.ratings = []; s.profileFilterPreview = undefined;
         s.profileFilterHistory = [];
         s.profileTraining = false; s.profileSaveActions = {};
         s.profileHighlight = null; s.profileImageReview = null; s.profileFailure = null; s.profileProgress = null;
@@ -443,7 +466,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
     }
   });
 } });
-export const { setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterHistoryCleared, profileRunCachesCleared, profileFilterPreviewSelected, setStartMetal, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingImageRecognition, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
+export const { setProfileGuardEnabled, guardUpdated, guardPaused, guardDecision, setProfileTraining, reviewProfilePass, rateProfilePass, setProfileSaving, setProfileSaveAction, setSimulationEndpoint, simulationEndpointStatus, setProfileCreation, setProfileGrayFilter, profileFilterPreviewed, profileFilterHistoryCleared, profileRunCachesCleared, profileFilterPreviewSelected, setStartMetal, setMillingChangeThresholdPercent, setMillingRegistrationResolution, setMillingDriftLimitUm, setMillingImageRecognition, setMillingReferenceSelectionActive, setMillingReferenceSelection, setAdvancedMillingContext, setExposureMode, setExposureViewZoom, setExposureParallel, setExposureRepeat, setExposureViewPauseSeconds, setExposurePauseAfterView, exposurePreparing, exposurePrepared, exposureStepStarted, exposureSamplesReceived, exposurePassStarted, exposureSegmentTimed, exposurePassCompleted,
   exposureStepCompleted, exposureStepSkipped, exposureStopping, profileProgressStarted, exposureFinished, exposureViewChanged, exposureViewExpectedSamples,
   exposureViewSamplesReceived, requestExposureView,
   exposurePaused, exposureResumed, continueProfileReview, millingProgressStarted, millingProgressUpdated, millingCorrectionApplied,

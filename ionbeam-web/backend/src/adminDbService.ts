@@ -219,6 +219,7 @@ export const ADMIN_EXTRA_SCHEMA_FILES = [
   "025_layer_via.sql",
   "026_tech_node_calibration.sql",
   "027_profile_frames.sql",
+  "028_profile_diagnostics.sql",
 ];
 
 export async function applyAdminDatabaseSetup(options: AdminDatabaseSetupOptions): Promise<AdminDatabaseSetupResult> {
