@@ -122,11 +122,26 @@ test("Profile fixtures separate the stripe pair at 5–6 from bright metal at 9�
     assert.deepEqual(evidence.flatMap((item, index) => item.onset ? [index + 1] : []), [5, 9]);
     assert.deepEqual(evidence.slice(8).map(item => item.confirmed), [true, false, false]);
     const {profileLayerTypes, profileMetalNumbers, savedLayerType} = await vite.ssrLoadModule("/src/lib/layerType.ts");
+    assert.deepEqual(profileLayerTypes([null]), ["Oxide"], "the legacy default remains Oxide");
+    assert.deepEqual(profileLayerTypes([null], "Metal"), ["Metal"], "the selected start layer seeds unmeasured frames");
     const layers = profileLayerTypes(evidence);
     // Frames 7–8 are the dark dielectric of the via level between M8 and M7. They have no metal contrast
     // (gray 49 against 75 at M8 and 63–80 at M7), so they cannot be dummy metal fill.
     assert.deepEqual(layers, [...Array(4).fill("Oxide"), "Metal", "Metal", "Via", "Via", "Metal", "Metal", "Metal"]);
     assert.deepEqual(profileMetalNumbers(layers, 8), [...Array(4).fill(undefined), 8, 8, undefined, undefined, 7, 7, 7]);
+    const metalStartLayers = profileLayerTypes(evidence, "Metal");
+    assert.deepEqual(metalStartLayers, ["Metal", ...Array(3).fill("Oxide"), "Metal", "Metal", "Via", "Via", "Metal", "Metal", "Metal"]);
+    assert.deepEqual(profileMetalNumbers(metalStartLayers, 8), [8, undefined, undefined, undefined, 7, 7, undefined, undefined, 6, 6, 6]);
+    const flatSignal = [100, 100, 100, 80, 80, 80, 110, 110, 110].map((value, index, values) => ({
+      pass: index, estimatedDepthNM: null, grayLevel: 120, referenceRelativeGray: value,
+      contrastJump: index ? value - values[index - 1] : null, referenceThreshold: 2, regions: [],
+      structure: {floor: 120, peak: 121, brightFraction: 0.5, stripeX: 0, stripeY: 0},
+    }));
+    const flatEvidence = profile.profileMetalEvidenceSeries(flatSignal);
+    assert.ok(flatEvidence.every(item => !item?.metalLike), "this case has no structural metal evidence");
+    const grayBoundaryLayers = profileLayerTypes(flatEvidence, "Metal", flatSignal);
+    assert.deepEqual(grayBoundaryLayers, ["Metal", "Metal", "Metal", "Oxide", "Oxide", "Oxide", "Metal", "Metal", "Metal"]);
+    assert.deepEqual(profileMetalNumbers(grayBoundaryLayers, 8), [8, 8, 8, undefined, undefined, undefined, 7, 7, 7]);
     const {layerRuns} = await vite.ssrLoadModule("/src/lib/layerType.ts");
     assert.deepEqual(layerRuns(layers), [{layer: "Oxide", first: 0, last: 3}, {layer: "Metal", first: 4, last: 5},
       {layer: "Via", first: 6, last: 7}, {layer: "Metal", first: 8, last: 10}]);

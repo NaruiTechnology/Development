@@ -104,28 +104,39 @@ def paintVia : Nat → List Entry → List Entry
 structure St where
   hist : List Entry := []   -- most recent first
   cur : Layer := .Oxide
+  first : Bool := false
 
 /-- The branch that labels a frame Metal. -/
 def anchors (e : Ev) : Bool := e.confirmed && (e.onset || e.first)
 
 def step (s : St) : Option Ev → St
-  | none => { s with hist := ⟨none, s.cur⟩ :: s.hist }
-  | some e =>
-    if anchors e then
-      let hist :=
-        if e.stripe.isSome && !e.contrastConfirmed then s.hist
-        else match gapLen s.hist false with
-          | some k => paintVia k s.hist
-          | none => s.hist
-      { hist := ⟨some e, .Metal⟩ :: hist, cur := .Metal }
-    else
-      let cur := if !e.metalLike then .Oxide else if e.onset || e.first then .DummyM else s.cur
-      { hist := ⟨some e, cur⟩ :: s.hist, cur }
+  | frame =>
+    if s.first then
+      { hist := ⟨frame, s.cur⟩ :: s.hist, cur := s.cur, first := false }
+    else match frame with
+    | none => { s with hist := ⟨none, s.cur⟩ :: s.hist }
+    | some e =>
+      if anchors e then
+        let hist :=
+          if e.stripe.isSome && !e.contrastConfirmed then s.hist
+          else match gapLen s.hist false with
+            | some k => paintVia k s.hist
+            | none => s.hist
+        { hist := ⟨some e, .Metal⟩ :: hist, cur := .Metal }
+      else
+        let cur := if !e.metalLike then .Oxide else if e.onset || e.first then .DummyM else s.cur
+        { hist := ⟨some e, cur⟩ :: s.hist, cur }
+
+def runFrom (startLayer : Layer) (evs : List (Option Ev)) : St :=
+  evs.foldl step { cur := startLayer, first := true }
 
 def run (evs : List (Option Ev)) : St := evs.foldl step {}
 
 def layersOf (evs : List (Option Ev)) : List Layer :=
   (run evs).hist.reverse.map (·.layer)
+
+def parseFrom (startLayer : Layer) (inp : Input) : List Layer :=
+  (runFrom startLayer (evidence inp)).hist.reverse.map (·.layer)
 
 def parse (inp : Input) : List Layer := layersOf (evidence inp)
 

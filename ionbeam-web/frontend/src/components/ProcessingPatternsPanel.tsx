@@ -27,7 +27,7 @@ import {
   type RingRoi,
 } from "../lib/processingPatterns";
 import { useAppDispatch, useAppSelector } from "../store";
-import { setProfileExpanded, setStartMetal, type ExposureState } from "../store/exposureSlice";
+import { setProfileExpanded, setStartMetal, setStartLayer, type ExposureState } from "../store/exposureSlice";
 import { clearPatternRoi, fetchProcessingPatterns, setPatternWorkflow, selectPattern, setPatternEnabled, setPatternParameter, type PatternInstance } from "../store/processingSlice";
 import { Icon } from "./Icon";
 import { NumberStepperField, NumberStepperInput } from "./NumberStepperField";
@@ -308,6 +308,7 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
   const exposurePhase = useAppSelector(s => s.exposure.phase);
   const viewBusy = useAppSelector(s => s.exposure.viewPhase === "queued" || s.exposure.viewPhase === "scanning");
   const startMetal = useAppSelector(s => s.exposure.startMetal);
+  const startLayer = useAppSelector(s => s.exposure.startLayer);
   const analysisExpanded = useAppSelector(s => s.exposure.profileExpandedKey === spec.key);
   const exposing = useAppSelector(s => s.exposure.activeStepIds.some(id => id.startsWith(`${spec.key}:`)));
   const isActiveExposurePattern = useAppSelector(s => activeExposureNodeId(s.exposure)?.startsWith(`${spec.key}:`) ?? false);
@@ -466,6 +467,17 @@ function PatternCard({ spec, instance, active, indexed = false, countInvalid = f
                 onChange={event => dispatch(setStartMetal(Number(event.target.value)))}>
                 {Array.from({ length: 11 }, (_, index) => 10 - index).map(value =>
                   <option key={value} value={value}>M {value}</option>)}
+              </select>
+            </label>
+            <label className="pattern-parameters-card__step pattern-parameters-card__step--start-layer">
+              <span>{t("processing.profileCreation.startLayer")}</span>
+              <select className="select" aria-label={`${caption}: ${t("processing.profileCreation.startLayer")}`}
+                value={startLayer}
+                disabled={disabled || ["preparing", "running", "paused", "stopping"].includes(exposurePhase)}
+                onChange={event => dispatch(setStartLayer(event.target.value as "Auto" | "Metal" | "Oxide"))}>
+                <option value="Auto">{t("processing.profileCreation.layerAuto")}</option>
+                <option value="Metal">{t("processing.profileCreation.layerMetal")}</option>
+                <option value="Oxide">{t("processing.profileCreation.layerOxide")}</option>
               </select>
             </label>
             <fieldset className="pattern-axis-field pattern-card__axis pattern-parameters-card__direction" disabled={disabled}>

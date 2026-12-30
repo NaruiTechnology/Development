@@ -11,12 +11,17 @@ def frame (t : String) : Option Frame :=
 def code : Layer → String
   | .Oxide => "O" | .DummyM => "D" | .Metal => "M" | .Via => "V"
 
+def layerFrom (t : String) : Layer := if t == "M" then .Metal else .Oxide
+
 partial def main : IO Unit := do
   let stdin ← IO.getStdin
   repeat do
     let line ← stdin.getLine
     if line.isEmpty then break
-    let inp : Input := ((line.trimRight.splitOn " ").filter (· != "")).map frame
-    let layers := String.join ((parse inp).map code)
-    let nums := (numbers 8 inp).map (fun | some n => toString n | none => ".")
+    let fields := (line.trimRight.splitOn " ").filter (· != "")
+    let startLayer := layerFrom (fields.headD "O")
+    let inp : Input := fields.drop 1 |>.map frame
+    let parsed := parseFrom startLayer inp
+    let layers := String.join (parsed.map code)
+    let nums := (numbersFrom 8 none (parsed.zip (evidence inp))).map (fun | some n => toString n | none => ".")
     IO.println s!"{layers} {",".intercalate nums}"

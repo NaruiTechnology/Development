@@ -17,6 +17,7 @@ test("profile creation is opt-in for all patterns and the gray level filter star
     let state = reducer(undefined, {type: "init"});
     assert.equal(state.profileCreation, false);
     assert.equal(state.startMetal, 8);
+    assert.equal(state.startLayer, "Auto");
     assert.equal(state.profileGrayFilter, true);
     assert.equal(state.repeat, 1);
     state = reducer(state, setStartMetal(0));

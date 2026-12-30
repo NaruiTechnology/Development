@@ -4,9 +4,11 @@ Run `./verify.sh`.
 
 ## What is verified
 
-`LayerParser.lean` models `profileMetalEvidenceSeries`, `profileLayerTypes` and `profileMetalNumbers`.
+`LayerParser.lean` models the structure-based `profileMetalEvidenceSeries`, `profileLayerTypes` and `profileMetalNumbers` paths.
 `conformance.test.mjs` compares the model with the TypeScript on 20,000 random profiles (labels and metal numbers).
 The proofs are about the model; the link to the TypeScript is tested, not proven.
+
+The TypeScript-only fallback for profiles with no confirmed structural metal uses confirmed gray-step direction. Its regression is in `frontend/tests/profileMetal.test.mjs`. `check-profiles.mjs` accepts either a database export or one saved profile document directly.
 
 Not covered: pixel measurements and their thresholds, gray boundary detection (the "Target gray boundary" list),
 material matching, integrity checks and manual label overrides.
@@ -42,8 +44,8 @@ metal ratio from the current Materials table. The example uses 1.4706.
 
     tmp=$(mktemp -d)
     psql -X -At -v ON_ERROR_STOP=1 -f export-profiles.sql -o "$tmp/profiles.json"
-    node check-profiles.mjs "$tmp/profiles.json" --ratio 1.4706
-    PROFILE_JSON="$tmp/profiles.json" PROFILE_RATIO=1.4706 ./verify.sh
+    node check-profiles.mjs "$tmp/profiles.json" --ratio 1.4706 --start-layer Metal
+    PROFILE_JSON="$tmp/profiles.json" PROFILE_RATIO=1.4706 PROFILE_START_LAYER=Metal ./verify.sh
 
 Keep exports outside the repository and delete them after use. The export excludes
 images. If measurements are missing, restore them with the frontend replay loader

@@ -29,6 +29,7 @@ test("Lean model matches the TypeScript layer parser", async () => {
     const cases = Array.from({length: 20000}, () =>
       Array.from({length: Math.floor(random() * 16)}, (_, pass) => ({pass, estimatedDepthNM: null, ...frame()})));
     const ratio = process.env.PROFILE_RATIO ? Number(process.env.PROFILE_RATIO) : profile.DEFAULT_METAL_RATIO;
+    const startLayer = process.env.PROFILE_START_LAYER === "Oxide" ? "Oxide" : "Metal";
     assert.ok(Number.isFinite(ratio) && ratio > 0);
     if (process.env.PROFILE_JSON) {
       const rows = JSON.parse(readFileSync(process.env.PROFILE_JSON, "utf8"));
@@ -36,7 +37,7 @@ test("Lean model matches the TypeScript layer parser", async () => {
       console.log(`# included ${rows.length} saved profiles`);
     }
     // Abstract each frame with the parser's own functions.
-    const encode = samples => samples.map((sample, i) => {
+    const encode = samples => `${startLayer === "Metal" ? "M" : "O"} ` + samples.map((sample, i) => {
       if (!profile.profileMetalContrast(sample, ratio)) return "-";
       const bright = profile.profileMetalContrast(sample, ratio).metalLike ? 1 : 0;
       // For a two-frame series, the first frame's stripeAxis is the shared pair.
@@ -45,7 +46,7 @@ test("Lean model matches the TypeScript layer parser", async () => {
     }).join(" ");
     const actual = cases.map(samples => {
       const evidence = profile.profileMetalEvidenceSeries(samples, ratio);
-      const layers = layer.profileLayerTypes(evidence);
+      const layers = layer.profileLayerTypes(evidence, startLayer);
       const numbers = layer.profileMetalNumbers(layers, 8, evidence);
       return layers.map(l => l[0]).join("") + " " + Array.from(numbers, n => n ?? ".").join(",");
     });

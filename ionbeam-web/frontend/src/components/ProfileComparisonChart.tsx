@@ -665,8 +665,9 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     return () => controller.abort();
   }, [canPreview, captureKey, captureLabel, snapshot, replayImage, embeddedImage, storedFrame, endpoint]);
   const metalEvidence = useMemo(() => profileMetalEvidenceSeries(allSamples, metalRatio), [allSamples, metalRatio]);
+  const startLayer = useAppSelector(s => s.exposure.startLayer);
   const layers = useMemo(() => {
-    const result = profileLayerTypes(metalEvidence);
+    const result = profileLayerTypes(metalEvidence, startLayer === "Auto" ? "Auto" : startLayer === "Metal" ? LayerType.Metal : LayerType.Oxide, allSamples);
     const transitions = series?.detection?.transitions ?? [];
     // A reviewed annotation applies only until the next confirmed boundary.
     transitions.forEach((item,i)=>{
@@ -679,7 +680,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       });
     });
     return result;
-  }, [metalEvidence,series?.detection,allSamples]);
+  }, [metalEvidence,startLayer,series?.detection,allSamples]);
   const layerTypes = useAppSelector(s => s.processing.layerTypes);
   const sampleWithMaterialChoice = (sample: ProfileSample, overrides: Record<string, string>): ProfileSample => {
     const choice = overrides[profileTransitionSampleKey(sample)];

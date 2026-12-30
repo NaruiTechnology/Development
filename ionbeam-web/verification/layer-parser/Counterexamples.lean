@@ -38,4 +38,6 @@ def cases : List (Input × List Layer) := [
 
 example : cases.all (fun c => valid c.1 && parse c.1 == c.2) = true := by decide
 
+example : parseFrom .Metal [D, D, B, B, B] = [Metal, Oxide, Metal, Metal, Metal] := by decide
+
 end LayerParser

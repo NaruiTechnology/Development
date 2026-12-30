@@ -8,11 +8,14 @@ import {loadParser} from "./loadParser.mjs";
 const args = process.argv.slice(2);
 const at = args.indexOf("--ratio");
 const ratio = at < 0 ? undefined : Number(args.splice(at, 2)[1]);
-if (!args[0] || (at >= 0 && !(ratio > 0))) {
-  console.error("usage: check-profiles.mjs profiles.json [--ratio N]");
+const layerAt = args.indexOf("--start-layer");
+const startLayer = layerAt < 0 ? "Auto" : args.splice(layerAt, 2)[1];
+if (!args[0] || (at >= 0 && !(ratio > 0)) || !["Auto", "Metal", "Oxide"].includes(startLayer)) {
+  console.error("usage: check-profiles.mjs profiles.json [--ratio N] [--start-layer Auto|Metal|Oxide]");
   process.exit(2);
 }
-const rows = JSON.parse(readFileSync(args[0], "utf8"));
+const input = JSON.parse(readFileSync(args[0], "utf8"));
+const rows = Array.isArray(input) ? input : [{equipment_id: "local file", document: input}];
 const {vite, profile, layer} = await loadParser();
 const span = (first, last) => first === last ? `${first + 1}` : `${first + 1}-${last + 1}`;
 try {
@@ -20,9 +23,10 @@ try {
   for (const row of rows) {
     const samples = row.document?.samples ?? [];
     const evidence = profile.profileMetalEvidenceSeries(samples, ratio);
-    const layers = layer.profileLayerTypes(evidence);
+    const layers = layer.profileLayerTypes(evidence, startLayer, samples);
     const runs = layer.layerRuns(layers);
-    console.log(`\n== equipment ${row.equipment_id} / ${row.region} / ${row.technology_node}: ${samples.length} frames`);
+    const scope = [row.equipment_id, row.region, row.technology_node].filter(Boolean).join(" / ") || "profile";
+    console.log(`\n== ${scope}: ${samples.length} frames`);
     console.log("  parsed: " + runs.map(r => `${r.layer} ${span(r.first, r.last)}`).join(", "));
     const bare = samples.filter(s => !s.structure).length;
     const noStripes = samples.filter(s => s.structure && s.structure.stripeX == null).length;
