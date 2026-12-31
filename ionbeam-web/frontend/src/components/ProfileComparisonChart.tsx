@@ -376,6 +376,18 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
     setLayerProfileCollapsed(!(hasProfileData || endpointAvailable || hasMessageError));
   }, [hasProfileData, endpointAvailable, hasMessageError]);
   useEffect(() => {
+    if (profileCreation) {
+      setLoadingInitialPlot(false);
+      setSavedAvailable(false);
+      setSavedSeries(null);
+      setSavedDepthStep(null);
+      setPreviewFrame(null);
+      setSavedImageExpanded(true);
+      setWindowEnd(null);
+      setProfileSaveStatus(null);
+      setMessage(null);
+      return;
+    }
     if (!hasScope) return;
     let activeRequest: AbortController | undefined;
     const loadInitialPlot = async () => {
@@ -452,7 +464,7 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
       window.removeEventListener(PROFILE_SAVED_EVENT, markSaved);
       activeRequest?.abort();
     };
-  }, [endpoint, hasScope, region, equipmentId, technologyNode, t]);
+  }, [endpoint, hasScope, region, equipmentId, technologyNode, profileCreation, t]);
   useEffect(() => {
     if (allSamples.length === 0) setWindowEnd(null);
   }, [allSamples.length]);
