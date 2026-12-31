@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import { Header } from "./components/Header";
+import { ErrorWedge } from "./components/ErrorWedge";
 import { ImagePanelLayoutControls } from "./components/ImagePanelLayoutControls";
 import { ProcessingImagePanel } from "./components/ProcessingImagePanel";
 import { ExposureLatticeMessage, ExposureLatticeProgress, ExposureViewCanvasOverlay } from "./components/ExposureLatticeOverlay";
@@ -1827,6 +1828,7 @@ function WorkspaceApp({ activeTopTab, setActiveTopTab }: {
         scanLocked={scanActive || adcActive}
         adcTestActive={adcActive}
       />
+      <ErrorWedge signedInUser={signedInUser} />
 
       {grayScaleConfirmOpen && pendingGrayScaleSelection !== null && pendingGrayScaleAnchor === null && (
         <GrayScaleConfirmDialog

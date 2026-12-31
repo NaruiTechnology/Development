@@ -272,9 +272,9 @@ class IobeamDataSubtarget(Elaboratable):
                     for pin in pins:
                         m.d.comb += pin.eq(Value.cast(signal)[0])
 
-        external_enable = executor.ext_ctrl_enable if self.allow_external_takeover else 0
+        external_enable = executor.ext_ctrl_enable
         connect_pins("ebeam_scan_enable",  int(self.allow_external_takeover))
-        connect_pins("ibeam_scan_enable",  external_enable)
+        connect_pins("ibeam_scan_enable",  int(self.allow_external_takeover))
         connect_pins("ebeam_blank_enable", external_enable)
         connect_pins("ibeam_blank_enable", external_enable | int(self.hold_ibeam_blank_enable))
 

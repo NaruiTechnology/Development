@@ -7,6 +7,7 @@ like the production log (silent sender, USB read TimeoutError).
 """
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from GlasgowDataIO.IobeamControl.commands.structs import DACCodeRange, OutputMode
 from GlasgowDataIO.IobeamControl.macros.raster import RasterScanCommand
@@ -65,6 +66,37 @@ class PipelineTokenRaceTest(unittest.IsolatedAsyncioTestCase):
         got, stream = await self._run(max_pipeline=2, frames_chunks=60)
         self.assertEqual(got, 60)
         self.assertGreaterEqual(stream.chunks_written, 60)
+
+    async def test_receiver_timeout_cancels_blocked_sender(self):
+        class FailingReadStream(FakeStream):
+            async def read(self, n):
+                if n == 4:
+                    self._armed = True
+                    return b"\x00" * 4
+                await asyncio.sleep(0)
+                raise TimeoutError("injected read timeout")
+
+        stream = FailingReadStream(flush_delay=0, read_delay=0)
+        cmd = RasterScanCommand(
+            x_range=DACCodeRange(0, 8, 1), y_range=DACCodeRange(0, 8, 1),
+            dwell_time=1, cookie=1, output_mode=OutputMode.SixteenBit,
+            max_pipeline=1, continuous=True)
+        created = []
+        real_create_task = asyncio.create_task
+
+        def track(coro):
+            task = real_create_task(coro)
+            created.append(task)
+            return task
+
+        with patch("GlasgowDataIO.IobeamControl.macros.raster.asyncio.create_task",
+                   side_effect=track):
+            with self.assertRaisesRegex(TimeoutError, "injected read timeout"):
+                async for _ in cmd.transfer(stream, latency=16):
+                    pass
+
+        self.assertEqual(len(created), 1)
+        self.assertTrue(created[0].done())
 
 
 if __name__ == "__main__":

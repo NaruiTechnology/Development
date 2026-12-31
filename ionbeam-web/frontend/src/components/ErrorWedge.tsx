@@ -29,7 +29,9 @@ export function ErrorWedge({ signedInUser }: { signedInUser: SignedInUser | null
     service?.state === "error"
       ? service.last_error || t("validation.deviceError")
       : null;
-  const message = scanError || statusError || serviceError;
+  const serviceWarning = service?.warnings?.length ? service.warnings.join(" · ") : null;
+  const message = scanError || statusError || serviceError || serviceWarning;
+  const warningOnly = !scanError && !statusError && !serviceError && Boolean(serviceWarning);
   const canRequestScanRole = message === t("scan.permission.required");
 
   async function requestScanRole() {
@@ -58,12 +60,12 @@ export function ErrorWedge({ signedInUser }: { signedInUser: SignedInUser | null
 
   return (
     <div
-      className="error-wedge"
+      className={warningOnly ? "error-wedge error-wedge--warning" : "error-wedge"}
       role="alert"
       aria-live="assertive"
       hidden={!message}
     >
-      <div className="error-wedge__label">{t("error.label")}</div>
+      <div className="error-wedge__label">{t(warningOnly ? "warning.label" : "error.label")}</div>
       <div className="error-wedge__content">
         <div className="error-wedge__message">{message}</div>
         {requestMessage && <div className="error-wedge__message">{requestMessage}</div>}

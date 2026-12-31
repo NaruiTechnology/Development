@@ -89,6 +89,38 @@ class LauncherReleasesDeviceTest(unittest.IsolatedAsyncioTestCase):
             await self.launch(download_target=AsyncMock(side_effect=OSError("download failed")),
                               close=Mock(side_effect=broken_close))
 
+    async def test_unconfigured_fpga_retries_once_with_forced_reload(self):
+        with patch(f"{MODULE}.GlasgowDevice", side_effect=lambda *_: FakeDevice()), \
+             patch(f"{MODULE}.GlasgowHardwareTarget", FakeTarget), \
+             patch(f"{MODULE}.DirectDemultiplexer") as demux, \
+             patch(f"{MODULE}.asyncio.sleep", new_callable=AsyncMock):
+            demux.return_value.claim_interface = AsyncMock(
+                side_effect=[RuntimeError("FPGA is not configured"), "iface"])
+            iface, programmed = await self.launcher._launch_applet(
+                self.applet, self.args)
+
+        self.assertEqual(iface, "iface")
+        self.assertFalse(programmed)
+        self.assertEqual(len(FakeDevice.instances), 2)
+        FakeDevice.instances[0].close.assert_called_once()
+        FakeDevice.instances[1].close.assert_not_called()
+        self.assertFalse(FakeDevice.instances[0].download_target.await_args.kwargs["reload"])
+        self.assertTrue(FakeDevice.instances[1].download_target.await_args.kwargs["reload"])
+
+    async def test_forced_reload_does_not_retry_configuration_failure(self):
+        with patch(f"{MODULE}.GlasgowDevice", side_effect=lambda *_: FakeDevice()), \
+             patch(f"{MODULE}.GlasgowHardwareTarget", FakeTarget), \
+             patch(f"{MODULE}.DirectDemultiplexer") as demux, \
+             patch(f"{MODULE}.asyncio.sleep", new_callable=AsyncMock):
+            demux.return_value.claim_interface = AsyncMock(
+                side_effect=RuntimeError("FPGA is not configured"))
+            with self.assertRaisesRegex(RuntimeError, "FPGA is not configured"):
+                await self.launcher._launch_applet(
+                    self.applet, self.args, reload=True)
+
+        self.assertEqual(len(FakeDevice.instances), 1)
+        FakeDevice.instances[0].close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

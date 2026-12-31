@@ -37,6 +37,7 @@ class ServiceStatus(BaseModel):
     scan_selector: Optional[SelectorStatus] = None
     state: DeviceState
     last_error: Optional[str] = None
+    warnings: List[str] = Field(default_factory=list)
     scans_completed: int = 0
     chunks_in_flight: int = 0
 

@@ -1,4 +1,5 @@
 """Translate explicit instrument configuration to the vendored Glasgow API."""
+import logging
 import math
 
 from .glasgowLib.glasgow.abstract import GlasgowPin
@@ -12,6 +13,7 @@ BEAM_PORTS = tuple(f"{beam}_{role}" for beam in ("ebeam", "ibeam")
 
 
 DEFAULT_STALL_BLANK_MS = 100
+logger = logging.getLogger(__name__)
 
 
 def is_production_config(config):
@@ -31,18 +33,40 @@ def external_takeover_config(config):
     return not is_production_config(config)
 
 
-def smh_scan_dac_limits(config, action, beam_pins=()):
-    """Resolve SMH DAC bounds and require voltage qualification for physical takeover."""
+def smh_scan_dac_limits(config, action, beam_pins=(), warning_sink=None):
+    """Resolve SMH DAC bounds; warn rather than gate physical scan takeover."""
     if "smhDeflection" not in action:
         return None
     settings = action["smhDeflection"]
     validate_smh_config(settings, beam_pins)
-    limits = generator_dac_limits(settings)
     has_physical_io = is_production_config(config) or bool(action.get("pins"))
     required = has_physical_io and external_takeover_config(config)
-    if required and limits is None:
-        raise ValueError("physical SMH takeover requires calibrated smhDeflection.generatorDacRanges")
-    validate_voltage_envelope(settings, limits, required=required)
+
+    def calibration_warning(message):
+        logger.warning("SMH calibration warning: %s", message)
+        if warning_sink is not None:
+            warning_sink(f"SMH calibration: {message}")
+
+    try:
+        limits = generator_dac_limits(settings)
+    except ValueError as error:
+        if not required:
+            raise
+        limits = None
+        calibration_warning(f"{error}; continuing without DAC clamps")
+
+    if required and limits is None and "generatorDacRanges" not in settings:
+        calibration_warning("generatorDacRanges is unset; continuing without DAC clamps")
+
+    try:
+        validate_voltage_envelope(settings, limits, required=False)
+    except ValueError as error:
+        if not required:
+            raise
+        calibration_warning(f"{error}; scan and milling are allowed")
+    else:
+        if required and "voltageEnvelope" not in settings:
+            calibration_warning("voltageEnvelope is unset; scan and milling are allowed")
     return limits
 
 

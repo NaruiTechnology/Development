@@ -79,12 +79,11 @@ class DownloadTargetCacheTestCase(unittest.IsolatedAsyncioTestCase):
         device.download_bitstream = download
         adc_id, scan_id = b"a" * 16, b"s" * 16
         for image_id in (adc_id, scan_id, adc_id, adc_id):
-            previous = running
             events.clear()
             plan = SimpleNamespace(bitstream_id=image_id,
                                    get_bitstream=AsyncMock(return_value=b"image"))
             self.assertTrue(await device.download_target(plan, reload=True))
-            self.assertEqual(events, [("read", previous), ("download", image_id),
+            self.assertEqual(events, [("download", image_id),
                                       ("read", image_id)])
 
     async def test_programmed_image_id_must_match_plan(self):

@@ -1037,6 +1037,7 @@ export const zhCN: Partial<TranslationTable> = {
 
   /* ===== error wedge ============================================== */
   "error.label": "错误",
+  "warning.label": "警告",
 
   /* ===== management report ======================================= */
   "report.eyebrow": "管理报告",

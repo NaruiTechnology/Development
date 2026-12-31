@@ -68,7 +68,7 @@ in the same environment.
 
 ### SMH voltage qualification
 
-Before opening Glasgow for external takeover with physical I/O, the scan service checks the profile's inclusive `smhDeflection.generatorDacRanges` and measured `smhDeflection.voltageEnvelope`. The same check runs when the FPGA applet builds. The service rejects a range that can exceed either deflector's measured plate limit under simultaneous X/Y and the configured corrections. This check also applies to FPGA simulation profiles with physical pin mappings. See the [SMH commissioning instructions](../GlasgowDataIO/Hardware/SMHDeflection/README.md#generator-voltage-and-electrode-headroom) for the measurement and configuration fields.
+Before opening Glasgow for external takeover with physical I/O, the scan service checks the profile's inclusive `smhDeflection.generatorDacRanges` and measured `smhDeflection.voltageEnvelope`. The same check runs when the FPGA applet builds. Missing or out-of-envelope calibration now logs a warning and allows scan and milling operations to proceed; the warning is returned in service status and displayed in the web UI. Valid DAC code ranges still clamp FPGA output. Without valid ranges, the FPGA has no calibration-derived DAC clamp. This check also applies to FPGA simulation profiles with physical pin mappings. See the [SMH commissioning instructions](../GlasgowDataIO/Hardware/SMHDeflection/README.md#generator-voltage-and-electrode-headroom) for the measurement and configuration fields.
 
 ## Run the service
 

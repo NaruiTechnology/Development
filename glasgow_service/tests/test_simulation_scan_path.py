@@ -83,28 +83,33 @@ def make_service(*, simulation=None, production=False, connection=None,
     return svc
 
 
-def test_nonproduction_smh_profile_reaches_hardware_for_selector_control():
+def test_nonproduction_smh_profile_uses_simulated_scan_data():
     svc = make_service(smh_enabled=True)
     req = RasterRequest(resolution=128, dwell=2, latency_bytes=4096)
 
-    assert svc._hardware_free(req) is False
+    assert svc._hardware_free(req) is True
     assert svc._raster_params_defaults.external_control is True
     assert svc._vector_params_defaults.external_control is True
 
 
-def test_smh_takeover_requires_voltage_qualification_before_claiming_usb(monkeypatch):
+def test_smh_takeover_warns_without_voltage_qualification_and_connects(monkeypatch):
     svc = DeviceService(CONFIG_PATH)
     svc._config.__dict__["allowExternalTakeover"] = True
     svc._action_defaults["smhDeflection"]["generatorDacRanges"] = {
         "x": [0, 16383], "y": [0, 16383],
     }
 
-    def unexpected_claim():
-        pytest.fail("claimed USB before validating SMH electrode limits")
+    class FakeConnection:
+        def __init__(self, config):
+            self.connected = False
 
-    monkeypatch.setattr(svc, "_claim_device", unexpected_claim)
-    with pytest.raises(DeviceNotReady, match="requires calibrated smhDeflection.voltageEnvelope"):
-        asyncio.run(svc._ensure_conn())
+        async def _connect(self):
+            self.connected = True
+
+    monkeypatch.setattr("glasgow_service.service.GlasgowConnection", FakeConnection)
+    monkeypatch.setattr(svc, "_claim_device", lambda: None)
+    connection = asyncio.run(svc._ensure_conn())
+    assert connection.connected
 
 
 def collect(svc, kind, req):

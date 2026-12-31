@@ -1046,6 +1046,7 @@ export const zhTW: Partial<TranslationTable> = {
 
   /* ===== error wedge ============================================== */
   "error.label": "錯誤",
+  "warning.label": "警告",
 
   /* ===== management report ======================================= */
   "report.eyebrow": "管理報告",

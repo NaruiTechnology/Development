@@ -1,8 +1,10 @@
 """Local, isolated C3 LED fixture. Never use the beam controller for this."""
-import asyncio
+import logging
 import re
-from contextlib import asynccontextmanager, closing
+from contextlib import AsyncExitStack, asynccontextmanager, closing
 from pathlib import Path
+
+import usb1
 
 from amaranth import Cat, Const, Elaboratable, Module, Signal
 from amaranth.lib import io
@@ -23,7 +25,8 @@ def armed(svc, logger=None):
         return None
     action = svc._action_defaults
     pins = action.get("beam", {}).get("ion", {}).get("pinout", {})
-    if (action.get("simulation", {}).get("enabled") is not True
+    if (bool(getattr(svc._config, "IsProduction", True))
+            or action.get("simulation", {}).get("enabled") is not True
             or pins.get("scan_enable") != "A0,A1"):
         return None
     fields = ARM.read_text().split()
@@ -75,6 +78,16 @@ class FixtureDevice(GlasgowDevice):
         self.attachment = (bus, address)
         super().__init__(serial=serial)
 
+    async def download_target(self, plan, *, reload=False):
+        try:
+            return await super().download_target(plan, reload=reload)
+        except (usb1.USBErrorPipe, TimeoutError):
+            # Only the isolated fixture is held here, before any stream starts.
+            logging.getLogger("GlasgowService").warning(
+                "Resetting stalled simulation LED fixture and retrying configuration")
+            self.usb_handle.resetDevice()
+            return await super().download_target(plan, reload=True)
+
     def _enumerate_devices(self, context):
         devices = {}
         for dev in context.getDeviceIterator(skip_on_error=True):
@@ -90,25 +103,16 @@ class FixtureDevice(GlasgowDevice):
 
 
 class Indicators(Elaboratable):
-    def __init__(self, port, cycles=96_000_000):
+    def __init__(self, port, takeover):
         self.port = port
-        self.cycles = cycles
-        self.trigger = Signal()
+        self.takeover = takeover
         self.pads = Signal(2)
 
     def elaborate(self, platform):
         m = Module()
         m.submodules.driver = driver = io.Buffer("io", self.port)
-        ticks = Signal(range(self.cycles + 1))
-        previous = Signal()
-        m.d.sync += [previous.eq(self.trigger), self.pads.eq(driver.i)]
-        with m.If(self.trigger == 0):
-            m.d.sync += ticks.eq(0)
-        with m.Elif(~previous):
-            m.d.sync += ticks.eq(self.cycles)
-        with m.Elif(ticks.any()):
-            m.d.sync += ticks.eq(ticks - 1)
-        m.d.comb += [driver.oe.eq(1), driver.o.eq(ticks.any().replicate(2))]
+        m.d.sync += self.pads.eq(driver.i)
+        m.d.comb += [driver.oe.eq(1), driver.o.eq(3 if self.takeover else 0)]
         return m
 
 
@@ -126,12 +130,12 @@ class BlankIndicators(Elaboratable):
         return m
 
 
-def image(selected):
+def image(selected, takeover):
     assembly = HardwareAssembly(revision="C3")
     assembly.use_voltage({"A": 3.3})
-    leds = assembly.add_submodule(Indicators(assembly.add_port("A0,A1", name="indicators")))
+    leds = assembly.add_submodule(Indicators(assembly.add_port("A0,A1", name="indicators"), takeover))
     blank = assembly.add_submodule(BlankIndicators(assembly.add_port("A2,A3,A4", name="blank"), selected))
-    return (assembly, assembly.add_rw_register(leds.trigger),
+    return (assembly,
             assembly.add_ro_register(leds.pads), assembly.add_rw_register(blank.active))
 
 
@@ -141,7 +145,7 @@ async def run(svc, logger):
         if not target:
             return
         serial, bus, address = target
-        assembly, trigger, pads, _ = image(ion_selected(svc._action_defaults))
+        assembly, pads, _ = image(ion_selected(svc._action_defaults), svc._allow_external_takeover)
         await assembly.artifact().get_bitstream()
         with DeviceLock("isolated LED fixture"):
             device = FixtureDevice(serial, bus, address)
@@ -154,23 +158,11 @@ async def run(svc, logger):
                 device.usb_handle.releaseInterface(0)
                 await assembly.start(device=device, reload_bitstream=True)
                 try:
-                    await trigger.set(0)
-                    if await pads.get() != 0:
-                        raise RuntimeError("expected A0/A1 low")
-                    if not ion_selected(svc._action_defaults) or armed(svc) != target:
-                        logger.info("[bench_led] ion disabled, FPGA A0=0 A1=0")
-                        return
-                    await trigger.set(1)
-                    await asyncio.sleep(0.1)
-                    if await pads.get() != 3 or "alert" in await device.status():
+                    expected = 3 if svc._allow_external_takeover else 0
+                    if await pads.get() != expected or "alert" in await device.status():
                         raise RuntimeError("A0/A1 readback or port alert")
-                    logger.info("[bench_led] %s ion pulse FPGA A0=1 A1=1", serial)
-                    await asyncio.sleep(2)
-                    if await pads.get() != 0:
-                        raise RuntimeError("FPGA pulse did not expire")
-                    logger.info("[bench_led] pulse complete FPGA A0=0 A1=0")
+                    logger.info("[bench_led] %s takeover pin readback=%d", serial, expected)
                 finally:
-                    await trigger.set(0)
                     await assembly.stop()
             finally:
                 device.close()
@@ -179,14 +171,14 @@ async def run(svc, logger):
 
 
 @asynccontextmanager
-async def stream_indicator(svc, req):
+async def _stream_indicator(svc, req):
     """Show simulated stream activity on the explicitly armed LED fixture."""
     target = armed(svc)
     if not target or not ion_selected(svc._action_defaults) or req.beam_type != "Ion":
         yield
         return
     with DeviceLock("simulated stream LED fixture"):
-        assembly, _, _, active = image(True)
+        assembly, _, active = image(True, svc._allow_external_takeover)
         with closing(FixtureDevice(*target)) as device:
             if armed(svc) != target:
                 raise RuntimeError("Isolated LED fixture attachment changed")
@@ -200,3 +192,20 @@ async def stream_indicator(svc, req):
                     await active.set(0)
                 finally:
                     await assembly.stop()
+
+@asynccontextmanager
+async def stream_indicator(svc, req):
+    """A display fixture failure must not interrupt the simulated data stream."""
+    display = AsyncExitStack()
+    logger = logging.getLogger("GlasgowService")
+    try:
+        await display.enter_async_context(_stream_indicator(svc, req))
+    except Exception:
+        logger.warning("Simulation LED fixture unavailable", exc_info=True)
+    try:
+        yield
+    finally:
+        try:
+            await display.aclose()
+        except Exception:
+            logger.warning("Simulation LED fixture cleanup failed", exc_info=True)

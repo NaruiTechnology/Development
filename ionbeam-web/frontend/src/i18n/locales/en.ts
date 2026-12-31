@@ -810,6 +810,7 @@ export const en = {
 
   /* ===== error wedge ============================================== */
   "error.label": "Error",
+  "warning.label": "Warning",
 
   /* ===== management report ======================================= */
   "report.eyebrow": "Management Report",

@@ -124,16 +124,21 @@ class ScanConfigurationTest(unittest.TestCase):
         action = GetStateConfigByName(config, "streamData")["actionData"]
         config.IsProduction = False
         config.__dict__["allowExternalTakeover"] = True
-        with self.assertRaisesRegex(ValueError, "physical SMH takeover requires calibrated"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertTrue(args.allow_external_takeover)
+        self.assertIsNone(args.generator_dac_limits)
         pins = action.pop("pins")
-        self.assertTrue(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertTrue(args.allow_external_takeover)
         action["pins"] = pins
         config.IsProduction = True
-        with self.assertRaisesRegex(ValueError, "physical SMH takeover requires calibrated"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertTrue(args.allow_external_takeover)
         config.__dict__["allowExternalTakeover"] = False
-        self.assertFalse(configure_scan_args(config, action, SimpleNamespace()).allow_external_takeover)
+        args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertFalse(args.allow_external_takeover)
         config.__dict__.pop("allowExternalTakeover")
         action["smhDeflection"]["correctionDacPinPlan"]["clock"] = "A2"
         with self.assertRaisesRegex(ValueError, "clock reuses pin A2"):
@@ -181,13 +186,14 @@ class ScanConfigurationTest(unittest.TestCase):
                     )
                     self.assertIs(args.allow_external_takeover, takeover)
 
-    def test_smh_rejects_unqualified_or_over_rail_scan_rectangles(self):
+    def test_smh_voltage_qualification_warns_without_blocking_scan_or_milling(self):
         config = {"IsProduction": True, "allowExternalTakeover": True}
         smh = {"mixCoefficient": 0.414,
                "generatorDacRanges": {"x": [100, 15000], "y": [200, 14000]}}
         action = {"smhDeflection": smh}
-        with self.assertRaisesRegex(ValueError, "requires calibrated smhDeflection.voltageEnvelope"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertEqual(args.generator_dac_limits, ((100, 15000), (200, 14000)))
         envelope = smh["voltageEnvelope"] = {
             "generatorVoltsAtDacLimits": {"x": [-200, 200], "y": [-200, 200]},
             "offsetLimitsVolts": {"vox": 0, "voy": 0, "va": 0, "vb": 0},
@@ -195,18 +201,21 @@ class ScanConfigurationTest(unittest.TestCase):
             "slavePlateLimitVolts": 140,
             "slaveScale": -0.6,
         }
-        with self.assertRaisesRegex(ValueError, "master worst-case electrode voltage 282.800"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertEqual(args.generator_dac_limits, ((100, 15000), (200, 14000)))
         envelope["generatorVoltsAtDacLimits"] = {"x": [-100, 100], "y": [-100, 100]}
         self.assertEqual(configure_scan_args(config, action, SimpleNamespace()).generator_dac_limits,
                          ((100, 15000), (200, 14000)))
         envelope["offsetLimitsVolts"].update(vox=4, va=4)
-        with self.assertRaisesRegex(ValueError, "master worst-case electrode voltage 149.400"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertEqual(args.generator_dac_limits, ((100, 15000), (200, 14000)))
         envelope["offsetLimitsVolts"].update(vox=0, va=0)
         envelope["slaveScale"] = -1
-        with self.assertRaisesRegex(ValueError, "slave worst-case electrode voltage 141.400"):
-            configure_scan_args(config, action, SimpleNamespace())
+        with self.assertLogs("GlasgowDataIO.IobeamControl.scanConfiguration", level="WARNING"):
+            args = configure_scan_args(config, action, SimpleNamespace())
+        self.assertEqual(args.generator_dac_limits, ((100, 15000), (200, 14000)))
 
     def test_b_only_pins_use_indices_relative_to_claimed_port(self):
         args = configure_scan_args(None, {"beam": {"ion": {"pinout": {"blank": "B2#,B3"}}}},

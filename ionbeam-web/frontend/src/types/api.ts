@@ -15,6 +15,7 @@ export interface ServiceStatus {
   scan_selector?: {event: string; readback_available: boolean} | null;
   state: DeviceState;
   last_error: string | null;
+  warnings?: string[];
   scans_completed: number;
   chunks_in_flight: number;
   vacuum_enabled: boolean;

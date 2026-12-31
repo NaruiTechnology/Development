@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,9 +17,11 @@ def test_selector_status(reply):
         service = DeviceService(str(config))
         service._allow_external_takeover = True
         service._action_defaults["beam"] = {"ion": {"pinout": {"scan_enable": "A0,A1"}}}
+        service._action_defaults.pop("smhDeflection", None)
         await service.start()
-        unknown = {"A0": None, "A1": None}
-        assert service.status().scan_selector.commanded == unknown
+        held = {"A0": 1, "A1": 1}
+        assert service.status().scan_selector.commanded == {"A0": None, "A1": None}
+        service._conn = SimpleNamespace(connected=True)
         axis = DACCodeRange(start=0, count=1, step=1)
         cmd = RasterScanCommand(axis, axis, 1, 2)
         service._activate_command(cmd)
@@ -30,15 +33,13 @@ def test_selector_status(reply):
         await RecordingConnection(stream)._release_external_control(cmd)
         final = service.status().scan_selector
         assert final.event == ("release_acknowledged" if reply else "release_unconfirmed")
-        assert final.commanded == ({"A0": 0, "A1": 0} if reply else unknown)
-        assert active.commanded == {"A0": 1, "A1": 1}
+        assert final.commanded == held
+        assert active.commanded == held
 
     asyncio.run(run())
 
 
-def test_uncalibrated_selector_stays_unknown():
-    from glasgow_service.service import DeviceNotReady
-
+def test_unqualified_selector_warns_without_eager_connection():
     async def run():
         config = Path(__file__).resolve().parents[2] / "GlasgowDataIO/Json/streamData.json"
         service = DeviceService(str(config))
@@ -46,11 +47,13 @@ def test_uncalibrated_selector_stays_unknown():
         service._allow_external_takeover = True
         service._action_defaults["smhDeflection"].pop("generatorDacRanges", None)
         await service.start()
-        assert "generatorDacRanges" in service.status().scan_selector.blocked_reason
-        with pytest.raises(DeviceNotReady):
-            await service._ensure_conn()
         status = service.status().scan_selector
-        assert status.event == "blocked"
+        assert status.event == "no_command"
+        assert status.blocked_reason is None
         assert status.commanded == {"A0": None, "A1": None}
+        assert any("generatorDacRanges is unset" in warning
+                   for warning in service.status().warnings)
+        assert any("voltageEnvelope is unset" in warning
+                   for warning in service.status().warnings)
 
     asyncio.run(run())

@@ -297,9 +297,8 @@ class RasterScanCommand(BaseCommand):
         await RasterRegionCommand(
             x_range=self._x_range, y_range=self._y_range,
         ).transfer(stream)
-        asyncio.create_task(sender())
-
-        cookie = await stream.read(4)
+        sender_task = asyncio.create_task(sender())
+        receiver_complete = False
         outcome = "error"
         summary_logged = False
 
@@ -310,6 +309,7 @@ class RasterScanCommand(BaseCommand):
                 self._logger.info(stats.summary(result))
 
         try:
+            cookie = await stream.read(4)
             for commands, pixel_count in self._iter_chunks(latency):
                 tokens += 1
                 token_sem.release()
@@ -328,11 +328,30 @@ class RasterScanCommand(BaseCommand):
                 stats.consumed(time.perf_counter() - t_yield)
             else:
                 outcome = "ok"
+            receiver_complete = True
         except GeneratorExit:
             outcome = "closed"
             raise
         finally:
             emit_summary(outcome)
+            if not receiver_complete:
+                sender_task.cancel()
+                await asyncio.gather(sender_task, return_exceptions=True)
+            else:
+                try:
+                    await asyncio.wait_for(asyncio.shield(sender_task), timeout=5.0)
+                except asyncio.TimeoutError:
+                    sender_task.cancel()
+                    await asyncio.gather(sender_task, return_exceptions=True)
+                    self._logger.warning(
+                        "raster sender did not finish drain within 5s; cancelled")
+                except asyncio.CancelledError:
+                    sender_task.cancel()
+                    await asyncio.gather(sender_task, return_exceptions=True)
+                    raise
+                except Exception:
+                    self._logger.exception("raster sender task raised during transfer cleanup")
+                    raise
         await VectorPixelCommand(
             x_coord=self._x_range.start, y_coord=self._y_range.start,
             dwell_time=1,

@@ -33,8 +33,8 @@ class LatticeVectorTest(unittest.TestCase):
         self.assertEqual(cmd.link_dwell, 7)
         self.assertTrue(cmd._require_sender_completion)
 
-    def test_production_raster_and_vector_commands_follow_takeover_switch(self):
-        from glasgow_service.models import RasterRequest
+    def test_scan_and_milling_blank_control_is_independent_of_takeover(self):
+        from glasgow_service.models import BeamHoldRequest, DacRampRequest, RasterRequest
 
         for production in (False, True):
             self.svc._config.IsProduction = production
@@ -43,14 +43,17 @@ class LatticeVectorTest(unittest.TestCase):
                     self.svc._config.__dict__["allowExternalTakeover"] = enabled
                     self.svc._allow_external_takeover = enabled
                     self.svc._raster_params_defaults = self.svc._raster_params_defaults.override(
-                        external_control=enabled)
+                        external_control=True)
                     self.svc._vector_params_defaults = self.svc._vector_params_defaults.override(
-                        external_control=enabled)
+                        external_control=True)
 
                     raster = self.svc._build_raster_cmd(RasterRequest(resolution=128, dwell=2))
                     vector = self.svc._build_vector_cmd(_lattice_req())
-                    self.assertIs(raster._external_control, enabled)
-                    self.assertIs(vector._external_control, enabled)
+                    ramp = self.svc._build_dac_ramp_cmd(DacRampRequest())
+                    hold = self.svc._build_beam_hold_cmd(BeamHoldRequest())
+                    for command in (raster, vector, ramp, hold):
+                        self.assertTrue(command._external_control)
+
 
     def test_pass_samples_match_the_lattice_for_simulation(self):
         self.assertEqual(_simulated_pass_samples("vector", _lattice_req(passes=3)), 20 * 10 * 3)
@@ -250,8 +253,8 @@ def test_simulation_only_guard_rejects_hardware_routes_before_acquisition(raster
         service._hardware_free(guarded)
     service._config.IsProduction = False
     service._action_defaults["smhDeflection"] = {}
+    service._simulation_defaults = {"enabled": False}
     with pytest.raises(DeviceNotReady, match="Simulation-only"):
         service._hardware_free(guarded)
-    service._action_defaults.pop("smhDeflection")
     service._simulation_defaults = {"enabled": True}
     assert service._hardware_free(guarded)

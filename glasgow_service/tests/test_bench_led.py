@@ -17,7 +17,7 @@ def test_isolated_session(tmp_path, monkeypatch, production, takeover):
     led.ARM.write_text("stale C3-test 1 4")
     assert led.armed(svc) is None
     led.ARM.write_text(led.BOOT.read_text().strip() + " C3-test 1 4")
-    assert led.armed(svc) == ("C3-test", 1, 4)
+    assert led.armed(svc) == (None if production else ("C3-test", 1, 4))
     pins["scan_enable"] = "A4"
     assert led.armed(svc) is None
     pins["scan_enable"] = "A0,A1"
@@ -33,18 +33,17 @@ def test_ion_selection():
     assert not led.ion_selected({"enableIbeam": "false"})
 
 
-def test_single_pulse_timeout_and_release():
+@pytest.mark.parametrize("takeover", [True, False])
+def test_selector_display_holds_takeover(takeover):
     port = io.SimulationPort("io", 2)
-    dut = led.Indicators(port, cycles=3)
+    dut = led.Indicators(port, takeover)
     sim = Simulator(dut)
     sim.add_clock(1 / 48e6)
 
     async def check(ctx):
-        for trigger, expected in [(0, 0), (1, 3), (1, 3), (1, 3), (1, 0),
-                                  (1, 0), (0, 0), (1, 3), (0, 0)]:
-            ctx.set(dut.trigger, trigger)
+        for _ in range(8):
             await ctx.tick()
-            assert ctx.get(port.o) == expected
+            assert ctx.get(port.o) == (3 if takeover else 0)
             assert ctx.get(port.oe) == 3
     sim.add_testbench(check)
     sim.run()

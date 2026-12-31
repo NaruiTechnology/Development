@@ -66,7 +66,7 @@ The SMH sheet identifies J5-1/6 as BNK0VRWRT ±, J5-2/7 as BNKSEL ±, J5-3/8 as 
 
 ### Ion scan relays
 
-The active `streamData.json` and factory reset file `streamData_default.json` use `"scan_enable": "A0,A1"` for the ion column. The FPGA drives both relay coils from the same scan request. Both start low, rise together during permitted external takeover and return low on release. A4 continues to follow the service takeover request and A2/A3 retain differential blanking. A5 remains unused. The scan selector controls beam steering. Blanking remains a separate function.
+The active `streamData.json` and factory reset file `streamData_default.json` use `"scan_enable": "A0,A1"` for the ion column. When `allowExternalTakeover` is enabled, the service opens and retains the FPGA interface at startup; both relay coils stay high together through scan start and release. When takeover is disabled, both remain low. Missing or out-of-envelope SMH calibration produces a warning and does not block the interface. A4 continues to follow the service takeover request and A2/A3 retain differential blanking. A5 remains unused. The scan selector controls beam steering. Blanking remains a separate function.
 
 The service reads the file selected by `GLASGOW_CONFIG`. For a site-specific calibrated file, preserve its other settings and update only the ion scan mapping. Use the dedicated commissioning profile above for the single-selector SMH adapter.
 
@@ -94,7 +94,7 @@ The alternative adapter uses two differential receivers for X/Y, a calibrated 4�
 
 ## Repository profiles and takeover lock
 
-The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O. The repository’s [active profile](../../Json/streamData.json) selects image-backed FPGA simulation. Takeover is disabled in both and in the factory-reset profile. FPGA simulation can still drive mapped physical DAC pins, so the voltage qualification also applies when a simulation profile with pin mappings requests takeover.
+The [commissioning profile](streamData.smh-commissioning.json) selects physical ADC/DAC I/O. The repository’s [active profile](../../Json/streamData.json) selects image-backed FPGA simulation and currently enables takeover; the factory-reset profile keeps it disabled. FPGA simulation can still drive mapped physical DAC pins, so the voltage qualification also applies when a simulation profile with pin mappings requests takeover.
 
 The root-level `allowExternalTakeover` setting controls selector handoff for raster and vector scans. `IsProduction` selects physical or simulated ADC input separately. Use an explicit takeover setting in each profile. Verify the analog transfer, selector wiring and hardware blanking under the approved commissioning procedure before enabling takeover. The hardware permit covers periods when the FPGA or port power is unavailable.
 
@@ -123,7 +123,7 @@ Add the following fields under `smhDeflection`. The values below illustrate the 
 }
 ```
 
-The FPGA clamps the transformed raster and vector coordinates at the DAC latches using the inclusive 14-bit code ranges. List endpoint voltages in code order, including reversed-polarity axes. The service and applet validate the full X/Y rectangle. If `X` and `Y` are the maximum absolute generator-equivalent commands plus their respective Vox/Voy budgets, the master bound is `max(X + aY, aX + Y) + max(|Va|, |Vb|)`. The slave bound is the master bound multiplied by `|k|`. A profile that exceeds either measured plate limit cannot enable takeover. The FPGA bounds DAC codes and relies on the qualified analog setup and correction settings recorded in the profile. Keep scan trajectories within the rectangle to avoid clipping. Shipped profiles leave calibration data unset pending instrument measurements.
+The FPGA clamps the transformed raster and vector coordinates at the DAC latches using valid inclusive 14-bit code ranges. List endpoint voltages in code order, including reversed-polarity axes. The service and applet check the full X/Y rectangle and warn if calibration is missing or the envelope exceeds a measured plate limit; scans and milling proceed. Without valid code ranges, no calibration-derived DAC clamp is applied. If `X` and `Y` are the maximum absolute generator-equivalent commands plus their respective Vox/Voy budgets, the master bound is `max(X + aY, aX + Y) + max(|Va|, |Vb|)`. The slave bound is the master bound multiplied by `|k|`. Keep scan trajectories within the qualified rectangle to avoid clipping. Shipped profiles leave calibration data unset pending instrument measurements.
 
 From the repository’s Development directory, calculate the report example without a device connection.
 

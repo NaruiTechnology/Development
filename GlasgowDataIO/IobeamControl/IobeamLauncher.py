@@ -104,18 +104,30 @@ class IobeamLauncher:
     async def _launch_applet(self, applet, applet_args, *, deviceId=None,
                              prepare=None, reload=False):
         """Shared Glasgow build/download/claim lifecycle for Iobeam applets."""
-        device = GlasgowDevice(deviceId)
-        try:
-            return await self._activate_applet(
-                device, applet, applet_args, prepare=prepare, reload=reload)
-        except BaseException:
+        for attempt in range(2):
+            device = GlasgowDevice(deviceId)
             try:
-                device.close()
-            except Exception as exc:  # noqa: BLE001 - keep the original error
-                self._logger.warning("launcher: closing the device after a "
-                                     "failed launch raised %s: %s",
-                                     type(exc).__name__, exc)
-            raise
+                return await self._activate_applet(
+                    device, applet, applet_args, prepare=prepare,
+                    reload=(reload or attempt > 0))
+            except BaseException as exc:
+                retry_configuration = (
+                    attempt == 0 and not reload and
+                    "FPGA is not configured" in str(exc))
+                if retry_configuration:
+                    self._logger.warning(
+                        "launcher: FPGA lost configuration during applet startup; "
+                        "retrying once with a forced bitstream reload")
+                try:
+                    device.close()
+                except Exception as close_exc:  # noqa: BLE001 - keep the original error
+                    self._logger.warning("launcher: closing the device after a "
+                                         "failed launch raised %s: %s",
+                                         type(close_exc).__name__, close_exc)
+                if retry_configuration:
+                    continue
+                raise
+        raise RuntimeError("unreachable applet launch retry state")
 
     async def _activate_applet(self, device, applet, applet_args, *, prepare=None,
                                reload=False):

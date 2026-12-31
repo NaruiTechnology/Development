@@ -55,10 +55,14 @@ class BeamPinControlTest(unittest.TestCase):
     def test_upstream_release_level_is_still_available(self):
         self._beam_selection(blank_when_released=False)
 
-    def test_smh_takeover_lock_overrides_host_enable_and_unblank(self):
+    def test_ion_blank_enable_hold_and_scan_blank_outputs_remain_driven(self):
+        self._beam_selection(blank_when_released=True, hold_ibeam_blank_enable=True)
+
+    def test_smh_takeover_holds_scan_enable_and_keeps_blank_commanded(self):
         self._beam_selection(blank_when_released=False, allow_external_takeover=False)
 
-    def _beam_selection(self, *, blank_when_released, allow_external_takeover=True):
+    def _beam_selection(self, *, blank_when_released, allow_external_takeover=True,
+                        hold_ibeam_blank_enable=False):
         released = blank_when_released
         pads = {name: io.SimulationPort("o", 2, invert=(True, False)
                                        if name == "ibeam_blank" else False)
@@ -68,7 +72,8 @@ class BeamPinControlTest(unittest.TestCase):
         dut = IobeamDataSubtarget(ports=PortGroup(**pads), out_fifo=tx,
                                  in_fifo=rx, loopback=True, ext_switch_delay=8,
                                  blank_when_released=blank_when_released,
-                                 allow_external_takeover=allow_external_takeover)
+                                 allow_external_takeover=allow_external_takeover,
+                                 hold_ibeam_blank_enable=hold_ibeam_blank_enable)
         sim = Simulator(dut)
         sim.add_clock(1/48e6)
 
@@ -97,20 +102,16 @@ class BeamPinControlTest(unittest.TestCase):
                     await ctx.tick()
 
             await ctx.tick()
-            if not allow_external_takeover:
-                for command in (ExternalCtrlCommand(True), BeamSelectCommand(BeamType.Ion),
-                                BlankCommand(False)):
-                    await send(command)
-                    for name in BEAM_PORTS:
-                        if name.endswith("_enable"):
-                            self.assertEqual(value(name), 0)
-                    check_blank(True, True)
-                return
-            self.assertEqual(value("ebeam_scan_enable"), 3)
-            self.assertEqual(value("ibeam_scan_enable"), 0)
+            selector = 3 if allow_external_takeover else 0
+            self.assertEqual(value("ebeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_blank_enable"),
+                             3 if hold_ibeam_blank_enable else 0)
             check_blank(released, released)
             await send(ExternalCtrlCommand(True))
-            self.assertEqual(value("ibeam_scan_enable"), 3)
+            self.assertEqual(value("ebeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_blank_enable"), 3)
             check_blank(True, True)
             for beam in (BeamType.Electron, BeamType.Ion):
                 await send(BeamSelectCommand(beam))
@@ -121,13 +122,15 @@ class BeamPinControlTest(unittest.TestCase):
             await send(ExternalCtrlCommand(False), settle=0)
             delayed = 0
             for _ in range(100):
-                if value("ibeam_scan_enable") == 0 and value("ibeam_blank") == 3:
+                if value("ibeam_scan_enable") == selector and value("ibeam_blank") == 3:
                     delayed += 1
                 await ctx.tick()
             self.assertGreaterEqual(delayed, 8)
             check_blank(released, released)
-            self.assertEqual(value("ebeam_scan_enable"), 3)
-            self.assertEqual(value("ibeam_scan_enable"), 0)
+            self.assertEqual(value("ebeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_scan_enable"), selector)
+            self.assertEqual(value("ibeam_blank_enable"),
+                             3 if hold_ibeam_blank_enable else 0)
 
         sim.add_testbench(bench)
         sim.run()

@@ -254,7 +254,7 @@ class GlasgowDevice:
         self.usb_poller.stop()
         self.usb_context.close()
 
-    async def _do_transfer(self, is_read, setup):
+    async def _do_transfer(self, is_read, setup, *, timeout=10.0):
         cancel_future = asyncio.Future()
         result_future = asyncio.Future()
 
@@ -314,7 +314,7 @@ class GlasgowDevice:
         transfer.setCallback(lambda transfer: loop.call_soon_threadsafe(usb_callback, transfer))
         handle_usb_error(lambda: transfer.submit())
         try:
-            return await asyncio.wait_for(result_future, timeout=10.0)
+            return await asyncio.wait_for(result_future, timeout=timeout)
         finally:
             if result_future.cancelled():
                 try:
@@ -344,7 +344,9 @@ class GlasgowDevice:
 
     async def bulk_read(self, endpoint, length):
         logger.info("USB: BULK EP%d IN length=%d (submit)", endpoint & 0x7f, length)
-        data = await self._do_transfer(is_read=True, setup=lambda transfer:
+        # These reads are queued ahead of demand, including while the device is idle.
+        # The demultiplexer bounds the wait when a caller actually needs data.
+        data = await self._do_transfer(is_read=True, timeout=None, setup=lambda transfer:
             transfer.setBulk(endpoint|usb1.ENDPOINT_IN, length))
         logger.info("USB: BULK EP%d IN data=<%s> (completed)", endpoint & 0x7f, dump_hex(data))
         return data
@@ -503,7 +505,7 @@ class GlasgowDevice:
                         
     async def download_target(self, plan, *, reload=False):
         """Ensure ``plan`` is running and return whether it was programmed."""
-        if await self.bitstream_id() == plan.bitstream_id and not reload:
+        if not reload and await self.bitstream_id() == plan.bitstream_id:
             logger.info("device already has bitstream ID %s", plan.bitstream_id.hex())
             return False
         logger.info("generating bitstream ID %s", plan.bitstream_id.hex())

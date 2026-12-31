@@ -1128,8 +1128,11 @@ class DeviceService:
         pinout = self._action_defaults.get("beam", {}).get("ion", {}).get("pinout", {})
         mapping = pinout.get("scan_enable", "")
         levels = {"A0": None, "A1": None}
-        if enabled is not None:
-            bit = bool(enabled and self._allow_external_takeover)
+        connected = bool(getattr(getattr(self, "_conn", None), "connected", False))
+        if reason is None and (enabled is not None or connected):
+            # A0/A1 are driven by takeover policy; the stream command only
+            # controls the blanking pins.
+            bit = bool(self._allow_external_takeover)
             for spec in mapping.split(","):
                 spec = spec.strip()
                 pin = spec.removesuffix("#")
@@ -1144,10 +1147,13 @@ class DeviceService:
                     *("unknown" if v is None else v for v in levels.values()))
 
     async def start(self) -> None:
-        """No hardware action. Connection is opened lazily on first scan."""
+        """Validate configuration; open the FPGA interface lazily for a scan."""
         self._status.state = DeviceState.IDLE
+        self._status.warnings.clear()
         try:
-            smh_scan_dac_limits(self._config, self._action_defaults)
+            smh_scan_dac_limits(
+                self._config, self._action_defaults,
+                warning_sink=self._status.warnings.append)
         except ValueError as error:
             self._track_selector("no_command", None, str(error))
         else:
@@ -1404,11 +1410,7 @@ class DeviceService:
 
         That is the case for IsProduction=false when the simulation is enabled
         (``simulation.enabled``, on unless switched off) or the browser supplied
-        a ``simulation_bitmap``. An SMH profile with IsProduction=false reaches
-        the FPGA to exercise selector control unless the request explicitly
-        supplies a browser bitmap; that request must use the bitmap simulator
-        so reference scans receive image content instead of DAC loopback data.
-        IsProduction=true always uses the hardware.
+        a ``simulation_bitmap``. Production always uses the device.
         """
         if not _simulation_enabled(self._config):
             return False
@@ -1419,9 +1421,6 @@ class DeviceService:
             or getattr(req, "parallel_simulation_bitmap_ids", None)
         ):
             return True
-        if (self._action_defaults.get("smhDeflection") is not None
-                and not bool(getattr(self._config, "IsProduction", True))):
-            return False
         return bool(self._simulation_settings(req).get("enabled", True))
 
     def _simulation_settings(self, req) -> dict:
@@ -2221,7 +2220,7 @@ class DeviceService:
             y_range=DACCodeRange(start=req.y_code, count=y, step=0),
             dwell_time=sample_dwell,
             beam_type=beam_type,
-            external_control=req.external_control,
+            external_control=True,
             frame_blank=frame_blank,
             continuous=True,
             max_frames=frames,
@@ -2568,7 +2567,7 @@ class DeviceService:
                 cookie=params.cookie,
                 output_mode=self._parse_output_mode(params.output_mode),
                 beam_type=self._parse_beam_type(params.beam_type),
-                external_control=params.external_control,
+                external_control=True,
                 iter_points=points_factory(),
                 frame_blank=params.frame_blank,
                 drain_floor_pixels=vector.effective_drain_floor_pixels,
@@ -2613,7 +2612,7 @@ class DeviceService:
             dwell_time=params.dwell,
             output_mode=output_mode,
             beam_type=beam_type,
-            external_control=params.external_control,
+            external_control=True,
             frame_blank=params.frame_blank,
             max_pipeline=params.max_pipeline,
             padding_min_pixels=params.padding_min_pixels,
@@ -2652,7 +2651,7 @@ class DeviceService:
             x_range=x_rng, y_range=y_rng,
             dwell_time=req.dwell,
             beam_type=beam_type,
-            external_control=req.external_control,
+            external_control=True,
         )
 
     def _build_vector_cmd(self, req: VectorRequest, *, continuous: bool = False):
@@ -2694,7 +2693,7 @@ class DeviceService:
                 dwell_time=params.dwell,
                 output_mode=self._parse_output_mode(params.output_mode),
                 beam_type=self._parse_beam_type(params.beam_type),
-                external_control=params.external_control,
+                external_control=True,
                 frame_blank=raster.frame_blank,
                 max_pipeline=raster.max_pipeline,
                 padding_min_pixels=raster.padding_min_pixels,
@@ -2755,7 +2754,7 @@ class DeviceService:
             cookie=params.cookie,
             output_mode=OutputMode.SixteenBit if adaptive_feedback is not None else output_mode,
             beam_type=beam_type,
-            external_control=params.external_control,
+            external_control=True,
             iter_points=iter_points,
             frame_blank=self._raster_params_defaults.frame_blank,
             drain_floor_pixels=params.effective_drain_floor_pixels,

@@ -226,32 +226,23 @@ class DirectDemultiplexerInterface(AccessDemultiplexerInterface):
         if flush and len(self._out_buffer) > 0:
             await self.flush(wait=False)
 
-        if length is None and len(self._in_buffer) > 0:
-            length = len(self._in_buffer)
-        elif length is None:
-            self._in_stalls += 1
-            await self._in_tasks.wait_one()
-            length = len(self._in_buffer)
-        else:
-            self._in_stalls += 1
-            while len(self._in_buffer) < length:
-                self.logger.log(_TRACE, "FIFO: need %d bytes", length - len(self._in_buffer))
-                await self._in_tasks.wait_one()
-
-        async with self._in_pushback:
-            result = self._in_buffer.read(length)
-            self._in_pushback.notify_all()
-        if len(result) < length:
-            chunks  = [result]
-            length -= len(result)
-            while length > 0:
-                async with self._in_pushback:
-                    chunk = self._in_buffer.read(length)
-                    self._in_pushback.notify_all()
+        chunks = []
+        remaining = length
+        while remaining is None or remaining > 0:
+            if not self._in_buffer:
+                self._in_stalls += 1
+                async with asyncio.timeout(10.0):
+                    while not self._in_buffer:
+                        await self._in_tasks.wait_one()
+            if remaining is None:
+                remaining = len(self._in_buffer)
+            async with self._in_pushback:
+                chunk = self._in_buffer.read(remaining)
                 chunks.append(chunk)
-                length -= len(chunk)
-            result = memoryview(b"".join(chunks))
+                remaining -= len(chunk)
+                self._in_pushback.notify_all()
 
+        result = chunks[0] if len(chunks) == 1 else memoryview(b"".join(chunks))
         self.logger.log(_TRACE, "FIFO: read <%s>", dump_hex(result))
         return result
 
