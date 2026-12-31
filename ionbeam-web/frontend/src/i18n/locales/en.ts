@@ -1766,6 +1766,7 @@ export const en = {
   "processing.customPatterns.profileLayerDummyMTitle": "DummyM · Automatic labels indicate unconfirmed metal-like evidence. Physical dummy fill requires independent verification.",
   "processing.customPatterns.profileLayerViaTitle": "Via (Vertical Interconnect Access) · Inferred level only. Electrical connectivity is unverified.",
   "processing.customPatterns.profileLayerType": "Layer type",
+  "processing.customPatterns.profileCancelLayerChanges": "Cancel",
   "processing.customPatterns.profileMaterial": "Material",
   "processing.customPatterns.profileClosestMaterial": "Closest match",
   "processing.customPatterns.profileDepth": "Depth (nm)",

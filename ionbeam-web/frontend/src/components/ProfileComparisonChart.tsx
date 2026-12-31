@@ -1777,6 +1777,17 @@ function ProfileChart({patternKey, equipmentId, region, technologyNode, scopeKey
         })}
       </table>
     </div>
+    {savingMaterials && <div className="profile-gray__layer-edit-actions">
+      <button type="button" className="btn" disabled={pending} onClick={() => {
+        setSavedMaterials({});
+        setMessage(null);
+        setProfileSaveStatus(null);
+      }}><Icon name="x" />{t("processing.customPatterns.profileCancelLayerChanges")}</button>
+      <button type="button" className="btn btn--primary" disabled={!canSave} onClick={() => void saveProfile()}>
+        {saving ? <><LoadingSpinner inline size={18} ariaLabel={t("settings.admin.customPatterns.saving")} />{t("settings.admin.customPatterns.saving")}</>
+          : <><Icon name="database" />{t("recipes.update")}</>}
+      </button>
+    </div>}
     {samples.some(sample => sample.alignmentUnavailable) && <p className="profile-gray__transition" role="status">
       {t("processing.customPatterns.profileAlignmentGap")}
     </p>}

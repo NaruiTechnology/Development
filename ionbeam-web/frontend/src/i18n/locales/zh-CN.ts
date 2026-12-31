@@ -224,6 +224,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.customPatterns.profileLayerDummyMTitle": "DummyM（填充金属）· 自动标记表示尚未确认的类金属信号，实际填充金属需另行验证。",
   "processing.customPatterns.profileLayerViaTitle": "通孔（垂直互连通道，Via）· 仅推断通孔层的位置，电气连通性尚未验证。",
   "processing.customPatterns.profileLayerType": "层类型",
+  "processing.customPatterns.profileCancelLayerChanges": "取消",
   "processing.customPatterns.profileMaterial": "材料",
   "processing.customPatterns.profileClosestMaterial": "最接近的匹配",
   "processing.customPatterns.profileDepth": "深度（nm）",

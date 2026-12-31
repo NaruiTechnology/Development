@@ -232,6 +232,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.customPatterns.profileLayerDummyMTitle": "DummyM（填充金屬）· 自動標記表示尚未確認的類金屬訊號，實際填充金屬需另行驗證。",
   "processing.customPatterns.profileLayerViaTitle": "通孔（垂直互連通道，Via）· 僅推斷通孔層的位置，電氣連通性尚未驗證。",
   "processing.customPatterns.profileLayerType": "層類型",
+  "processing.customPatterns.profileCancelLayerChanges": "取消",
   "processing.customPatterns.profileMaterial": "材料",
   "processing.customPatterns.profileClosestMaterial": "最接近的配對",
   "processing.customPatterns.profileDepth": "深度（nm）",

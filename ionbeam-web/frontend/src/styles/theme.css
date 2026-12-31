@@ -9691,6 +9691,7 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   font-size: 11px;
 }
 .profile-gray__table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.profile-gray__layer-edit-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; }
 .profile-gray__table caption { padding-block: 4px; text-align: start; font-weight: 600; }
 .profile-gray__table td[colspan] { text-align: start; color: var(--c-text-muted); }
 .profile-gray__table thead { position: sticky; top: 0; z-index: 1; background: var(--c-bg-elev); }
