@@ -1077,11 +1077,9 @@ class DeviceService:
 
         self._raster_params_defaults = RasterParams.from_json(self._raster_defaults)
         self._vector_params_defaults = VectorParams.from_json(self._vector_defaults)
-        scan_external_control = self._allow_external_takeover
-        self._raster_params_defaults = self._raster_params_defaults.override(
-            external_control=scan_external_control)
-        self._vector_params_defaults = self._vector_params_defaults.override(
-            external_control=scan_external_control)
+        # Scan commands still need to enter the gateware's controlled state
+        # so BlankCommand can drive A2/A3. The gateware independently gates
+        # the physical A0/A1 deflection selector with allowExternalTakeover.
         try:
             self._conversion_hz = FPGA_CLOCK_HZ / AdcTiming.from_action(action).period
         except Exception as exc:
@@ -1465,6 +1463,16 @@ class DeviceService:
         return pipeline, "raster" if raster else "vector"
 
     async def _simulated_chunks(self, kind: str, req, command, *, pace: bool):
+        from contextlib import aclosing
+        from .bench_led import stream_indicator
+
+        async with stream_indicator(self, req), aclosing(
+            self._simulated_data_chunks(kind, req, command, pace=pace)
+        ) as chunks:
+            async for chunk in chunks:
+                yield chunk
+
+    async def _simulated_data_chunks(self, kind: str, req, command, *, pace: bool):
         """Queue encoded chunks ahead of acquisition, as the hardware sender does.
 
         The hardware receiver grants one initial credit in addition to
@@ -1768,6 +1776,7 @@ class DeviceService:
             output_mode       = req.output_mode,
             adc_valid         = req.adc_valid,
             beam_type         = req.beam_type,
+            external_control  = req.external_control,
             cookie            = req.cookie,
             pre_process       = req.pre_process,
             do_validate       = req.do_validate,
@@ -1908,7 +1917,7 @@ class DeviceService:
         async with self._acquire("raster", transport=transport):
             conn = await self._ensure_conn()
             cmd = self._build_raster_cmd(req, continuous=continuous)
-            logger.info("[raster] 8-pole runtime: mode=hardware IsProduction=%s allowExternalTakeover=%s command_external_control=%s",
+            logger.info("[raster] pin control: mode=hardware IsProduction=%s allowExternalTakeover=%s scan_blank_control=%s",
                         bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover,
                         bool(getattr(cmd, "_external_control", False)))
             self._active_live_request = req if continuous else None
@@ -1984,7 +1993,7 @@ class DeviceService:
             conn = await self._ensure_conn()
             cmd = self._build_vector_cmd(
                 req, continuous=bool(getattr(req, "continuous", False)))
-            logger.info("[vector] 8-pole runtime: mode=hardware IsProduction=%s allowExternalTakeover=%s command_external_control=%s",
+            logger.info("[vector] pin control: mode=hardware IsProduction=%s allowExternalTakeover=%s scan_blank_control=%s",
                         bool(getattr(self._config, "IsProduction", True)), self._allow_external_takeover,
                         bool(getattr(cmd, "_external_control", False)))
             diagnostics = exposure_diagnostics(logger, req, "hardware", transport) if req.pattern is VectorPattern.lattice else None
@@ -2559,7 +2568,7 @@ class DeviceService:
                 cookie=params.cookie,
                 output_mode=self._parse_output_mode(params.output_mode),
                 beam_type=self._parse_beam_type(params.beam_type),
-                external_control=params.external_control and self._allow_external_takeover,
+                external_control=params.external_control,
                 iter_points=points_factory(),
                 frame_blank=params.frame_blank,
                 drain_floor_pixels=vector.effective_drain_floor_pixels,
@@ -2604,7 +2613,7 @@ class DeviceService:
             dwell_time=params.dwell,
             output_mode=output_mode,
             beam_type=beam_type,
-            external_control=params.external_control and self._allow_external_takeover,
+            external_control=params.external_control,
             frame_blank=params.frame_blank,
             max_pipeline=params.max_pipeline,
             padding_min_pixels=params.padding_min_pixels,
@@ -2685,7 +2694,7 @@ class DeviceService:
                 dwell_time=params.dwell,
                 output_mode=self._parse_output_mode(params.output_mode),
                 beam_type=self._parse_beam_type(params.beam_type),
-                external_control=params.external_control and self._allow_external_takeover,
+                external_control=params.external_control,
                 frame_blank=raster.frame_blank,
                 max_pipeline=raster.max_pipeline,
                 padding_min_pixels=raster.padding_min_pixels,
@@ -2746,7 +2755,7 @@ class DeviceService:
             cookie=params.cookie,
             output_mode=OutputMode.SixteenBit if adaptive_feedback is not None else output_mode,
             beam_type=beam_type,
-            external_control=params.external_control and self._allow_external_takeover,
+            external_control=params.external_control,
             iter_points=iter_points,
             frame_blank=self._raster_params_defaults.frame_blank,
             drain_floor_pixels=params.effective_drain_floor_pixels,

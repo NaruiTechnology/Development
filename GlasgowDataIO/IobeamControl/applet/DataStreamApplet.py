@@ -240,6 +240,7 @@ class DataStreamApplet(GlasgowApplet):
             generator_dac_limits = args.generator_dac_limits,
             ext_switch_delay     = args.ext_switch_delay_cycles,
             allow_external_takeover = args.allow_external_takeover,
+            hold_ibeam_blank_enable = args.hold_ibeam_blank_enable,
             blank_when_released  = getattr(args, "blank_when_released", True),
             stall_blank_cycles   = getattr(args, "stall_blank_cycles", 0),
             out_only             = getattr(args, "out_only", False),

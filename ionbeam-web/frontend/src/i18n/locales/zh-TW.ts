@@ -1450,6 +1450,8 @@ export const zhTW: Partial<TranslationTable> = {
   "settings.help.aria": "顯示技術說明",
   "settings.help.generalVoltage.title": "束能量",
   "settings.help.generalBuffer.title": "緩衝區大小",
+  "settings.help.ionBeamSelection.title": "離子束與消隱選擇器",
+  "settings.help.ionBeamSelection.body": "選擇離子束後，設定的離子消隱選擇器（此設定中為 A4）會保持高電位，包括閒置、掃描結束或中斷後。消隱訊號使用互補的原始電位：A2 高/A3 低表示束流開啟；A2 低/A3 高表示束流已消隱。掃描命令會在掃描期間將 A2/A3 切換為束流開啟，並在完成或中斷時消隱。「允許外部接管八極偏轉」會單獨控制 A0/A1 掃描選擇器，不會停用 A2/A3 消隱。",
   "settings.help.rasterPixels.title": "光柵像素",
   "settings.help.rasterResolution.title": "光柵解析度",
   "settings.help.rasterAdcLatency.title": "光柵 ADC 延遲",

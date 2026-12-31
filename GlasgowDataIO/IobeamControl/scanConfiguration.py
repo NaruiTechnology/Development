@@ -84,6 +84,10 @@ def configure_scan_args(config, action, args):
                                         invert=p.invert) for p in pins])
     smh = action.get("smhDeflection")
     args.allow_external_takeover = external_takeover_config(config)
+    hold_ibeam_blank_enable = instrument.get("enableIbeam", True)
+    if not isinstance(hold_ibeam_blank_enable, bool):
+        raise ValueError("enableIbeam must be a boolean")
+    args.hold_ibeam_blank_enable = hold_ibeam_blank_enable
     args.generator_dac_limits = smh_scan_dac_limits(
         config, action, (f"{port}{number}" for port, number in seen))
     if modern:

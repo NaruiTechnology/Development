@@ -172,6 +172,8 @@ export interface VectorRequest {
   gray_level_skipped?: boolean | null;
   /** ROI target-gray simulation: lower brighter pixels toward this value after each pass. */
   target_gray_level?: number | null;
+  beam_type?: "NoBeam" | "Electron" | "Ion";
+  external_control?: boolean;
   cookie: number;
   pre_process: boolean;
   do_validate: boolean;

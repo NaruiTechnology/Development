@@ -486,6 +486,7 @@ class VectorRequest(BaseModel):
         description="Simulation-only ROI target: lower brighter source pixels toward this level after each pass.",
     )
     beam_type:      str  = Field("Ion", description="NoBeam, Electron, or Ion.")
+    external_control: bool = Field(True, description="Drive external beam blank pins during the scan.")
     cookie:         int  = Field(123, ge=0, le=0xFFFF)
     continuous:     bool = Field(
         False,

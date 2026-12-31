@@ -851,6 +851,7 @@ function GeneralTab({
         <RadioField
           name="beam-enable"
           label={t("settings.general.enableIbeam")}
+          help={<SettingsHelp topic="ionBeamSelection" />}
           checked={selectedBeam === "ion"}
           onChange={() =>
             dispatch(
@@ -3512,6 +3513,7 @@ type SettingsHelpTopic =
   | "pipeline"
   | "generalVoltage"
   | "generalBuffer"
+  | "ionBeamSelection"
   | "rasterPixels"
   | "rasterResolution"
   | "rasterAdcLatency"
@@ -3569,6 +3571,10 @@ const SETTINGS_HELP_META: Record<SettingsHelpTopic, {
   pipeline: { title: "settings.pipeline.label", body: "settings.pipeline.body" },
   generalVoltage: { title: "settings.help.generalVoltage.title" },
   generalBuffer: { title: "settings.help.generalBuffer.title" },
+  ionBeamSelection: {
+    title: "settings.help.ionBeamSelection.title",
+    body: "settings.help.ionBeamSelection.body",
+  },
   rasterPixels: { title: "settings.help.rasterPixels.title" },
   rasterResolution: { title: "settings.help.rasterResolution.title" },
   rasterAdcLatency: { title: "settings.help.rasterAdcLatency.title" },

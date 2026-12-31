@@ -1399,6 +1399,8 @@ export const en = {
   "settings.help.aria": "Show technical help",
   "settings.help.generalVoltage.title": "Beam energy",
   "settings.help.generalBuffer.title": "Buffer size",
+  "settings.help.ionBeamSelection.title": "Ion beam and blank selector",
+  "settings.help.ionBeamSelection.body": "When Ion beam is selected, the configured ion blank selector (A4 in this profile) stays high, including while idle and after a scan stops or is interrupted. The blank signal uses complementary raw levels: A2 high/A3 low means beam on; A2 low/A3 high means blanked. Scan commands switch A2/A3 to beam on during scanning and blank at completion or interruption. Allow external 8-pole deflection takeover controls the A0/A1 scan selector separately; it does not disable A2/A3 blanking.",
   "settings.help.rasterPixels.title": "Raster pixels",
   "settings.help.rasterResolution.title": "Raster resolution",
   "settings.help.rasterAdcLatency.title": "Raster ADC latency",

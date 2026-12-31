@@ -92,6 +92,7 @@ class IobeamDataSubtarget(Elaboratable):
         self.data                = data
         self.ext_switch_delay    = ext_switch_delay
         self.allow_external_takeover = allow_external_takeover
+        self.hold_ibeam_blank_enable = bool(kwargs.get("hold_ibeam_blank_enable", False))
         self.blank_when_released = bool(kwargs.get("blank_when_released", True))
         self.stall_blank_cycles  = int(kwargs.get("stall_blank_cycles", 0) or 0)
         self.transforms          = transforms
@@ -275,7 +276,7 @@ class IobeamDataSubtarget(Elaboratable):
         connect_pins("ebeam_scan_enable",  int(self.allow_external_takeover))
         connect_pins("ibeam_scan_enable",  external_enable)
         connect_pins("ebeam_blank_enable", external_enable)
-        connect_pins("ibeam_blank_enable", external_enable)
+        connect_pins("ibeam_blank_enable", external_enable | int(self.hold_ibeam_blank_enable))
 
         stall_blank = Signal()
         if self.stall_blank_cycles > 0:
@@ -289,7 +290,7 @@ class IobeamDataSubtarget(Elaboratable):
                 m.d.sync += stall_count.eq(stall_count + 1)
         self.stall_blank = stall_blank
 
-        released_blank = int(self.blank_when_released or not self.allow_external_takeover)
+        released_blank = int(self.blank_when_released)
 
         force_blank = Signal()
         if self.blank_when_released:
@@ -298,7 +299,7 @@ class IobeamDataSubtarget(Elaboratable):
         else:
             m.d.comb += force_blank.eq(stall_blank)
 
-        with m.If((executor.ext_ctrl_enabled == 0) | Const(not self.allow_external_takeover)):
+        with m.If(executor.ext_ctrl_enabled == 0):
             connect_pins("ebeam_blank", released_blank)
             connect_pins("ibeam_blank", released_blank)
         with m.Elif(executor.beam_type == BeamType.NoBeam):

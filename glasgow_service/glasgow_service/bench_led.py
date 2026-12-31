@@ -1,10 +1,10 @@
 """Local, isolated C3 LED fixture. Never use the beam controller for this."""
 import asyncio
 import re
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
-from amaranth import Elaboratable, Module, Signal
+from amaranth import Cat, Const, Elaboratable, Module, Signal
 from amaranth.lib import io
 
 from GlasgowDataIO.IobeamControl.glasgowLib.glasgow.hardware.assembly import HardwareAssembly
@@ -112,11 +112,27 @@ class Indicators(Elaboratable):
         return m
 
 
-def image():
+class BlankIndicators(Elaboratable):
+    def __init__(self, port, selected):
+        self.port = port
+        self.selected = selected
+        self.active = Signal()
+
+    def elaborate(self, platform):
+        m = Module()
+        m.submodules.driver = driver = io.Buffer("o", self.port)
+        on = self.active & Const(int(self.selected), 1)
+        m.d.comb += driver.o.eq(Cat(on, ~on, Const(int(self.selected), 1)))
+        return m
+
+
+def image(selected):
     assembly = HardwareAssembly(revision="C3")
     assembly.use_voltage({"A": 3.3})
     leds = assembly.add_submodule(Indicators(assembly.add_port("A0,A1", name="indicators")))
-    return assembly, assembly.add_rw_register(leds.trigger), assembly.add_ro_register(leds.pads)
+    blank = assembly.add_submodule(BlankIndicators(assembly.add_port("A2,A3,A4", name="blank"), selected))
+    return (assembly, assembly.add_rw_register(leds.trigger),
+            assembly.add_ro_register(leds.pads), assembly.add_rw_register(blank.active))
 
 
 async def run(svc, logger):
@@ -125,7 +141,7 @@ async def run(svc, logger):
         if not target:
             return
         serial, bus, address = target
-        assembly, trigger, pads = image()
+        assembly, trigger, pads, _ = image(ion_selected(svc._action_defaults))
         await assembly.artifact().get_bitstream()
         with DeviceLock("isolated LED fixture"):
             device = FixtureDevice(serial, bus, address)
@@ -160,3 +176,27 @@ async def run(svc, logger):
                 device.close()
     except Exception:
         logger.exception("[bench_led] isolated indicators unavailable")
+
+
+@asynccontextmanager
+async def stream_indicator(svc, req):
+    """Show simulated stream activity on the explicitly armed LED fixture."""
+    target = armed(svc)
+    if not target or not ion_selected(svc._action_defaults) or req.beam_type != "Ion":
+        yield
+        return
+    with DeviceLock("simulated stream LED fixture"):
+        assembly, _, _, active = image(True)
+        with closing(FixtureDevice(*target)) as device:
+            if armed(svc) != target:
+                raise RuntimeError("Isolated LED fixture attachment changed")
+            device.usb_handle.releaseInterface(0)
+            await assembly.start(device=device)
+            try:
+                await active.set(1)
+                yield
+            finally:
+                try:
+                    await active.set(0)
+                finally:
+                    await assembly.stop()

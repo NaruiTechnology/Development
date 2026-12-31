@@ -66,6 +66,7 @@ export function prepareExposureSequence(patterns: ProcessingState, field: ROISta
         pattern: "lattice", lattice: p.lattice, points: null, continuous: false, pre_process: false,
         scan_path: p.lattice.axis === "y" ? "vertical_serpentine" : "horizontal_triangle",
         vector_resolution: 2048, dwell: 0, latency_bytes: 4096, output_mode: "SixteenBit", adc_valid: true,
+        beam_type: "Ion", external_control: true,
         cookie: 123, do_validate: true, feedback_mode: "standard",
       } });
     }

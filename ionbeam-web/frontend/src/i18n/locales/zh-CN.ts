@@ -1444,6 +1444,8 @@ export const zhCN: Partial<TranslationTable> = {
   "settings.help.aria": "显示技术帮助",
   "settings.help.generalVoltage.title": "束能量",
   "settings.help.generalBuffer.title": "缓冲区大小",
+  "settings.help.ionBeamSelection.title": "离子束与消隐选择器",
+  "settings.help.ionBeamSelection.body": "选择离子束后，配置的离子消隐选择器（此配置中为 A4）会保持高电平，包括空闲、扫描结束或中断后。消隐信号使用互补的原始电平：A2 高/A3 低表示束流开启；A2 低/A3 高表示束流已消隐。扫描命令会在扫描期间将 A2/A3 切换为束流开启，并在完成或中断时消隐。是否启用“允许外部接管八极偏转”会单独控制 A0/A1 扫描选择器，不会禁用 A2/A3 消隐。",
   "settings.help.rasterPixels.title": "光栅像素",
   "settings.help.rasterResolution.title": "光栅分辨率",
   "settings.help.rasterAdcLatency.title": "光栅 ADC 延迟",
