@@ -56,8 +56,10 @@ class RecordingConnection(Connection):
 
 
 class FakeScan:
-    def __init__(self, *, external_control=True, frames=3, fail_at=None):
+    def __init__(self, *, external_control=True, frames=3, fail_at=None,
+                 preserve_beam_after_frame=False):
         self._external_control = external_control
+        self._preserve_beam_after_frame = preserve_beam_after_frame
         self.frames = frames
         self.fail_at = fail_at
 
@@ -127,6 +129,31 @@ class ExternalControlReleaseTest(unittest.TestCase):
         run(go())
         self.assertNotIn(RELEASE, bytes(stream.writes))
         self.assertEqual(conn.closed, 1)
+
+    def test_successful_profile_frame_keeps_external_control_for_next_frame(self):
+        stream = RecordingStream()
+        conn = RecordingConnection(stream)
+
+        async def go():
+            return [x async for x in conn.transfer_multiple(
+                FakeScan(preserve_beam_after_frame=True, frames=1))]
+
+        self.assertEqual(run(go()), [0])
+        self.assertNotIn(RELEASE, bytes(stream.writes))
+        self.assertTrue(conn._keep_stream_open_after_transfer)
+
+    def test_failed_profile_frame_still_releases_external_control(self):
+        stream = RecordingStream()
+        conn = RecordingConnection(stream)
+
+        async def go():
+            async for _ in conn.transfer_multiple(
+                    FakeScan(preserve_beam_after_frame=True, fail_at=1)):
+                pass
+
+        with self.assertRaises(RuntimeError):
+            run(go())
+        self.assert_released_last(stream, conn)
 
     def test_handshake_waits_for_its_own_cookie(self):
         stream = RecordingStream()

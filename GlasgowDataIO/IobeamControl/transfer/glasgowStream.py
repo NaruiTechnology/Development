@@ -217,6 +217,11 @@ class GlasgowConnection(Connection):
         the next _connect() either succeeds or surfaces a real error.
         """
         if self._stream is None:
+            self._keep_stream_open_after_transfer = False
+            return
+        if getattr(self, "_keep_stream_open_after_transfer", False):
+            self._keep_stream_open_after_transfer = False
+            self._logger.debug("[CLEANUP] preserving Glasgow connection between profile frames")
             return
         try:
             await self._hard_close()

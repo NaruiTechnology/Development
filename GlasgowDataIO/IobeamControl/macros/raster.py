@@ -68,6 +68,8 @@ class RasterScanCommand(BaseCommand):
         padding_dwell: int              = DEFAULT_PADDING_DWELL,
         continuous: bool                = False,
         max_frames: int | None          = None,
+        preserve_beam_after_frame: bool = False,
+        continue_beam: bool             = False,
     ):
         """
         Scan a frame and return data using a combination of
@@ -137,6 +139,12 @@ class RasterScanCommand(BaseCommand):
         if max_frames is not None and int(max_frames) < 1:
             raise ValueError(f"max_frames must be >= 1, got {max_frames}")
         self._max_frames = None if max_frames is None else int(max_frames)
+        self._preserve_beam_after_frame = bool(preserve_beam_after_frame)
+        self._continue_beam = bool(continue_beam)
+        if self._preserve_beam_after_frame and (
+                beam_type != BeamType.Ion or not external_control or continuous
+                or output_mode != OutputMode.SixteenBit):
+            raise ValueError("Profile continuity requires a single 16-bit ion frame")
 
         self.abort = asyncio.Event()
 
@@ -215,14 +223,14 @@ class RasterScanCommand(BaseCommand):
             while total - done >= per_chunk:
                 done += per_chunk
                 append_command(per_chunk)
-                if self.frame_blank and last_frame and done == total:
+                if self.frame_blank and not self._preserve_beam_after_frame and last_frame and done == total:
                     commands.extend(bytes(BlankCommand(enable=True, inline=False)))
                 yield (commands, per_chunk)
                 commands = bytearray()
 
         if total - done > 0:
             append_command(total - done)
-            if self.frame_blank and last_frame:
+            if self.frame_blank and not self._preserve_beam_after_frame and last_frame:
                 commands.extend(bytes(BlankCommand(enable=True, inline=False)))
             yield (commands, total - done)
 
@@ -264,6 +272,9 @@ class RasterScanCommand(BaseCommand):
                     break
                 await asyncio.sleep(0)
 
+            if self._preserve_beam_after_frame:
+                await self.send_profile_boundary(stream)
+                return
             ratio_term = (
                 total_pixels // self._padding_ratio_denominator
                 if self._padding_ratio_denominator > 0 else 0
@@ -287,8 +298,9 @@ class RasterScanCommand(BaseCommand):
             await FlushCommand().transfer(stream)
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        await BlankCommand(enable=True, inline=False).transfer(stream)
-        await self.send_external_control(stream)
+        if not self._continue_beam:
+            await BlankCommand(enable=True, inline=False).transfer(stream)
+            await self.send_external_control(stream)
         if self._beam_type != BeamType.NoBeam:
             await BlankCommand(enable=False, inline=True).transfer(stream)
         await SynchronizeCommand(
@@ -343,6 +355,8 @@ class RasterScanCommand(BaseCommand):
                 except asyncio.TimeoutError:
                     sender_task.cancel()
                     await asyncio.gather(sender_task, return_exceptions=True)
+                    if self._preserve_beam_after_frame:
+                        raise
                     self._logger.warning(
                         "raster sender did not finish drain within 5s; cancelled")
                 except asyncio.CancelledError:
@@ -352,6 +366,8 @@ class RasterScanCommand(BaseCommand):
                 except Exception:
                     self._logger.exception("raster sender task raised during transfer cleanup")
                     raise
+        if self._preserve_beam_after_frame:
+            return
         await VectorPixelCommand(
             x_coord=self._x_range.start, y_coord=self._y_range.start,
             dwell_time=1,

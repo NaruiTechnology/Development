@@ -96,6 +96,7 @@ export function useExposureRun() {
   const historyWrites = useRef<{active: Promise<void> | null; next: MillingHistory | null}>({active: null, next: null});
   const diagnosticRun = useRef({id: "", segment: 0});
   const simulationOnly = useRef(false);
+  const patternBeamRun = useRef<string>();
   const running = useRef(false), cancelled = useRef(false);
   const socket = useRef<ExposureStream | null>(null), auth = useRef<AbortController | null>(null);
   const viewSocket = useRef<ExposureStream | null>(null);
@@ -169,6 +170,20 @@ export function useExposureRun() {
     resumeWaiter.current?.();
   }
 
+  async function releasePatternBeam() {
+    const run = patternBeamRun.current;
+    if (!run) return;
+    try {
+      const response = await fetch(apiUrl("/api/scan/beam/release?run=" + encodeURIComponent(run)), {
+        method: "POST", headers: scanAuthHeaders(), signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      patternBeamRun.current = undefined;
+    } catch (error) {
+      throw new Error("Ion beam release failed: " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
   async function runRequest(request: VectorRequest | RasterRequest, viewFrames?: Array<{pixels: Uint16Array; cursor: number}>, exposureStepId?: string,
     stream?: ExposureStream, onViewChunk?: () => void, feedbackLookup?: MillingFeedbackLookup): Promise<void> {
     if (cancelled.current) throw new Error("Exposure stopped");
@@ -196,7 +211,9 @@ export function useExposureRun() {
       pendingSamples = 0;
     };
     try {
-      const streamedRequest = liveKey ? {...request,
+      const frameRequest = patternBeamRun.current
+        ? {...request, profile_beam_run: patternBeamRun.current} : request;
+      const streamedRequest = liveKey ? {...frameRequest,
         ...(!scansUseHardware(snapshot.status.defaults?.is_production, snapshot.status.sessionSimulation) ? {
           simulation: {...request.simulation, enabled: true, mode: "image",
             milling_pass_index: snapshot.image.millingFrame?.pass ?? 1, milling_gray_delta_adc: 1},
@@ -205,7 +222,7 @@ export function useExposureRun() {
         run_id: diagnosticRun.current.id, step_id: liveKey,
         pass_index: snapshot.image.millingFrame?.pass ?? 0,
         segment_index: ++diagnosticRun.current.segment,
-      }} : request;
+        }} : frameRequest;
       await activeSocket.run(simulationOnly.current ? {...streamedRequest, simulation_only: true} : streamedRequest, buffer => {
         if (viewFrames?.length) {
           const pixels = decodeScanSamples(buffer, request.output_mode);
@@ -445,6 +462,9 @@ export function useExposureRun() {
     const recoverLiveView = snapshot.exposure.phase === "error";
     const release = claimWorkspaceRun(workspace, "exposure");
     if (!release) return;
+    // PATTERNS owns one beam session across all passes, captures and views.
+    // A PNG replay has no scan stream. Standalone View never enters start().
+    patternBeamRun.current = replayPattern ? undefined : profileUuid();
     running.current = true; cancelled.current = false; pendingStop.current = null; stopError.current = null;
     viewPending.current = false; resumeAfterView.current = false;
     simulationOnly.current = simulationStopPass !== undefined;
@@ -487,6 +507,11 @@ export function useExposureRun() {
       dispatch(guardUpdated({key:profileKey, report, thumbnail}));
       if (report.reason) throw new Error(t("processing.guard.image"));
       if (done || !report.config.enabled || report.since < report.limit) return;
+      // End the current beam session before offering Continue. Stop during
+      // review leaves it released. PNG replay never owns a beam session.
+      const resumeBeam = Boolean(patternBeamRun.current);
+      await releasePatternBeam();
+      signal.throwIfAborted();
       dispatch(guardPaused(profileKey));
       await new Promise<void>(resolve => {
         const check = () => {
@@ -501,6 +526,7 @@ export function useExposureRun() {
       const state = store.getState().exposure;
       if (state.phase !== "running") throw new Error("Profile review interrupted.");
       dispatch(guardUpdated({key:profileKey, report:guard.extend(state.guardChoice)}));
+      if (resumeBeam) patternBeamRun.current = profileUuid();
     }
     let previousFixtureMetal: boolean | null = null;
     const adaptive = profileCreationActive(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern === selected;
@@ -512,6 +538,9 @@ export function useExposureRun() {
       const transition = mode !== "open" || previousMode !== "open";
       previousMode = mode;
       if (!transition || !store.getState().exposure.profileTraining || !profileSimulation(store.getState())) return;
+      signal.throwIfAborted();
+      const resumeBeam = Boolean(patternBeamRun.current);
+      await releasePatternBeam();
       signal.throwIfAborted();
       dispatch(reviewProfilePass(pass));
       await new Promise<void>(resolve => {
@@ -528,6 +557,7 @@ export function useExposureRun() {
       });
       signal.throwIfAborted();
       if (!profileSimulation(store.getState())) throw new Error(t("processing.customPatterns.profileModeChanged"));
+      if (resumeBeam) patternBeamRun.current = profileUuid();
       dispatch(exposureResumed());
     }
     const recordFixtureSample = (sample: ProfileSample) => {
@@ -1322,6 +1352,13 @@ export function useExposureRun() {
       simulationOnly.current = false;
       profileAnalyzer?.terminate();
       await pendingStop.current;
+      try {
+        await releasePatternBeam();
+      } catch (error) {
+        failure = [failure, error instanceof Error ? error.message : String(error)].filter(Boolean).join(" • ");
+      } finally {
+        patternBeamRun.current = undefined;
+      }
       // Diagnostics have their own identity and never replace the node binding.
       if (guard && profileKey) {
         try { await profileAnalysisQueue; } catch (error) { failure ??= String(error); }

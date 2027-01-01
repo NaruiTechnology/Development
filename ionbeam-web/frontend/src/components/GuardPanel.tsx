@@ -112,7 +112,7 @@ export function GuardPanel({scope,query,busy,series}:{scope:string;query:string;
       </details>}
       {paused && <>
         <p>{t("processing.guard.advice")}</p>
-        <button className="btn btn--primary" type="button" onClick={()=>{
+        <button className="btn btn--primary profile-guard-continue" type="button" onClick={()=>{
           if ((action === "metal" || action === "oxide") && !window.confirm(t("processing.guard.mark",{pass}))) return;
           dispatch(guardDecision(action ? {action,pass} : undefined));
         }}>{t("processing.guard.continue",{count:report.config.extension})}</button>

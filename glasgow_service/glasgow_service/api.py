@@ -308,6 +308,18 @@ async def abort_scan():
     return {"aborted": True}
 
 
+@app.post("/scan/beam/release", tags=["scan"], dependencies=[Depends(require_token)])
+async def release_profile_beam(run: str):
+    """Safely blank and hand back the beam after a PATTERNS run."""
+    try:
+        released = await svc.release_beam_between_frames(run)
+    except DeviceBusy as exc:
+        raise HTTPException(409, str(exc) or "device busy") from exc
+    except DeviceNotReady as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {"released": released}
+
+
 
 @app.post("/admin/reconnect", tags=["admin"],
           summary="Drop and re-establish the USB connection",

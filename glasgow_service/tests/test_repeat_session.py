@@ -22,7 +22,7 @@ from GlasgowDataIO.IobeamControl.macros.vector import (
     VectorScanCommand,
 )
 from glasgow_service.models import RasterRequest, VectorRequest
-from glasgow_service.service import DeviceService
+from glasgow_service.service import DeviceBusy, DeviceService
 
 
 CONFIG_PATH = Path(__file__).parents[2] / "GlasgowDataIO" / "Json" / "streamData.json"
@@ -163,6 +163,69 @@ def test_frames_are_ignored_without_continuous():
     cmd = service()._build_raster_cmd(
         RasterRequest(resolution=RES, dwell=DWELL, frames=5), continuous=False)
     assert cmd._max_frames is None
+
+
+def test_profile_frame_continuity_is_passed_to_raster_and_vector_commands():
+    from glasgow_service.models import VectorPattern
+
+    svc = service()
+    raster_cmd = svc._build_raster_cmd(RasterRequest(
+        resolution=RES, dwell=DWELL, profile_beam_run="profile-test-001"))
+    assert raster_cmd._preserve_beam_after_frame is True
+    assert raster_cmd._continue_beam is False
+
+    svc._beam_continuity_active = "profile-test-001"
+    next_raster = svc._build_raster_cmd(RasterRequest(
+        resolution=RES, dwell=DWELL, profile_beam_run="profile-test-001"))
+    assert next_raster._continue_beam is True
+
+    vector_cmd = svc._build_vector_cmd(VectorRequest(
+        pattern=VectorPattern.custom, points=[(0, 0, 1), (64, 0, 1)],
+        profile_beam_run="profile-test-001"))
+    assert vector_cmd._preserve_beam_after_frame is True
+    assert vector_cmd._continue_beam is True
+
+
+def test_profile_beam_continuity_blocks_unrelated_scans_until_release():
+    svc = service()
+    svc._beam_continuity_active = "profile-test-001"
+
+    async def scenario():
+        with pytest.raises(DeviceBusy, match="PATTERNS beam continuity"):
+            async with svc._acquire("raster"):
+                pass
+        async with svc._acquire("beam_release", preserve_beam="profile-test-001"):
+            pass
+
+    run(scenario())
+
+
+def test_profile_beam_release_blanks_and_closes_the_held_connection():
+    class HeldConnection:
+        connected = True
+
+        def __init__(self):
+            self.released = False
+            self.closed = False
+
+        async def _release_external_control(self, command):
+            self.released = command._external_control
+            return True
+
+        async def _hard_close(self):
+            self.closed = True
+            self.connected = False
+
+    svc = service()
+    held = HeldConnection()
+    svc._conn = held
+    svc._beam_continuity_active = "profile-test-001"
+
+    assert run(svc.release_beam_between_frames("profile-test-001")) is True
+    assert held.released is True
+    assert held.closed is True
+    assert svc._conn is None
+    assert svc._beam_continuity_active is None
 
 
 def test_simulated_session_stops_after_n_frames():

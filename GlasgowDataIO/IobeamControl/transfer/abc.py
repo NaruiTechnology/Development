@@ -206,7 +206,7 @@ class Connection(metaclass=ABCMeta):
 
     RELEASE_TIMEOUT_S = 5.0
 
-    async def _release_external_control(self, command) -> None:
+    async def _release_external_control(self, command) -> bool | None:
         """Hand the beam back to the instrument after a scan.
 
         A scan command takes external control (scan-select and blank-enable
@@ -220,9 +220,30 @@ class Connection(metaclass=ABCMeta):
         reply proves the FPGA executed the release, and reading up to it
         drains any queued pixels so backpressure cannot stall the release.
 
+        A successful profile frame can explicitly retain external control;
+        its caller later invokes this release path when the full process ends.
+
         Never raises: it runs in `finally` paths, including after USB errors.
         """
         if not getattr(command, "_external_control", False):
+            return
+        if (getattr(command, "_preserve_beam_after_frame", False)
+                and getattr(command, "_transfer_completed", False)
+                and not getattr(getattr(command, "abort", None), "is_set", lambda: False)()):
+            if hasattr(command, "_cookie"):
+                expected = struct.pack(">HH", 0xffff, command._cookie ^ 0x8000)
+                try:
+                    if bytes(await asyncio.wait_for(self._stream.read(4), self.RELEASE_TIMEOUT_S)) != expected:
+                        raise TransferError("Profile frame boundary mismatch")
+                except BaseException:
+                    command._transfer_completed = False
+                    await self._release_external_control(command)
+                    raise
+            if getattr(command, "abort", None) and command.abort.is_set():
+                command._transfer_completed = False
+                return await self._release_external_control(command)
+            self._keep_stream_open_after_transfer = True
+            self._logger.info("keeping ion beam on between profile frames")
             return
         observe = getattr(command, "selector_observer", None)
         if observe:
@@ -281,6 +302,7 @@ class Connection(metaclass=ABCMeta):
                 observe("release_acknowledged", False)
             self._logger.info("external control released to the instrument in %.3fs",
                               time.perf_counter() - t_release)
+            return True
         else:
             if observe:
                 observe("release_unconfirmed", None)
@@ -326,6 +348,7 @@ class Connection(metaclass=ABCMeta):
         captured_chunks = []
         command_iter = None
         retain_chunks = not getattr(command, "continuous", False)
+        completed = False
 
         try:
             if not self.synchronized:
@@ -337,6 +360,7 @@ class Connection(metaclass=ABCMeta):
                     captured_chunks.append(value)
                 yield value
                 self._logger.debug(f"yield transfer_multiple")
+            completed = True
         except asyncio.IncompleteReadError as e:
             self._handle_incomplete_read(e)
         else:
@@ -345,6 +369,8 @@ class Connection(metaclass=ABCMeta):
             except Exception as exc:
                 self._logger.warning(f"auto-save unexpected failure: {exc}")
         finally:
+            if getattr(command, "_preserve_beam_after_frame", False):
+                command._transfer_completed = completed
             try:
                 if command_iter is not None:
                     await command_iter.aclose()

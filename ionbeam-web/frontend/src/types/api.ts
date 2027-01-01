@@ -64,6 +64,7 @@ export interface VacuumSystemStatus {
 
 export interface RasterRequest {
   simulation_only?: boolean;
+  profile_beam_run?: string;
   resolution: number;     // 1..2048
   dwell: number;          // 0..65535; 0 is one ADC sample/pixel
   latency_bytes: number;  // >= 2
@@ -141,6 +142,7 @@ export type VectorPointTuple =
   | [number, number, number, boolean | null, number | null];
 
 export interface VectorRequest {
+  profile_beam_run?: string;
   simulation_only?: boolean;
   diagnostic_context?: {run_id: string; step_id: string; pass_index: number; segment_index: number};
   pattern: VectorRequestPattern;

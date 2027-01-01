@@ -10,6 +10,7 @@ export function handleExposureSession(client: WebSocket): void {
   let segments = 0, bytes = 0;
   let upstream: WebSocket | null = null;
   let completed = false;
+  let profileRun: string | undefined;
   let lastPongAt = Date.now();
   const fail = (detail: string) => {
     console.warn("[exposure-session] failed", {sessionId, segments, bytes, elapsedMs: Date.now() - startedAt, detail});
@@ -42,6 +43,12 @@ export function handleExposureSession(client: WebSocket): void {
   client.on("pong", () => { lastPongAt = Date.now(); });
   client.on("close", (code, reason) => {
     clearInterval(heartbeat); upstream?.terminate();
+    if (profileRun) {
+      void fetch(config.proxyTargetHttp + "/scan/beam/release?run=" + encodeURIComponent(profileRun), {
+        method: "POST", signal: AbortSignal.timeout(10000),
+        headers: config.glasgowToken ? {Authorization: "Bearer " + config.glasgowToken} : {},
+      }).catch(error => console.warn("[exposure-session] profile cleanup failed", error));
+    }
     console.info("[exposure-session] closed", {sessionId, segments, bytes, elapsedMs: Date.now() - startedAt,
       code, reason: reason.toString(), completed});
   });
@@ -57,6 +64,7 @@ export function handleExposureSession(client: WebSocket): void {
           kind === "raster" && request.exposure_view === true)) {
       fail("Exposure session accepts finite lattice exposures and View frames only"); return;
     }
+    if (typeof request.profile_beam_run === "string") profileRun = request.profile_beam_run;
     completed = false;
     segments++;
     let closeTimer: ReturnType<typeof setTimeout> | undefined;

@@ -1094,6 +1094,8 @@ class DeviceService:
         self._abort_requested = False
         self._active_scan: Optional[dict] = None
         self._scan_aborted = False
+        self._beam_continuity_active = None
+        self._profile_display = None
         self._lock = asyncio.Lock()
         self._status = ServiceStatus(state=DeviceState.IDLE)
 
@@ -1162,6 +1164,9 @@ class DeviceService:
 
     async def stop(self) -> None:
         """Close every connection and release the device lock."""
+        await self._close_profile_display()
+        if self._beam_continuity_active:
+            await self.release_beam_between_frames(self._beam_continuity_active)
         await self._close_stale_conn()
         if self._adc_conn is not None:
             await self._adc_conn.close()
@@ -1176,6 +1181,8 @@ class DeviceService:
 
     async def reconnect(self) -> None:
         """Drop the current connection so the next scan opens a fresh one."""
+        if self._beam_continuity_active:
+            raise DeviceBusy("Finish the PATTERNS run before reconnecting")
         async with self._lock:
             await self._close_stale_conn()
             if self._adc_conn is not None:
@@ -1213,6 +1220,53 @@ class DeviceService:
                     "command signalled" if abort is not None
                     else "connection still initialising; applied when the command starts")
         return True
+
+    async def _close_profile_display(self):
+        display = getattr(self, "_profile_display", None)
+        if display is not None:
+            self._profile_display = None
+            await display[1].aclose()
+            logger.info("PATTERNS LED display released")
+
+    async def release_beam_between_frames(self, run: str) -> bool:
+        """Blank the ion beam and release external control after a PATTERNS run."""
+        class ReleaseCommand:
+            _external_control = True
+            _preserve_beam_after_frame = False
+
+        released = False
+        display = getattr(self, "_profile_display", None)
+        if display and display[0] == run:
+            await self._close_profile_display()
+            return True
+        if not run or self._beam_continuity_active != run:
+            return False
+        async with self._acquire("beam_release", preserve_beam=run):
+            conn = self._conn
+            try:
+                if conn is not None and conn.connected:
+                    if not await conn._release_external_control(ReleaseCommand()):
+                        raise DeviceNotReady("FPGA did not confirm ion beam release")
+                    released = True
+                else:
+                    raise DeviceNotReady("Connection lost before ion beam release")
+            finally:
+                self._beam_continuity_active = None
+                if conn is not None:
+                    try:
+                        await conn._hard_close()
+                    finally:
+                        if self._conn is conn:
+                            self._conn = None
+        return released
+
+    async def _expire_profile(self, run):
+        try:
+            await self.release_beam_between_frames(run)
+        except DeviceBusy:
+            pass  # An active frame schedules its own timer on exit.
+        except Exception:
+            logger.exception("Idle profile release failed")
 
     def update_live_gray_rule(self, kind: str, rule: dict, *, owner=None) -> None:
         """Publish a validated rule for the next pass without replacing the command."""
@@ -1462,14 +1516,32 @@ class DeviceService:
         return pipeline, "raster" if raster else "vector"
 
     async def _simulated_chunks(self, kind: str, req, command, *, pace: bool):
-        from contextlib import aclosing
+        from contextlib import AsyncExitStack, aclosing
         from .bench_led import stream_indicator
 
-        async with stream_indicator(self, req), aclosing(
-            self._simulated_data_chunks(kind, req, command, pace=pace)
-        ) as chunks:
-            async for chunk in chunks:
-                yield chunk
+        # The browser alternates raster captures and vector passes. Keep the
+        # isolated display register and USB handle alive for the whole recipe.
+        run = getattr(req, "profile_beam_run", None) if pace else None
+        async with AsyncExitStack() as stack:
+            display = getattr(self, "_profile_display", None)
+            if display and display[0] != run:
+                await self._close_profile_display()
+                display = None
+            if not display:
+                await stack.enter_async_context(stream_indicator(self, req))
+                if run:
+                    self._profile_display = (run, stack.pop_all())
+                    logger.info("PATTERNS LED display started")
+            completed = False
+            try:
+                async with aclosing(self._simulated_data_chunks(
+                        kind, req, command, pace=pace)) as chunks:
+                    async for chunk in chunks:
+                        yield chunk
+                completed = not command.abort.is_set()
+            finally:
+                if run and not completed:
+                    await self._close_profile_display()
 
     async def _simulated_data_chunks(self, kind: str, req, command, *, pace: bool):
         """Queue encoded chunks ahead of acquisition, as the hardware sender does.
@@ -1836,6 +1908,7 @@ class DeviceService:
         if self._conn is not None and self._conn.connected:
             return self._conn
 
+        self._beam_continuity_active = None
         try:
             smh_scan_dac_limits(self._config, self._action_defaults)
         except ValueError as error:
@@ -1913,7 +1986,8 @@ class DeviceService:
         scan_started = time.monotonic()
         first_sample_logged = False
         continuous = bool(getattr(req, "continuous", False))
-        async with self._acquire("raster", transport=transport):
+        async with self._acquire("raster", transport=transport,
+                                 preserve_beam=req.profile_beam_run):
             conn = await self._ensure_conn()
             cmd = self._build_raster_cmd(req, continuous=continuous)
             logger.info("[raster] pin control: mode=hardware IsProduction=%s allowExternalTakeover=%s scan_blank_control=%s",
@@ -1935,9 +2009,9 @@ class DeviceService:
             logger.info("[raster] ADC presence check %s (adc_valid=%s)",
                         "enabled" if adc_monitor.enabled else "disabled", req.adc_valid)
             adc_presence_fault = False
+            transfer_iter = conn.transfer_multiple(cmd, latency=latency)
             try:
-                async for chunk in conn.transfer_multiple(
-                        cmd, latency=latency):
+                async for chunk in transfer_iter:
                     self._status.chunks_in_flight += 1
                     if not first_sample_logged:
                         first_sample_logged = True
@@ -1953,13 +2027,18 @@ class DeviceService:
                             break
                         raise DeviceNotReady(fault)
                     yield chunk if native_samples else _sample_chunk_to_wire_bytes(chunk)
+                self._beam_continuity_active = req.profile_beam_run if req.profile_beam_run and conn.connected and not self._scan_aborted else None
             except BaseException as e:
+                self._beam_continuity_active = None
                 adc_presence_fault = adc_presence_fault or (
                     isinstance(e, DeviceNotReady) and
                     str(e).startswith("ADC/subtarget presence check failed:"))
                 self._drop_conn_on_error(e)
                 raise
             finally:
+                if self._scan_aborted or adc_presence_fault:
+                    self._beam_continuity_active = None
+                await transfer_iter.aclose()
                 self._deactivate_command(cmd)
                 self._active_live_request = None
                 summary = adc_monitor.summary()
@@ -1988,7 +2067,8 @@ class DeviceService:
         captured: List = []
         scan_started = time.monotonic()
         first_sample_logged = False
-        async with self._acquire("vector", transport=transport):
+        async with self._acquire("vector", transport=transport,
+                                 preserve_beam=req.profile_beam_run):
             conn = await self._ensure_conn()
             cmd = self._build_vector_cmd(
                 req, continuous=bool(getattr(req, "continuous", False)))
@@ -2052,8 +2132,10 @@ class DeviceService:
                     if diagnostics:
                         diagnostics.forwarded += len(chunk)
                     yield chunk if native_samples else wire
+                self._beam_continuity_active = req.profile_beam_run if req.profile_beam_run and conn.connected and not self._scan_aborted else None
                 diagnostic_outcome = "aborted" if getattr(self, "_scan_aborted", False) or cmd.abort.is_set() else "ok"
             except BaseException as e:
+                self._beam_continuity_active = None
                 diagnostic_outcome = type(e).__name__
                 adc_presence_fault = adc_presence_fault or (
                     isinstance(e, DeviceNotReady) and
@@ -2061,6 +2143,8 @@ class DeviceService:
                 self._drop_conn_on_error(e)
                 raise
             finally:
+                if self._scan_aborted or adc_presence_fault:
+                    self._beam_continuity_active = None
                 self._deactivate_command(cmd)
                 self._active_live_request = None
                 try:
@@ -2308,6 +2392,8 @@ class DeviceService:
 
         chunks: List = []
         async with self._acquire("raster"):
+            if req.profile_beam_run:
+                raise ValueError("Profile continuity requires streaming")
             conn = await self._ensure_conn()
             cmd = self._build_raster_cmd(req)
             latency = self._chunk_latency("raster", req.latency_bytes, cmd)
@@ -2473,6 +2559,8 @@ class DeviceService:
         process_time = 0.0
 
         async with self._acquire("vector"):
+            if req.profile_beam_run:
+                raise ValueError("Profile continuity requires streaming")
             conn = await self._ensure_conn()
             cmd = self._build_vector_cmd(req)
             latency = self._chunk_latency("vector", req.latency_bytes, cmd)
@@ -2578,6 +2666,8 @@ class DeviceService:
                 continuous=continuous,
                 points_factory=points_factory if continuous else None,
                 max_passes=_session_frames(req, continuous),
+                preserve_beam_after_frame=bool(req.profile_beam_run),
+                continue_beam=bool(req.profile_beam_run and self._beam_continuity_active),
             )
             cmd.link_dwell = params.dwell
             cmd.pass_pixels = params.resolution * params.resolution * len(req.parallel_rois)
@@ -2620,6 +2710,8 @@ class DeviceService:
             padding_dwell=params.padding_dwell,
             continuous=continuous,
             max_frames=_session_frames(req, continuous),
+            preserve_beam_after_frame=bool(req.profile_beam_run),
+            continue_beam=bool(req.profile_beam_run and self._beam_continuity_active),
         )
 
     def _build_dac_ramp_cmd(self, req: DacRampRequest) -> RasterScanCommand:
@@ -2701,6 +2793,8 @@ class DeviceService:
                 padding_dwell=raster.padding_dwell,
                 continuous=continuous,
                 max_frames=_session_frames(req, continuous),
+                preserve_beam_after_frame=bool(req.profile_beam_run),
+                continue_beam=bool(req.profile_beam_run and self._beam_continuity_active),
             )
 
         if req.pattern is VectorPattern.lattice:
@@ -2767,6 +2861,8 @@ class DeviceService:
             points_factory=points_factory if continuous else None,
             max_passes=session_passes,
             require_sender_completion=req.pattern is VectorPattern.lattice,
+            preserve_beam_after_frame=bool(req.profile_beam_run),
+            continue_beam=bool(req.profile_beam_run and self._beam_continuity_active),
         )
         cmd.link_dwell = req.lattice.dwell if req.pattern is VectorPattern.lattice else params.dwell
         cmd.pass_pixels = pass_pixels
@@ -3268,10 +3364,14 @@ class DeviceService:
         return ScanValidation(passed=all(c.passed for c in checks), checks=checks)
 
 
-    def _acquire(self, kind: str, *, transport: str = "service"):
+    def _acquire(self, kind: str, *, transport: str = "service",
+                 preserve_beam: str | None = None):
         svc = self
         class _Ctx:
             async def __aenter__(self):
+                if getattr(svc, "_beam_continuity_active", None) and svc._beam_continuity_active != preserve_beam:
+                    raise DeviceBusy(
+                        "PATTERNS beam continuity is active; finish or stop that process first.")
                 acquired = False
                 if svc._lock.locked() or svc._status.state is DeviceState.BUSY:
                     if not (svc._lock.locked() and getattr(svc, "_scan_aborted", False)):
@@ -3290,6 +3390,9 @@ class DeviceService:
                     raise DeviceNotReady("device is connecting")
                 if not acquired:
                     await svc._lock.acquire()
+                timer = getattr(svc, "_profile_timer", None)
+                if timer:
+                    timer.cancel()
                 svc._abort_requested = False
                 svc._scan_aborted = False
                 svc._active_scan = {
@@ -3322,6 +3425,10 @@ class DeviceService:
                 chunks = svc._status.chunks_in_flight
                 svc._status.chunks_in_flight = 0
                 svc._release_device_if_idle()
+                if getattr(svc, "_beam_continuity_active", None):
+                    run = svc._beam_continuity_active
+                    svc._profile_timer = asyncio.get_running_loop().call_later(
+                        5, lambda: asyncio.create_task(svc._expire_profile(run)))
                 svc._active_scan = None
                 stop_s = (time.monotonic() - svc._abort_time
                           if aborted and getattr(svc, "_abort_time", None) else None)

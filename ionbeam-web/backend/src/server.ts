@@ -1401,6 +1401,7 @@ app.get("/api/admin/ftp/test-connection", async (_req, res) => {
 
 app.use("/api/scan/raster/run", requireScanPrivilege);
 app.use("/api/scan/vector/run", requireScanPrivilege);
+app.use("/api/scan/beam/release", requireScanPrivilege);
 app.use("/api/scan/assets", requireScanPrivilege);
 app.use("/api/scan/queues", requireScanPrivilege);
 registerProfileImageRoutes(app, requireScanPrivilege, async () =>
@@ -1471,6 +1472,7 @@ if (config.mock) {
   app.get("/api/defaults", (_req, res) => res.json(mockRest.defaults()));
   app.post("/api/scan/raster/run", (req, res) => res.json(mockRest.runRaster(req.body)));
   app.post("/api/scan/vector/run", (req, res) => res.json(mockRest.runVector(req.body)));
+  app.post("/api/scan/beam/release", (_req, res) => res.json({released: false}));
   app.post("/api/scan/abort", (_req, res) => {
     res.status(501).json({ detail: "mock stream uses direct WebSocket stop" });
   });

@@ -73,6 +73,16 @@ class RasterChunkEquivalenceTest(unittest.TestCase):
         self.assertLess(time.perf_counter() - t0, 0.25)
         self.assertEqual(sum(n for _, n in chunks), 2048 * 2048)
 
+    def test_profile_frame_ends_unblanked_for_the_next_frame(self):
+        rng = DACCodeRange(0, 16, 256)
+        cmd = RasterScanCommand(cookie=1, x_range=rng, y_range=rng,
+                                dwell_time=1, frame_blank=True,
+                                preserve_beam_after_frame=True)
+        chunks = list(cmd._iter_chunks(65536))
+        tail = bytes(chunks[-1][0])
+        self.assertEqual(tail, bytes(RasterPixelRunCommand(dwell_time=1, length=255)))
+        self.assertNotIn(bytes(BlankCommand(enable=True, inline=False)), tail)
+
 
 if __name__ == "__main__":
     unittest.main()

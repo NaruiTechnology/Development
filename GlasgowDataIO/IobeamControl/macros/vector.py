@@ -115,6 +115,8 @@ class VectorScanCommand(BaseCommand):
         frame_blank: bool = True,
         max_passes: int | None          = None,
         require_sender_completion: bool = False,
+        preserve_beam_after_frame: bool = False,
+        continue_beam: bool             = False,
     ):
         """
         Args:
@@ -162,6 +164,12 @@ class VectorScanCommand(BaseCommand):
             iter_points = default_iter()
 
         self.frame_blank = bool(frame_blank)
+        self._preserve_beam_after_frame = bool(preserve_beam_after_frame)
+        self._continue_beam = bool(continue_beam)
+        if self._preserve_beam_after_frame and (
+                beam_type != BeamType.Ion or not external_control or continuous
+                or output_mode != OutputMode.SixteenBit):
+            raise ValueError("Profile continuity requires a single 16-bit ion frame")
         self._adaptive_gray_feedback = adaptive_gray_feedback
         self.continuous = bool(continuous) and adaptive_gray_feedback is None
         if max_passes is not None and int(max_passes) < 1:
@@ -280,8 +288,9 @@ class VectorScanCommand(BaseCommand):
         assert cfg is not None
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        await BlankCommand(enable=True, inline=False).transfer(stream)
-        await self.send_external_control(stream)
+        if not self._continue_beam:
+            await BlankCommand(enable=True, inline=False).transfer(stream)
+            await self.send_external_control(stream)
         await SynchronizeCommand(
             cookie=self._cookie, raster=False, output=OutputMode.SixteenBit,
         ).transfer(stream)
@@ -360,6 +369,9 @@ class VectorScanCommand(BaseCommand):
                     action_dwell=action_dwell,
                 )
 
+        if self._preserve_beam_after_frame and not self.abort.is_set():
+            await self.send_profile_boundary(stream)
+            return
         await BlankCommand(enable=True, inline=False).transfer(stream)
         await FlushCommand().transfer(stream)
 
@@ -453,7 +465,8 @@ class VectorScanCommand(BaseCommand):
 
         if chunk_pixel_count > 0:
             flush_vector_body()
-            if saw_explicit_blank and current_blank is False:
+            if (saw_explicit_blank and current_blank is False
+                    and not self._preserve_beam_after_frame):
                 commands.extend(bytes(BlankCommand(enable=True)))
             self._diag_chunk_points = (first_point, last_point)
             yield (memoryview(commands), chunk_pixel_count)
@@ -518,7 +531,8 @@ class VectorScanCommand(BaseCommand):
                     tokens -= 1
                     total_pixels += pixel_count
                     pass_pixels = getattr(self, "pass_pixels", 0)
-                    if self.frame_blank and self.continuous and pass_pixels and total_pixels % pass_pixels == 0:
+                    if (self.frame_blank and self.continuous and pass_pixels
+                            and total_pixels % pass_pixels == 0):
                         await BlankCommand(enable=True, inline=False).transfer(stream)
                         between_frames = True
                     await count_queue.put(pixel_count)
@@ -526,13 +540,16 @@ class VectorScanCommand(BaseCommand):
                         break
                     await asyncio.sleep(0)
 
-                if self.frame_blank or self._require_sender_completion:
+                if self.abort.is_set() or (not self._preserve_beam_after_frame and (self.frame_blank or self._require_sender_completion)):
                     await BlankCommand(enable=True, inline=False).transfer(stream)
 
                 sent_total = total_pixels
                 await count_queue.put(end_marker)
                 end_queued = True
 
+                if self._preserve_beam_after_frame:
+                    await self.send_profile_boundary(stream)
+                    return
                 padding_pixels = max(
                     self._drain_floor_pixels, total_pixels // 200)
                 self._logger.debug(
@@ -562,8 +579,9 @@ class VectorScanCommand(BaseCommand):
                     await count_queue.put(end_marker)
 
         await BeamSelectCommand(beam_type=self._beam_type).transfer(stream)
-        await BlankCommand(enable=True, inline=False).transfer(stream)
-        await self.send_external_control(stream)
+        if not self._continue_beam:
+            await BlankCommand(enable=True, inline=False).transfer(stream)
+            await self.send_external_control(stream)
         if self._beam_type != BeamType.NoBeam:
             await BlankCommand(enable=False, inline=True).transfer(stream)
         await SynchronizeCommand(
@@ -619,7 +637,7 @@ class VectorScanCommand(BaseCommand):
                     self._logger.warning(
                         f"sender task did not finish drain in "
                         f"{self._sender_drain_timeout_s:.0f}s; cancelled")
-                    if self._require_sender_completion:
+                    if self._require_sender_completion or self._preserve_beam_after_frame:
                         emit_summary("error")
                         raise TimeoutError("Exposure sender drain timed out; completion is uncertain") from exc
                 except asyncio.CancelledError:
@@ -629,8 +647,8 @@ class VectorScanCommand(BaseCommand):
                 except Exception:
                     self._logger.exception(
                         "sender task raised during transfer cleanup")
-                    if self._require_sender_completion:
+                    if self._require_sender_completion or self._preserve_beam_after_frame:
                         emit_summary("error")
                         raise
-            if self._require_sender_completion:
+            if self._require_sender_completion or self._preserve_beam_after_frame:
                 emit_summary(outcome)

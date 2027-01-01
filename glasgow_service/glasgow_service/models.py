@@ -106,6 +106,7 @@ class VacuumSystemStatus(BaseModel):
 
 class RasterRequest(BaseModel):
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
+    profile_beam_run: Optional[str] = Field(None, min_length=16, max_length=64)
     resolution:    int  = Field(512,   ge=1, le=2048, description="DAC range (NxN).")
     dwell:         int  = Field(2,     ge=0, le=65535, description="A dwell of N averages N + 1 ADC samples (125 ns each with the current revC3 timing); 0 is the upstream OBI one-sample setting.")
     latency_bytes: int  = Field(16384, ge=2, description="`latency` passed to transfer_multiple.")
@@ -436,6 +437,7 @@ class ProfileGrayMask(BaseModel):
 
 class VectorRequest(BaseModel):
     profile_gray_mask: Optional[ProfileGrayMask] = None
+    profile_beam_run: Optional[str] = Field(None, min_length=16, max_length=64)
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     pattern:        VectorPattern = VectorPattern.default
     scan_path:      VectorScanPath = VectorScanPath.horizontal_sawtooth

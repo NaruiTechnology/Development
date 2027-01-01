@@ -10260,4 +10260,5 @@ dialog.calibration-save:not([open]) { display: none; }
 .profile-guard-frames { display:flex; gap:5px; margin:6px 0; }
 .profile-guard-frames > div { width:32%; text-align:center; }
 .profile-guard-frames :is(canvas,img) { display:block; width:100%; aspect-ratio:1; object-fit:contain; }
+.profile-guard > .profile-guard-continue { justify-self:center; width:fit-content; min-width:0; }
 .profile-guard :is(.btn,select) { max-width:100%; white-space:normal; height:auto; }
