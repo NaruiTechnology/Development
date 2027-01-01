@@ -30,39 +30,55 @@ test("profile gray filtering tracks bright islands through confirmation, removal
   };
   assert.equal(capture(0).action.mode, "open");
   const early = capture(1);
-  assert.deepEqual(early.request.gray_level_range, [32, 255]);
-  assert.equal(early.request.gray_level_skipped, true);
-  assert.equal(early.preview.protectedFraction, 1 / 12);
-  const blank = profileBlankLookup(early.request);
-  assert.equal(blank(25 + 10 * 16384), true, "a tie goes to the earlier sample");
-  assert.equal(blank(26 + 10 * 16384), false);
-  assert.equal(capture(2).action.mode, "skip");
+  assert.equal(early.action.mode, "open", "no mask is applied before a layer boundary");
+  assert.equal(early.preview.previewOnly, true);
+  const first = capture(2);
+  assert.equal(first.action.threshold, 110);
+  assert.deepEqual(first.request.gray_level_range, [110, 255]);
   assert.equal(capture(3).action.mode, "skip");
-  const metal = capture(4);
-  assert.deepEqual(metal.action, {mode: "sputt", threshold: 110});
+  const grown = capture(4);
+  assert.deepEqual(grown.action, {mode: "skip", threshold: 110}, "growing metal stays protected");
+  assert.equal(grown.request.gray_level_skipped, true);
+  assert.equal(profileBlankLookup(grown.request)(20), true, "metal is blanked");
+  assert.equal(profileBlankLookup(grown.request)(100), false, "the oxide around it is milled");
+  const metal = capture(1);
+  assert.deepEqual(metal.action, {mode: "sputt", threshold: 110}, "receding metal is sputtered at the held split");
   assert.equal(metal.request.gray_level_skipped, false);
   assert.equal(profileBlankLookup(metal.request)(20), false);
   assert.equal(profileBlankLookup(metal.request)(100), true);
-  assert.deepEqual(capture(1).action, metal.action, "hold the split for the last isolated metal");
+  assert.deepEqual(capture(1).action, metal.action, "an unchanged area keeps the last direction");
   assert.equal(capture(0).action.mode, "open");
   assert.equal(capture(1).action.mode, "skip");
   assert.equal(filter({alignmentUnavailable: true}, new Uint16Array(), 16, roi, strip), null);
   const stripes = createProfileGrayFilter(1.47);
   const evidence = {floor: 20, peak: 28, brightFraction: 0.25, stripeX: 6, stripeY: 0};
-  assert.equal(capture(3, 28, stripes, null, evidence).action.mode, "open");
-  assert.equal(capture(3, 28, stripes, null, evidence).action.mode, "sputt");
-  const falling = createProfileGrayFilter(1.47);
-  assert.equal(capture(12, 200, falling).action.mode, "open");
-  const holes = capture(11, 200, falling);
-  assert.equal(holes.action.mode, "sputt");
-  assert.equal(holes.preview.protectedFraction, 1 / 12);
-  assert.equal(capture(4, 200, falling).action.mode, "sputt");
+  const flat = {floor: 20, peak: 22, brightFraction: 0.25, stripeX: 0, stripeY: 0};
+  for (const structure of [flat, flat, evidence])
+    assert.equal(capture(3, 28, stripes, null, structure).action.mode, "open");
+  assert.equal(capture(3, 28, stripes, null, evidence).action.mode, "skip");
+  // Metal entry, a gray drop out of metal, then the next metal. Masks follow the parsing rules:
+  // the drop is confirmed one capture later, which returns the run to the full pattern.
+  const layered = createProfileGrayFilter(1.47);
+  const metalFrame = {floor: 20, peak: 200, brightFraction: 0.25};
+  const darkFrame = {floor: 20, peak: 24, brightFraction: 0.25};
+  const step = (gray, jump, structure) => {
+    const pixels = new Uint16Array(256).fill(raw(20));
+    for (let i = 0; i < 256; i += 4) pixels[i] = raw(200);
+    const sample = {pass: pass++, estimatedDepthNM: null, grayLevel: gray, referenceRelativeGray: gray,
+      contrastJump: jump, referenceThreshold: 3, regions: [], structure};
+    return layered(sample, pixels, 16, roi, strip).action.mode;
+  };
+  assert.deepEqual([
+    step(80, 0, darkFrame), step(80, 0, darkFrame), step(70, 0, metalFrame), step(70, 0, metalFrame),
+    step(45, -25, darkFrame), step(45, 0, darkFrame), step(45, 0, darkFrame),
+    step(70, 25, metalFrame),
+  ], ["open", "open", "skip", "skip", "skip", "open", "open", "skip"]);
   const live = {passComplete: true, counts: new Uint32Array(32).fill(1),
     completedMeans: Float64Array.from({length: 32}, (_, i) => raw(i % 2 ? 30 : 10))};
   assert.equal(capture(1, 42, createProfileGrayFilter(1.47), live).action.mode, "open",
     "a bright candidate inside the measured background noise is not selected");
   const noisy = capture(1, 200, createProfileGrayFilter(1.47), live);
-  assert.ok(Math.abs(noisy.action.threshold - 50) <= 1);
+  assert.ok(Math.abs(noisy.preview.action.threshold - 50) <= 1, "the noise floor raises the candidate split");
   assert.equal(liveBackground({...live, passComplete: false}, 20, 32), null);
   assert.equal(liveBackground({...live, counts: new Uint32Array(32)}, 20, 32), null);
   const {ProfileGrayPreview} = await vite.ssrLoadModule("/src/components/ProfileGrayPreview.tsx");

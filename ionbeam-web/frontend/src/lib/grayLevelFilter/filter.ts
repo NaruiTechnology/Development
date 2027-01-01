@@ -1,5 +1,5 @@
 import type {LatticeShapeRequest, ROIRequest, VectorRequest} from "../../types/api";
-import {MIN_METAL_RELIEF, profileMetalEvidenceSeries, type ProfileSample} from "../profileGray";
+import {MIN_METAL_RELIEF, profileMetalEvidenceSeries, profileTransitionEvidence, type ProfileSample} from "../profileGray";
 import {liveStatistics, LIVE_FULL_SCALE} from "../liveContrast";
 import {millingShapeContains} from "../millingLiveView";
 import {dacCodePitch} from "../pixelSize";
@@ -70,16 +70,19 @@ export function liveBackground(frame: MillingFrame | null, floor: number, upper:
   return {mean, sigma};
 }
 
+/** Smallest share of the footprint that counts as metal appearing or receding. */
+const MIN_AREA_CHANGE = 0.02;
+
 /** One controller per run. Independent profile rasters locate metal and
  * reveal protected pixels that the exposure itself cannot measure. */
 export function createProfileGrayFilter(minimumRatio: number) {
   const history: ProfileSample[] = [];
   let threshold: number | undefined;
-  let clearing = false;
-  let previousArea = 0, previousMean: number | undefined;
-  let declines = 0, previousShape: string | undefined;
+  let receding = false;
+  let previousGray: Uint8Array | undefined, previousShape: string | undefined;
   let previousMetalLike: boolean | undefined;
   let boundaryArmed = false;
+  let gap = false, released = false;
 
   return (sample: ProfileSample, pixels: Uint16Array, resolution: number, roi: ROIRequest,
     strip: {left: number; right: number}, frame: MillingFrame | null = null,
@@ -96,11 +99,9 @@ export function createProfileGrayFilter(minimumRatio: number) {
       // cannot establish a trend against the last step.
       previousShape = shapeKey;
       history.length = 0;
-      threshold = previousMean = undefined;
-      previousArea = declines = 0;
+      threshold = previousGray = undefined;
       previousMetalLike = undefined;
-      boundaryArmed = false;
-      clearing = false;
+      boundaryArmed = gap = released = receding = false;
       frame = null;
     }
     history.push(sample);
@@ -112,6 +113,19 @@ export function createProfileGrayFilter(minimumRatio: number) {
     // Filter masks are only armed on layer-boundary jumps: oxide to metal,
     // or metal to any non-metal layer (including oxide, via, and DummyM).
     if (transitionJump) boundaryArmed = true;
+    // Parsing rules: a gray drop that leaves metal opens a dielectric gap (Via
+    // or Oxide). Once the frames after it confirm that boundary, mill the whole
+    // pattern until the next metal structure.
+    // Metal below a gap is a new layer: nothing carries over from the one above.
+    if (current.metalLike && gap) {
+      threshold = undefined;
+      receding = false;
+    }
+    if (current.metalLike) gap = released = false;
+    else if (transitionJump && sample.contrastJump !== null && sample.referenceThreshold !== null &&
+        sample.contrastJump <= -sample.referenceThreshold) gap = true;
+    if (gap && history.some((_, i) => !evidence[i]?.metalLike && profileTransitionEvidence(history, i)?.confirmed))
+      released = true;
     // Before the 90th percentile sees a small island, require both the
     // material ratio and the parser's minimum relief above the dark floor.
     // Once a pattern resolves, use its midpoint, including paired X/Y stripes.
@@ -128,20 +142,17 @@ export function createProfileGrayFilter(minimumRatio: number) {
     const footprint = new Uint8Array(gray.length);
     const pitchX = dacCodePitch(roi.x_start, roi.x_end, resolution);
     const pitchY = dacCodePitch(roi.y_start, roi.y_end, resolution);
-    let sum = 0, count = 0;
+    let count = 0;
     for (let y = 0; y < resolution; y++) {
       for (let x = left; x < right; x++) {
         if (shape && !millingShapeContains(shape, roi.x_start + Math.floor(x * pitchX),
           roi.y_start + Math.floor(y * pitchY))) continue;
         footprint[y * resolution + x] = 1;
         count++;
-        const level = gray[y * resolution + x];
-        histogram[level]++;
-        sum += level;
+        histogram[gray[y * resolution + x]]++;
       }
     }
     if (!count) return null;
-    const mean = sum / count;
     const preview = (action: ProfileFilterAction) => {
       let protectedPixels = 0;
       for (let i = 0; i < footprint.length; i++) {
@@ -154,6 +165,8 @@ export function createProfileGrayFilter(minimumRatio: number) {
       return {resolution, bounds: roi, action, mask: encodeGray(footprint), histogram: Array.from(histogram),
         protectedFraction: protectedPixels / count, live};
     };
+    const earlier = previousGray?.length === gray.length ? previousGray : undefined;
+    previousGray = gray;
     // Always compute the historical mask, even before a transition.
     // Only the applied action and request control the next pass.
     if (!boundaryArmed) {
@@ -162,46 +175,35 @@ export function createProfileGrayFilter(minimumRatio: number) {
         ? {mode: "skip", threshold: cutoff} : {mode: "open"};
       return {action: {mode: "open"}, request: {}, preview: {...preview(candidate), previewOnly: true}};
     }
-    const drop = previousMean !== undefined && previousMean - mean >= MIN_METAL_RELIEF;
-    const priorThreshold = threshold;
-    // A run can begin on a bright sheet. The first darker holes reveal
-    // the opposite polarity even before a contrast streak is available.
-    if (threshold === undefined && previousMean !== undefined && mean < previousMean && s.peak >= previousMean) {
-      // Sparse dark holes can be below the 10th percentile. Look for a
-      // separated lower tail while the bright sheet is still present.
-      const dark = histogram.findIndex(n => n > 0);
-      const floor = previousMean - s.floor >= MIN_METAL_RELIEF ? s.floor : dark;
-      if (previousMean - floor >= MIN_METAL_RELIEF && previousMean >= minimumRatio * Math.max(1, floor)) {
-        threshold = Math.ceil((floor + previousMean) / 2);
-        clearing = true;
-      }
-    }
-    previousMean = mean;
-    if (threshold === undefined || (!clearing && current.metalLike)) threshold = current.metalLike ? split : sparse;
-    else if (!clearing && live) threshold = Math.max(threshold, noiseLimit);
+    if (released) return {action: {mode: "open"}, request: {}, preview: preview({mode: "open"})};
+    if (threshold === undefined || (!receding && current.metalLike)) threshold = current.metalLike ? split : sparse;
+    else if (!receding && live) threshold = Math.max(threshold, noiseLimit);
     let area = 0;
     for (let level = threshold; level <= 255; level++) area += histogram[level];
     if (!area) {
       // No remnant above the held metal threshold. Rearm for the next
       // oxide layer without interpreting a flat dark field as 100% bright.
       threshold = undefined;
-      previousArea = declines = 0;
-      clearing = false;
+      receding = false;
       history.splice(0, history.length - 1);
       return {action: {mode: "open"}, request: {}, preview: preview({mode: "open"})};
     }
-    declines = threshold === priorThreshold && area < previousArea ? declines + 1 : 0;
-    previousArea = area;
-    // Confirmations are backdated by the parser. Inspect the current run,
-    // never just the last (as yet unconfirmed) observation.
-    const confirmed = evidence.some((item, i) => item?.confirmed &&
-      evidence.slice(i).every(next => next?.metalLike));
-    if (confirmed || drop || declines >= 2 || area === count) clearing = true;
-    const action: ProfileFilterAction = {mode: clearing ? "sputt" : "skip", threshold};
+    // Compare both captures at one split. Growing metal is emerging from the
+    // oxide: Skip it and mill around it. Receding metal is being cleared: Sputt
+    // the remainder. A smaller change keeps the last direction.
+    if (earlier) {
+      let before = 0;
+      for (let i = 0; i < footprint.length; i++) if (footprint[i] && earlier[i] >= threshold) before++;
+      const change = (area - before) / count;
+      if (Math.abs(change) >= MIN_AREA_CHANGE) receding = change < 0;
+    }
+    // In the gap below a metal layer the bright rims stay protected.
+    const mode = receding && !gap ? "sputt" : "skip";
+    const action: ProfileFilterAction = {mode, threshold};
     return {
       action, preview: preview(action),
       request: {feedback_mode: "profile_gray_mask", gray_level_range: [threshold, 255],
-        gray_level_skipped: !clearing, profile_gray_mask: {roi, resolution, pixels: encodeGray(gray)}},
+        gray_level_skipped: mode === "skip", profile_gray_mask: {roi, resolution, pixels: encodeGray(gray)}},
     };
   };
 }

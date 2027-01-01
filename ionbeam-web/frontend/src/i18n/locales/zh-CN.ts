@@ -309,7 +309,7 @@ export const zhCN: Partial<TranslationTable> = {
   "processing.profileCreation.grayOff": "滤波已关闭：每遍铣削完整图案。",
   "processing.profileCreation.grayFilter": "自适应灰度过滤",
   "processing.profileCreation.grayHelpLabel": "自适应灰度过滤帮助",
-  "processing.profileCreation.grayHelp": "开启后，创建剖面或使用已绑定层剖面的技术节点进行常规曝光时，每遍前都会重新扫描。氧化层去除时跳过亮金属点。确认金属图案或亮区缩小时，仅溅射剩余亮点。亮点消失后恢复整个图案的铣削。成像仍会照射样品。选择性铣削没有统一的剂量和深度。请先在牺牲区验证对比度和配准。PNG 回放仅显示图像。",
+  "processing.profileCreation.grayHelp": "开启后，创建剖面或使用已绑定层剖面的技术节点进行常规曝光时，每遍前都会重新扫描。亮区扩大时，跳过金属并铣削其周围的氧化层。亮区缩小时，仅溅射剩余亮点。亮点消失后恢复整个图案的铣削。灰度下降离开金属层时切换回跳过模式。该边界确认后，铣削整个图案，直到出现下一个金属结构。成像仍会照射样品。选择性铣削没有统一的剂量和深度。请先在牺牲区验证对比度和配准。PNG 回放仅显示图像。",
   "processing.profileCreation.grayRequiresLive": "自适应灰度过滤需要每遍实时采集剖面图像。请关闭虚拟终点。",
   "processing.profileCreation.grayUnsupported": "扫描服务无法确认支持剖面灰度过滤，铣削未启动。",
   "processing.profileCreation.grayMissing": "剖面第 {pass} 遍没有可用的灰度掩膜，铣削已停止。",

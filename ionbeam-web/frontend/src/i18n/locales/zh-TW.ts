@@ -317,7 +317,7 @@ export const zhTW: Partial<TranslationTable> = {
   "processing.profileCreation.grayOff": "濾波已關閉：每遍銑削完整圖案。",
   "processing.profileCreation.grayFilter": "自適應灰階篩選",
   "processing.profileCreation.grayHelpLabel": "自適應灰階篩選說明",
-  "processing.profileCreation.grayHelp": "開啟後，建立剖面或使用已綁定層剖面的技術節點進行一般曝光時，每遍前都會重新掃描。移除氧化層時跳過明亮的金屬點。確認金屬圖案或亮區縮小時，僅濺射剩餘亮點。亮點消失後恢復整個圖案的銑削。成像仍會照射樣品。選擇性銑削沒有統一的劑量和深度。請先在犧牲區驗證對比度及對位。PNG 重播僅顯示影像。",
+  "processing.profileCreation.grayHelp": "開啟後，建立剖面或使用已綁定層剖面的技術節點進行一般曝光時，每遍前都會重新掃描。亮區擴大時，跳過金屬並銑削其周圍的氧化層。亮區縮小時，僅濺射剩餘亮點。亮點消失後恢復整個圖案的銑削。灰階下降離開金屬層時切換回跳過模式。該邊界確認後，銑削整個圖案，直到出現下一個金屬結構。成像仍會照射樣品。選擇性銑削沒有統一的劑量和深度。請先在犧牲區驗證對比度及對位。PNG 重播僅顯示影像。",
   "processing.profileCreation.grayRequiresLive": "自適應灰階篩選需要每遍即時擷取剖面影像。請關閉虛擬終點。",
   "processing.profileCreation.grayUnsupported": "掃描服務無法確認支援剖面灰階篩選，銑削未啟動。",
   "processing.profileCreation.grayMissing": "剖面第 {pass} 遍沒有可用的灰階遮罩，銑削已停止。",
