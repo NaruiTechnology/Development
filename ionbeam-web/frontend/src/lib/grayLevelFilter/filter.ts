@@ -81,6 +81,7 @@ export function createProfileGrayFilter(minimumRatio: number) {
   let threshold: number | undefined;
   let receding = false;
   let previousGray: Uint8Array | undefined, previousShape: string | undefined;
+  let previousValid: Uint8Array | undefined;
   let previousMetalLike: boolean | undefined;
   let boundaryArmed = false;
   let gap = false, released = false;
@@ -168,6 +169,8 @@ export function createProfileGrayFilter(minimumRatio: number) {
         protectedFraction: protectedPixels / count, live};
     };
     const earlier = previousGray?.length === gray.length ? previousGray : undefined;
+    const earlierValid = previousValid;
+    previousValid = valid;
     previousGray = gray;
     // Always compute the historical mask, even before a transition.
     // Only the applied action and request control the next pass.
@@ -194,9 +197,13 @@ export function createProfileGrayFilter(minimumRatio: number) {
     // oxide: Skip it and mill around it. Receding metal is being cleared: Sputt
     // the remainder. A smaller change keeps the last direction.
     if (earlier) {
-      let before = 0;
-      for (let i = 0; i < footprint.length; i++) if (footprint[i] && earlier[i] >= threshold) before++;
-      const change = (area - before) / count;
+      let delta = 0, overlap = 0;
+      for (let i = 0; i < footprint.length; i++) {
+        if (!footprint[i] || (earlierValid && !earlierValid[i])) continue;
+        delta += Number(gray[i] >= threshold) - Number(earlier[i] >= threshold);
+        overlap++;
+      }
+      const change = overlap ? delta / overlap : 0;
       if (Math.abs(change) >= MIN_AREA_CHANGE) receding = change < 0;
     }
     // In the gap below a metal layer the bright rims stay protected.

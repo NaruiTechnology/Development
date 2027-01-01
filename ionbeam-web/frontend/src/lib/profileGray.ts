@@ -83,17 +83,19 @@ function stripeProminence(values: number[], columns: number, vertical: boolean, 
       const band = Math.floor((vertical ? y : x) * 3 / cross);
       const bin = Math.floor((vertical ? x : y) * bins / length);
       const i = band * bins + bin;
+      if (!Number.isFinite(values[y * columns + x])) continue;
       sums[i] += values[y * columns + x];
       counts[i]++;
     }
   }
-  const means = sums.map((v, i) => toGray(v / counts[i]));
+  const means = sums.map((v, i) => counts[i] ? toGray(v / counts[i]) : NaN);
   let best = 0;
   for (const sign of [-1, 1]) {
     const strengths: number[] = [];
     for (let i = 2; i < bins - 2; i++) {
       let strength = Infinity;
       for (let j = i; j < means.length; j += bins) {
+        if (![means[j], means[j - 2], means[j + 2]].every(Number.isFinite)) { strength = 0; break; }
         strength = Math.min(strength, sign * (means[j] - means[j - 2]), sign * (means[j] - means[j + 2]));
       }
       for (let k = 0; k <= strengths.length - 4; k++) best = Math.max(best, Math.min(strength, strengths[k]));
@@ -104,40 +106,46 @@ function stripeProminence(values: number[], columns: number, vertical: boolean, 
 }
 
 function signalStructure(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
-  top: number, bottom: number, toGray: (value: number) => number): ProfileStructure | undefined {
-  const stride = Math.max(1, Math.ceil(width / MAX_ANALYSIS_SIDE));
-  const rowStep = Math.max(1, Math.ceil(height / MAX_ANALYSIS_SIDE));
+  top: number, bottom: number, toGray: (value: number) => number, valid?: Uint8Array): ProfileStructure | undefined {
+  const stride = valid ? 1 : Math.max(1, Math.ceil(width / MAX_ANALYSIS_SIDE));
+  const rowStep = valid ? 1 : Math.max(1, Math.ceil(height / MAX_ANALYSIS_SIDE));
   const left = Math.round(strip.left * width);
   const right = Math.round(strip.right * width);
   const values: number[] = [];
   for (let y = top; y < bottom; y += rowStep) {
-    for (let x = left; x < right; x += stride) values.push(pixels[y * width + x]);
+    for (let x = left; x < right; x += stride) {
+      const i = y * width + x;
+      values.push(valid && !valid[i] ? NaN : pixels[i]);
+    }
   }
   if (values.length < 16) return undefined;
   const columns = Math.ceil((right - left) / stride);
   // Process a separate copy for geometry only. Never feed enhanced pixels
   // back to the calibrated gray, contrast, Z-score or endpoint measurements.
+  const measured = valid ? values.filter(Number.isFinite) : values;
+  if (measured.length < 16) return undefined;
   const rgba = new Uint8ClampedArray(values.length * 4);
   for (let i = 0; i < values.length; i++) {
+    if (!Number.isFinite(values[i])) continue;
     const p = 4 * i;
     rgba[p] = rgba[p + 1] = rgba[p + 2] = toGray(values[i]);
     rgba[p + 3] = 255;
   }
   const levels = resolveLevels(grayHistogram(rgba), AUTO_LEVELS, ROI_GRAY_FULL_SCALE);
   applyGrayLut(rgba, grayLevelLut(levels));
-  sharpenGrayImage(rgba, columns, values.length / columns, 50);
-  const enhanced = values.map((_, i) => rgba[4 * i]);
+  if (measured.length === values.length) sharpenGrayImage(rgba, columns, values.length / columns, 50);
+  const enhanced = values.map((value, i) => Number.isFinite(value) ? rgba[4 * i] : NaN);
   // Undo per-image gain for prominence comparisons across successive frames.
   const restore = (v: number) => Math.round((levels.low + v * (levels.high - levels.low) / 255) / ROI_GRAY_SAMPLE_SCALE);
   const stripeX = stripeProminence(enhanced, columns, true, restore);
   const stripeY = stripeProminence(enhanced, columns, false, restore);
-  values.sort((a, b) => a - b);
-  const at = (fraction: number) => values[Math.floor(fraction * (values.length - 1))];
+  measured.sort((a, b) => a - b);
+  const at = (fraction: number) => measured[Math.floor(fraction * (measured.length - 1))];
   const floor = at(STRUCTURE_FLOOR_PERCENTILE), peak = at(STRUCTURE_PEAK_PERCENTILE);
   const middle = (floor + peak) / 2;
-  let bright = values.length;
-  while (bright > 0 && values[bright - 1] >= middle) bright--;
-  return {stripeX, stripeY, floor: toGray(floor), peak: toGray(peak), brightFraction: (values.length - bright) / values.length};
+  let bright = measured.length;
+  while (bright > 0 && measured[bright - 1] >= middle) bright--;
+  return {stripeX, stripeY, floor: toGray(floor), peak: toGray(peak), brightFraction: (measured.length - bright) / measured.length};
 }
 
 function horizontalStrip(pixels: ArrayLike<number>, width: number, height: number, strip: typeof DEFAULT_STRIP,
@@ -191,6 +199,24 @@ export function confirmProfileSave(document: unknown, message: (missing: number,
   if (!Array.isArray(samples)) return true; // Schema validation reports malformed documents.
   const missing = samples.filter(sample => sample?.alignmentUnavailable || sample?.grayLevel == null).length;
   return !missing || window.confirm(message(missing, samples.length));
+}
+
+/** LiveView has no reference margins. Compare only overlapping detector pixels. */
+export function measureLiveFootprint(gray: Uint8Array, valid: Uint8Array, resolution: number,
+  previous?: {gray: Uint8Array; valid: Uint8Array}): ProfileMeasurement {
+  const levels: number[] = [];
+  const differences: number[] = [];
+  for (let i = 0; i < gray.length; i++) {
+    if (!valid[i]) continue;
+    levels.push(gray[i]);
+    if (previous?.valid[i]) differences.push(gray[i] - previous.gray[i]);
+  }
+  return {
+    grayLevel: levels.length ? median(levels) : null,
+    referenceRelativeGray: null, referenceThreshold: null, regions: [],
+    contrastJump: differences.length ? median(differences) : null,
+    structure: signalStructure(gray, resolution, resolution, {left: 0, right: 1}, 0, resolution, Math.round, valid),
+  };
 }
 
 export class ProfileComparison {

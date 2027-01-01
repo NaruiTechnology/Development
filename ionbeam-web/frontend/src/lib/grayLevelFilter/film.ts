@@ -1,8 +1,8 @@
 import type {MillingFrame} from "../../store/imageSlice";
 import type {LiveViewRaster} from "../liveViewCapture";
 import {LIVE_FULL_SCALE} from "../liveContrast";
-import {millingDisplaySamples, millingPreviewCoverage} from "../millingLiveView";
-import {ProfileComparison} from "../profileGray";
+import {millingDisplaySamples, millingPreviewCoverage, millingPreviewMask} from "../millingLiveView";
+import {measureLiveFootprint} from "../profileGray";
 import {scaleScanSample} from "../scanSamples";
 import {createProfileGrayFilter, type ProfileFilterPreview} from "./filter";
 
@@ -23,7 +23,7 @@ function detectorRaster(frame: MillingFrame): LiveViewRaster | null {
 
 /** Keep the preview parser's transition history local to this milling run. */
 export function createGrayLevelFilm(minimumRatio: number) {
-  let comparison = new ProfileComparison();
+  let previous: LiveViewRaster | undefined;
   let evaluate = createProfileGrayFilter(minimumRatio);
   let geometry = "";
   return (source: FilmSource, pass: number): ProfileFilterPreview | null => {
@@ -32,15 +32,21 @@ export function createGrayLevelFilm(minimumRatio: number) {
     const {frame, image} = source;
     const raster = image ?? detectorRaster(frame);
     if (!raster || !raster.valid.some(Boolean)) return null;
-    const {gray, valid, resolution} = raster;
+    if (!frame.lattice || !frame.projection) return null;
+    const {gray, resolution} = raster;
+    const valid = millingPreviewMask(frame.lattice, frame.projection, frame.bounds, resolution);
+    for (let i = 0; i < valid.length; i++) {
+      if (!raster.valid[i]) valid[i] = 0;
+    }
     const key = JSON.stringify([frame.bounds, frame.lattice?.shape, resolution]);
     if (geometry && key !== geometry) {
-      comparison = new ProfileComparison();
+      previous = undefined;
       evaluate = createProfileGrayFilter(minimumRatio);
     }
     geometry = key;
     const strip = {left: 0, right: 1};
-    const sample = {pass, estimatedDepthNM: null, ...comparison.measure(gray, resolution, resolution, strip)};
+    const sample = {pass, estimatedDepthNM: null, ...measureLiveFootprint(gray, valid, resolution, previous)};
+    previous = {gray, valid, resolution};
     const pixels = Uint16Array.from(gray, value => Math.round(value * LIVE_FULL_SCALE / 255));
     const decision = evaluate(sample, pixels, resolution, frame.bounds, strip, null, undefined, valid);
     return decision ? {...decision.preview, pass, liveView: true} : null;
