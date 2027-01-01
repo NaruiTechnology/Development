@@ -1,3 +1,4 @@
+import {ProfileImageZoom} from "./ProfileImageZoom";
 import {FrameStrip, type FrameStripProps} from "./FrameStrip";
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import {applyGrayLut, grayHistogram, grayLevelLut, resolveLevels} from "../lib/displayLevels";
@@ -94,7 +95,6 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
   scaleExtentUM: number | null;
   zoom: number; onZoomChange: (zoom: number) => void;
 }) {
-  const {t} = useTranslation();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({width: 0, height: 0});
   const zoomValue = zoom;
@@ -153,10 +153,7 @@ function ProfileImage({image, onFrameActivity, status, zoom, onZoomChange, scale
     return () => onFrameActivity(false);
   }, [active, onFrameActivity]);
   return <div className="layer-control__image">
-    <label className="layer-control__zoom">
-      {t("processing.profileImageZoom")} <input aria-label={t("processing.profileImageZoom")} type="range" min={1} max={8} step={0.25}
-        disabled={!image} value={zoomValue} onChange={event => onZoomChange(Number(event.target.value))} /> <output>{zoomValue}×</output>
-    </label>
+    <ProfileImageZoom zoom={zoomValue} onZoomChange={onZoomChange} disabled={!image} />
     <FrameStrip {...filmstrip} onScrollActivity={onScrollActivity}>
       {image ? <div ref={viewport} className="layer-control__viewport"><div className="layer-control__canvas-wrap"
         style={{width}}>

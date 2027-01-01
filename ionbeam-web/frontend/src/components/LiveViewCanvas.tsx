@@ -12,7 +12,7 @@ import { levelGray, type ResolvedLevels } from "../lib/displayLevels";
 import { liveViewWindow, defaultLiveViewOffset, circularLiveViewBounds, millingPreviewCoverage, millingDisplaySamples } from "../lib/millingLiveView";
 import { imageWorldBounds, viewportBounds, worldToCanvasX, worldToCanvasY } from "../lib/roiGeometry";
 import { LevelWedge } from "./LevelWedge";
-import { LIVE_VIEW_CAPTURE_EVENT, type LiveViewCaptureRequest } from "../lib/liveViewCapture";
+import { LIVE_VIEW_CAPTURE_EVENT, type LiveViewCaptureRequest, type LiveViewRaster } from "../lib/liveViewCapture";
 
 type Point = {x:number;y:number};
 /** Transparent, detector-only preview. Dragging relocates its display, never the milling path. */
@@ -35,6 +35,7 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
   });
   const frame=!replayKey && rawFrame?.key.startsWith(`${patterns.activeKey}:`)?rawFrame:null;
   const completedPassCount=frame?.completedPassCount??(frame?.passComplete?(frame.pass??0):0);
+  const completedImage = useRef<{frame: typeof frame; raster: LiveViewRaster} | null>(null);
   const canvasRef=useRef<HTMLCanvasElement|null>(null);
   const [offset,setOffset]=useState<Point|null>(null);
   const drag=useRef<{start:Point;offset:Point}|null>(null);
@@ -136,13 +137,20 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
       if(i<0)continue;
       const gray=effectiveMode==="change"?levelGray(changes.values[i],levels.low,levels.high):effectiveMode==="normalize"&&bandEnabled?
         normalizedLiveGray(frame.pixels[i],levels,selectedStats,sampleBand,strength,minimumWindow):levelGray(frame.pixels[i],levels.low,levels.high),p=pIndex*4;
-      const changePercent=display?.highlight[pIndex]??frame.changePercent[i];
-      if(deltaEnhancementAvailable&&isMillingChangeHighlighted(changePercent,threshold)) {
-        image.data[p]=124;image.data[p+1]=252;image.data[p+2]=0; // LawnGreen
-      } else image.data[p]=image.data[p+1]=image.data[p+2]=gray;
+      image.data[p]=image.data[p+1]=image.data[p+2]=gray;
       image.data[p+3]=255;
     }
     sharpenGrayImage(image.data,edge,edge,sharpness);
+    // Keep the completed grayscale image before drawing colored change markers.
+    if (frame.passComplete) {
+      const gray = new Uint8Array(edge * edge);
+      const valid = new Uint8Array(gray.length);
+      for (let i = 0; i < gray.length; i++) {
+        gray[i] = image.data[4 * i];
+        valid[i] = image.data[4 * i + 3];
+      }
+      completedImage.current = {frame, raster: {resolution: edge, gray, valid}};
+    }
     if(deltaEnhancementAvailable&&threshold>0)for(let pIndex=0;pIndex<edge*edge;pIndex++) {
       const i=display?display.owners[pIndex]:(frame.valid[pIndex]?pIndex:-1);
       if(i<0)continue;
@@ -170,6 +178,10 @@ export function LiveViewCanvas({contrastHost, toolsHost, pointerWorld}: {contras
       const canvas = canvasRef.current;
       if (!request || request.workspace !== workspace || !canvas || !frame?.passComplete || frame.key !== request.key || frame.revision !== request.revision ||
           !window || !source || !display || !frame.valid.some(Boolean) || !frame.counts.some(count => count > 0)) return;
+      if (request.raster && completedImage.current?.frame === frame) {
+        request.raster(completedImage.current.raster);
+        return;
+      }
       const left = Math.floor(cx(window.x_start)), top = Math.floor(cy(window.y_start));
       const right = Math.ceil(cx(window.x_end)), bottom = Math.ceil(cy(window.y_end));
       if (left < 0 || top < 0 || right > canvas.width || bottom > canvas.height || right <= left || bottom <= top) return;

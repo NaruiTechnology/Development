@@ -415,8 +415,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
   exposureResumed(s) { if (!s.guardPause && s.phase === "paused") { s.phase = "running"; s.pausedAfterId = null; } },
   exposureStopping(s) {
     if (!s.profileCreation) s.profileSeries = {};
-    s.guardPause = undefined; s.ratings = []; s.profileFilterPreview = undefined;
-    s.profileFilterHistory = [];
+    s.guardPause = undefined; s.ratings = [];
     s.profileTraining = false; s.profileSaveActions = {};
     s.profileHighlight = null; s.profileImageReview = null; s.profileFailure = null; s.profileProgress = null;
     s.reviewPass = undefined; s.phase = "stopping"; s.pausedAfterId = null;
@@ -432,8 +431,7 @@ const slice = createSlice({ name: "exposure", initialState, reducers: {
       s.guardPause = undefined; s.reviewPass = undefined;
       if (a.payload.phase === "stopped") {
         if (!s.profileCreation) s.profileSeries = {};
-        s.ratings = []; s.profileFilterPreview = undefined;
-        s.profileFilterHistory = [];
+        s.ratings = [];
         s.profileTraining = false; s.profileSaveActions = {};
         s.profileHighlight = null; s.profileImageReview = null; s.profileFailure = null; s.profileProgress = null;
       }

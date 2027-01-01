@@ -10,6 +10,7 @@ export type ProfileFilterAction = {mode: "open"} | {mode: "skip" | "sputt"; thre
 export interface ProfileFilterPreview {
   pass: number;
   replay?: string;
+  liveView?: boolean;
   previewOnly?: boolean;
   bounds?: ROIRequest;
   action: ProfileFilterAction;
@@ -86,7 +87,7 @@ export function createProfileGrayFilter(minimumRatio: number) {
 
   return (sample: ProfileSample, pixels: Uint16Array, resolution: number, roi: ROIRequest,
     strip: {left: number; right: number}, frame: MillingFrame | null = null,
-    shape?: LatticeShapeRequest): ProfileFilterDecision | null => {
+    shape?: LatticeShapeRequest, valid?: Uint8Array): ProfileFilterDecision | null => {
     const s = sample.structure;
     const left = Math.round(strip.left * resolution), right = Math.round(strip.right * resolution);
     if (!s || sample.alignmentUnavailable || sample.grayLevel === null ||
@@ -145,6 +146,7 @@ export function createProfileGrayFilter(minimumRatio: number) {
     let count = 0;
     for (let y = 0; y < resolution; y++) {
       for (let x = left; x < right; x++) {
+        if (valid && !valid[y * resolution + x]) continue;
         if (shape && !millingShapeContains(shape, roi.x_start + Math.floor(x * pitchX),
           roi.y_start + Math.floor(y * pitchY))) continue;
         footprint[y * resolution + x] = 1;

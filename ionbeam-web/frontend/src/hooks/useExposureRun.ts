@@ -11,13 +11,13 @@ import { apiUrl } from "../lib/backendUrl";
 import { scanAuthHeaders } from "../lib/authIdentity";
 import { selectedEquipmentId, selectedEquipmentRegion } from "../lib/adminActivity";
 import { ProfileComparison, profileMetalContrast, profileSnapshotCandidateIndices, DEFAULT_METAL_RATIO, replayProfileImages, loadVirtualProfileSpecimen, type ProfileSample } from "../lib/profileGray";
-import {requestLiveViewCapture, type LiveViewCapture} from "../lib/liveViewCapture";
+import {requestLiveViewCapture, requestLiveViewRaster, type LiveViewCapture} from "../lib/liveViewCapture";
 import {createProfileMissCounter, encodeProfileRaster, profileUuid, ProfileRunAbort,
   type ProfileMissReason} from "../lib/profileFrames";
 import { weakestMetalRatio } from "../lib/materialGrayLookup";
 import { simulationEndpointStep, type SimulationEndpointState } from "../lib/profileEndpoint";
 import { profileTestEnabled } from "../lib/profileTestSetting";
-import { createMillingGrayFilter, grayFilterSupported, profileBlankLookup, type ProfileFilterDecision } from "../lib/grayLevelFilter";
+import { createMillingGrayFilter, createGrayLevelFilm, grayFilterSupported, profileBlankLookup, type ProfileFilterDecision } from "../lib/grayLevelFilter";
 import { createProfileAnalyzer } from "../lib/profileAnalyzer";
 import { profileSimulation, profileCreationActive, profileExposureGateApplies, profileExposureGateDecision, profileReplayPatternKey, profileSeriesKey, profileTechnologyNode,
   shouldCreateProfile, simulationProfileStopPass, profileMillingStopPass } from "../lib/profileScope";
@@ -532,6 +532,11 @@ export function useExposureRun() {
     const adaptive = profileCreationActive(snapshot) && snapshot.exposure.profileGrayFilter && profilePattern === selected;
     let filter = adaptive && createProfile && !replayPattern
       ? createMillingGrayFilter(metalRatio) : null;
+    const film = createGrayLevelFilm(metalRatio);
+    function appendFilmFrame(source: Parameters<typeof film>[0], pass: number) {
+      const preview = film(source, pass);
+      if (preview) dispatch(profileFilterPreviewed(preview));
+    }
     let previousMode: "skip" | "sputt" | "open" = "open";
     async function review(decision: ProfileFilterDecision, pass: number, signal: AbortSignal) {
       const mode = decision.action.mode;
@@ -691,7 +696,7 @@ export function useExposureRun() {
             const decision = replayFilter.take();
             const pass = sample.replayIndex + 1;
             if (!decision) throw new Error(t("processing.profileCreation.grayMissing", {pass}));
-            dispatch(profileFilterPreviewed({...decision.preview, pass, replay:sample.imageData, bounds: undefined}));
+            appendFilmFrame({kind: "profile", preview: {...decision.preview, replay: sample.imageData, bounds: undefined}}, pass);
             await review(decision, pass, signal);
           }, repeatCount);
           await profileAnalysisQueue;
@@ -825,7 +830,7 @@ export function useExposureRun() {
             return;
           }
           const liveFrame = store.getState().image.millingFrame;
-          const liveCapture = pass > 0 && liveFrame?.passComplete && liveFrame.key.startsWith(`${selected}:`)
+          const liveCapture = profileKey && pass > 0 && liveFrame?.passComplete && liveFrame.key.startsWith(`${selected}:`)
             ? await requestLiveViewCapture(workspace, liveFrame.key, liveFrame.revision) : null;
           if (cancelled.current) return;
           const frame = {pixels: new Uint16Array(resolution ** 2), cursor: 0};
@@ -1182,7 +1187,7 @@ export function useExposureRun() {
         if (reference) dispatch(millingProgressUpdated({stage: "exposing", pass}));
         const passFilter = filter?.take(round[0].request.lattice!.shape);
         if (filter && !passFilter) throw new Error(t("processing.profileCreation.grayMissing", {pass: pass - 1}));
-        if (passFilter) dispatch(profileFilterPreviewed({...passFilter.preview, pass}));
+        if (passFilter && createProfile) appendFilmFrame({kind: "profile", preview: passFilter.preview}, pass);
         for (const run of round) dispatch(exposurePassStarted(run.entry.node.id));
         const queues = round.map(run => ({run, requests: (cellRanges
           ? exposureSegments({...run.request.lattice!, passes: 1})
@@ -1267,6 +1272,12 @@ export function useExposureRun() {
           dispatch(completeMillingPass(run.entry.node.id));
           const history=store.getState().image.millingHistory;
           if(history)persistMillingHistory(history);
+          const liveFrame = store.getState().image.millingFrame;
+          if (!createProfile && passFilter && run.entry.key === selected && liveFrame?.key === run.entry.node.id) {
+            const image = await requestLiveViewRaster(workspace, liveFrame.key, liveFrame.revision);
+            if (cancelled.current) break exposureCycles;
+            appendFilmFrame({kind: "liveView", frame: liveFrame, image}, pass);
+          }
         }
         if (passFilter && skipped.size === 0) await review(passFilter, pass, signal);
         if (alignment && skipped.size === 0) {

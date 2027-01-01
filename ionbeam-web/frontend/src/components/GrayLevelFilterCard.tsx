@@ -11,7 +11,7 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const dispatch = useAppDispatch();
   const {profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, phase} =
     useAppSelector(s => s.exposure);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(profileFilterHistory.length > 0);
   // Start moves the run into "preparing".
   useEffect(() => {
     if (phase === "preparing" && profileCreation || (phase === "running" && profileFilterHistory.length === 1)) setOpen(true);
