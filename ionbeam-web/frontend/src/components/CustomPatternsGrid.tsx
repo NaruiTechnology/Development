@@ -80,8 +80,17 @@ export function CustomPatternsGrid({ canManage }: { canManage: boolean }) {
   const remove = async () => {
     if (!deleteTarget) return;
     setSaving(true); setError(null);
-    try { await customPatternApi.remove(deleteTarget.id); setDeleteTarget(null); await reload(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try {
+      const removedId = deleteTarget.id;
+      await customPatternApi.remove(removedId);
+      const result = await customPatternApi.list();
+      if (result.patterns.some(pattern => pattern.id === removedId)) {
+        throw new Error("The custom pattern is still present in the database. Reload and try again.");
+      }
+      setRows(result.patterns);
+      setDeleteTarget(null);
+      setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setSaving(false); }
   };
 
@@ -127,8 +136,14 @@ export function CustomPatternsGrid({ canManage }: { canManage: boolean }) {
     {deleteTarget && <div className="equipment-edit-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget && !saving) setDeleteTarget(null); }}>
       <div className="modal custom-pattern-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="custom-pattern-delete-title">
         <div className="modal__header"><div id="custom-pattern-delete-title" className="modal__title">{t("settings.admin.customPatterns.deleteTitle")}</div></div>
-        <div className="modal__body">{t("settings.admin.customPatterns.deleteConfirm", { name: deleteTarget.name })}</div>
-        <div className="modal__footer"><button type="button" className="btn btn--cancel" disabled={saving} onClick={() => setDeleteTarget(null)}><Icon name="x" /> {t("settings.admin.customPatterns.cancel")}</button><button type="button" className="btn btn--warn" disabled={saving} onClick={() => void remove()}><Icon name="trash" /> {saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.delete")}</button></div>
+        <div className="modal__body">
+          {error && <p role="alert" className="settings-form__hint custom-pattern-delete-dialog__error">{error}</p>}
+          {t("settings.admin.customPatterns.deleteConfirm", { name: deleteTarget.name })}
+        </div>
+        <div className="modal__footer custom-pattern-delete-dialog__footer">
+          <button type="button" className="btn btn--cancel" disabled={saving} onClick={() => { setDeleteTarget(null); setError(null); }}><Icon name="x" /> {t("settings.admin.customPatterns.cancel")}</button>
+          <button type="button" className="btn btn--warn" disabled={saving} onClick={() => void remove()}><Icon name="trash" /> {saving ? t("settings.admin.customPatterns.saving") : t("settings.admin.customPatterns.delete")}</button>
+        </div>
       </div>
     </div>}
   </>;

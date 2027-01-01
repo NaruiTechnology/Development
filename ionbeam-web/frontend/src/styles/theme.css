@@ -9181,6 +9181,17 @@ input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
   background: var(--c-bg-deep);
 }
 .custom-pattern-delete-dialog { width: min(440px, calc(100vw - 32px)); }
+.custom-pattern-delete-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--c-border-soft);
+}
+.custom-pattern-delete-dialog__error {
+  margin: 0 0 12px;
+  color: var(--c-danger);
+}
 .profile-data-delete-dialog__footer {
   display: flex;
   align-items: center;
