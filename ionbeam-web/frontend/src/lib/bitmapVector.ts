@@ -109,6 +109,8 @@ export async function rasterRequestWithBitmapSelection(
     grayScaleSkipped?: boolean | null;
   } = {}
 ): Promise<RasterRequest> {
+  if (options.isProduction && options.grayScaleSelection != null)
+    throw new Error("Hardware raster cannot apply a gray rule. Select vector mode.");
   // A loaded bitmap is the explicit simulation source for an ordinary scan.
   // With no ROI selection, treat the entire image as selected so it takes
   // precedence over Configuration > Simulation (pattern/random/file).
@@ -250,6 +252,14 @@ export async function vectorRequestWithBitmapSelection(
     grayScaleSkipped?: boolean | null;
   } = {}
 ): Promise<VectorRequest> {
+  if (options.isProduction && options.grayScaleSelection != null && options.grayScaleSkipped == null)
+    throw new Error("Choose Skip or Sputt before scanning.");
+  if (options.isProduction && options.grayScaleSelection != null && options.grayScaleSkipped != null) {
+    if (!normalizeGrayScaleSelection(options.grayScaleSelection) || !roi.imageDataUrl) throw new Error("Gray selection needs a bitmap or adaptive feedback.");
+    return vectorRequestWithROIGrayScaleAction(req, roi, {
+      grayScaleSelection: options.grayScaleSelection, grayScaleSkipped: options.grayScaleSkipped,
+    });
+  }
   // A loaded bitmap is the explicit simulation source for an ordinary scan.
   // With no ROI selection, treat the entire image as selected so it takes
   // precedence over Configuration > Simulation (pattern/random/file).
@@ -377,7 +387,7 @@ export async function vectorRequestWithROIGrayScaleAction(
 
   const converted = await bitmapSelectionToVector(roiWithFullSelection(roi));
   if (!converted.simulationBitmap.pixels.length) {
-    return withoutBitmapROI(req);
+    throw new Error("Gray selection has no bitmap samples.");
   }
 
   const decoratedBitmap = decorateSimulationBitmap(
@@ -426,9 +436,11 @@ export async function vectorRequestWithAdaptiveGrayFeedback(
     return withoutBitmapROI(req);
   }
 
-  const roiRequest = activeROI.imageDataUrl
-    ? (await bitmapSelectionToVector(activeROI)).roi
-    : worldSelectionToDacROI(roiSelection, activeROI);
+  const converted = activeROI.imageDataUrl ? await bitmapSelectionToVector(activeROI) : null;
+  if (converted && !converted.simulationBitmap.pixels.length) throw new Error("Gray selection has no samples.");
+  if (converted?.simulationBitmap.pixels.some(p => typeof p !== "number" && p.transparent))
+    throw new Error("Adaptive probes cannot protect transparent pixels. Use explicit bitmap blanking.");
+  const roiRequest = converted?.roi ?? worldSelectionToDacROI(roiSelection, activeROI);
 
   return {
     ...req,
@@ -522,14 +534,14 @@ async function bitmapSelectionToVector(
   );
 
   const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
-  const pixels: number[] = [];
+  const pixels: SimulationBitmap["pixels"] = [];
   for (let y = 0; y < sampleH; y++) {
     for (let x = 0; x < sampleW; x++) {
       const i = (y * sampleW + x) * 4;
       const alpha = data[i + 3];
       const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
       const pixel = alpha === 0 ? 255 : Math.round(luma);
-      pixels.push(pixel);
+      pixels.push(alpha < 255 ? {value: pixel, blank: true, transparent: true} : pixel);
     }
   }
 
@@ -565,7 +577,7 @@ export function decorateSimulationBitmap(
   if (normalizedSelection === null) {
     const value = bitmap.pixels.every((pixel) => typeof pixel === "number")
       ? bitmap
-      : { ...bitmap, pixels: bitmap.pixels.map(pixelValue) };
+      : { ...bitmap, pixels: bitmap.pixels.map(p => typeof p !== "number" && p.transparent ? p : pixelValue(p)) };
     decoratedBitmaps.set(bitmap, { key, value });
     return value;
   }
@@ -573,6 +585,7 @@ export function decorateSimulationBitmap(
   const value = {
     ...bitmap,
     pixels: bitmap.pixels.map((pixel) => {
+      if (typeof pixel !== "number" && pixel.transparent) return pixel;
       const value = pixelValue(pixel);
       const highlighted = grayScaleSelectionContains(normalizedSelection, value);
       if (!highlighted) return value;
@@ -623,7 +636,7 @@ function bitmapToCustomPoints(
     const pixel = bitmap.pixels[y * bitmap.width + x];
     const highlighted = typeof pixel === "number" ? false : Boolean(pixel?.isHighlighted);
     const sampleX = x0 + Math.round((x / xDiv) * xSpan);
-    const blank = normalizedSkipped === true
+    const blank = typeof pixel !== "number" && pixel.transparent ? true : normalizedSkipped === true
       ? highlighted
       : normalizedSkipped === false
       ? !highlighted

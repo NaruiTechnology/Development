@@ -25,7 +25,24 @@ export const FilterMask = memo(function FilterMask({preview, label}: {preview: P
       image.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(image, 0, 0);
-  }, [mask, resolution, mill]);
+    // Keep subpixel guard edges visible at preview size without changing mask data.
+    if (!label || !preview.guarded || !canvas.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      ctx.putImageData(image, 0, 0);
+      const size = Math.ceil(resolution / width);
+      if (size <= 1) return;
+      ctx.fillStyle = protect;
+      for (let i = 0; i < bytes.length; i++) {
+        if (bytes.charCodeAt(i) !== 2) continue;
+        const x = i % resolution, y = Math.floor(i / resolution);
+        ctx.fillRect(Math.min(x, resolution - size), Math.min(y, resolution - size), size, size);
+      }
+    });
+    observer.observe(canvas.current);
+    return () => observer.disconnect();
+  }, [mask, resolution, mill, label, preview.guarded]);
   return <canvas ref={canvas} width={resolution} height={resolution} role={label ? "img" : undefined} aria-label={label} />;
 });
 
@@ -43,10 +60,11 @@ export const ProfileGrayPreview = memo(function ProfileGrayPreview({preview, zoo
   const {action, pass, histogram, live, protectedFraction} = preview;
   const max = Math.max(1, ...histogram);
   const percent = (fraction: number) => (100 * fraction).toLocaleString(undefined, {maximumFractionDigits: 1}) + "%";
-  const label = action.mode === "open" ? t("processing.profileCreation.grayOpen") :
+  const label = action.mode === "open" ? preview.guarded ? "Spot guard only" : t("processing.profileCreation.grayOpen") :
     t(action.mode === "skip" ? "roi.grayScale.confirm.mode.skip" : "roi.grayScale.confirm.mode.spot") + " " + action.threshold + "–255";
   return <section className="profile-filter-preview" aria-label={t("processing.profileCreation.grayFilter")}>
     <strong role="status">{preview.replay ? t("processing.profileCreation.simMask", {pass}) : t("processing.customPatterns.profilePass", {pass})} · {preview.previewOnly ? t("processing.profileCreation.previewOnly") : action.mode === "skip" ? "Ox → M" : action.mode === "sputt" ? "M → Ox" : ""} {label}</strong>
+    {preview.guarded && action.mode === "open" && <span>Amber marks the guard margin. No gray-level exclusion this pass.</span>}
     <div className="profile-filter-preview__plot" style={{gridTemplateColumns: `${32 * Math.min(zoom, 2)}% minmax(0, 1fr)`}}>
       <div ref={viewport} className="profile-filter-preview__viewport" tabIndex={zoom > 2 ? 0 : undefined}>
         <div style={{width: `${100 * Math.max(1, zoom / 2)}%`}}>
@@ -54,15 +72,18 @@ export const ProfileGrayPreview = memo(function ProfileGrayPreview({preview, zoo
         </div>
       </div>
       <div>
-        <svg viewBox="0 0 256 60" preserveAspectRatio="none" role="img" aria-label={t("processing.customPatterns.profileGrayLevel")}>
-          {histogram.map((n, gray) => {
-            if (!n) return null;
-            const height = 57 * Math.sqrt(n / max);
-            const blank = action.mode !== "open" && (gray >= action.threshold) === (action.mode === "skip");
-            return <rect key={gray} x={gray} y={60 - height} width={1.3} height={height} fill={blank ? protect : mill}/>;
-          })}
-          {action.mode !== "open" && <path d={`M${action.threshold},0 v60`} stroke="currentColor" strokeWidth="2" strokeDasharray="4 2"/>}
-        </svg>
+        {histogram.some(Boolean) ? <>
+          <span>{t("processing.profileCreation.histogram", {low: histogram.findIndex(Boolean), high: histogram.length - 1 - [...histogram].reverse().findIndex(Boolean)})}</span>
+          <svg viewBox="0 0 256 60" preserveAspectRatio="none" role="img" aria-label={t("processing.customPatterns.profileGrayLevel")}>
+            {histogram.map((n, gray) => {
+              if (!n) return null;
+              const height = Math.max(3, 57 * Math.sqrt(n / max));
+              const blank = action.mode !== "open" && (gray >= action.threshold) === (action.mode === "skip");
+              return <rect key={gray} x={Math.min(253, Math.max(0, gray - 1))} y={60 - height} width={3} height={height} fill={blank ? protect : "#ff5268"}/>;
+            })}
+            {action.mode !== "open" && <path d={`M${action.threshold},0 v60`} stroke="currentColor" strokeWidth="1" strokeDasharray="4 2"/>}
+          </svg>
+        </> : t("processing.profileCreation.noHistogram")}
         <div className="profile-filter-preview__axis"><span>0</span><span>128</span><span>255</span></div>
       </div>
     </div>

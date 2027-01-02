@@ -20,6 +20,13 @@ export function millingShapeContains(s: LatticeShapeRequest,x:number,y:number): 
 }
 /** Mirror the service lattice order, clipping, DAC rounding and dwell merging. */
 export function* millingSpotPositions(l: LatticeRequest): Generator<[number,number]> {
+  for (const [x,y] of millingSpots(l)) yield [x,y];
+}
+
+export function* millingSpots(l:LatticeRequest): Generator<[number,number,number]> {
+  const tiles = l.tile_dwell;
+  if (tiles && (tiles.length !== 8 || !tiles.every(t => Number.isInteger(t) && t >= 0 && t <= 65535)))
+    throw new Error("Expected eight unsigned 16-bit tile dwells");
   const s=l.shape;
   let x0:number,x1:number,y0:number,y1:number;
   if(s.kind==="rect") ({x0,x1,y0,y1}=s);
@@ -47,11 +54,12 @@ export function* millingSpotPositions(l: LatticeRequest): Generator<[number,numb
         if (!contains!(axis==="x"?cx:cy)) continue;
       } else if(!millingShapeContains(s,cx,cy)) continue;
       const x=Math.max(0,Math.min(16383,Math.round(cx))),y=Math.max(0,Math.min(16383,Math.round(cy)));
-      if(pending && pending[0]===x && pending[1]===y && dwell+l.dwell+1<=65535) {dwell+=l.dwell+1;continue;}
-      if(pending) yield pending;
-      pending=[x,y];dwell=l.dwell;
+      const ticks = tiles?.[Math.floor(2*(j+.5)/ny)*4 + Math.floor(4*(i+.5)/nx)] ?? l.dwell;
+      if(pending && pending[0]===x && pending[1]===y && dwell+ticks+1<=65535) {dwell+=ticks+1;continue;}
+      if(pending) yield [pending[0],pending[1],dwell];
+      pending=[x,y];dwell=ticks;
     }
-    if(pending) yield pending;
+    if(pending) yield [pending[0],pending[1],dwell];
   }
 }
 

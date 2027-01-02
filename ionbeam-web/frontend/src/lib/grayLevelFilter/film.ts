@@ -8,6 +8,7 @@ import {createProfileGrayFilter, type ProfileFilterPreview} from "./filter";
 
 type FilmSource =
   | {kind: "profile"; preview: Omit<ProfileFilterPreview, "pass">}
+  | {kind: "completed"; preview: Omit<ProfileFilterPreview, "pass">; image?: string; guarded: boolean}
   | {kind: "liveView"; frame: MillingFrame; image: LiveViewRaster | null};
 
 /** Reconstruct LiveView coverage from the same spot owners when the canvas is hidden. */
@@ -28,6 +29,10 @@ export function createGrayLevelFilm(minimumRatio: number) {
   let geometry = "";
   return (source: FilmSource, pass: number): ProfileFilterPreview | null => {
     // The profile path already evaluated its image. Reuse that exact decision.
+    if (source.kind === "completed") {
+      // A profile observation may carry the previous pass's snapshot.
+      return {...source.preview, replay: undefined, completedImage: source.image, guarded: source.guarded, pass, liveView: true};
+    }
     if (source.kind === "profile") return {...source.preview, pass};
     const {frame, image} = source;
     const raster = image ?? detectorRaster(frame);

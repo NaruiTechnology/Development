@@ -231,7 +231,7 @@ def spot_centres(shape, lattice: Lattice, start: int = 0, end: Optional[int] = N
 
 
 def lattice_points(shape, lattice: Lattice, dwell_ticks: int, passes: int = 1,
-                   cell_start: int = 0, cell_end: Optional[int] = None
+                   cell_start: int = 0, cell_end: Optional[int] = None, tile_dwell=None
                    ) -> Iterator[Tuple[int, int, int, bool, int]]:
     """Lazy (x, y, dwell, blank, pass_index) stream, repeated `passes` times.
 
@@ -247,6 +247,13 @@ def lattice_points(shape, lattice: Lattice, dwell_ticks: int, passes: int = 1,
     for _ in range(passes):
         pending: Optional[list] = None
         for cx, cy in spot_centres(shape, lattice, cell_start, cell_end):
+            if tile_dwell is not None:
+                # Recover cell indices before assigning boundary ties to the right/lower tile.
+                i = round((cx - lattice.x0) / lattice.pitch_x - .5)
+                j = round((cy - lattice.y0) / lattice.pitch_y - .5)
+                col = (4 * i + 2) // lattice.nx
+                row = (2 * j + 1) // lattice.ny
+                dwell_ticks = tile_dwell[row * 4 + col]
             x = min(DAC_MAX, max(0, _round_half_up(cx)))
             y = min(DAC_MAX, max(0, _round_half_up(cy)))
             if (pending is not None and pending[0] == x and pending[1] == y

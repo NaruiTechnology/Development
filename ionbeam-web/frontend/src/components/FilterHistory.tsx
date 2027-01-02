@@ -30,12 +30,15 @@ export function FilterHistory({items, selectedPass, onSelect}: {
         aria-selected={item.pass === selected.pass} className="profile-filter-history__frame"
         title={t("processing.profileCreation.historyFrame", {pass: item.pass})} onClick={() => onSelect(item.pass)}>
         <span className="profile-filter-history__thumb" aria-hidden="true">
-          {item.replay && <img src={item.replay} alt="" />}
-          <FilterMask preview={item} />
+          {item.completedImage || item.replay
+            ? <img src={item.completedImage ?? item.replay} alt="" />
+            : <FilterMask preview={item} />}
         </span>
         <span>{item.pass}</span>
       </button>)}
     </div>
+    <p className="profile-filter-history__note">{selected.completedImage ? "LiveView · " + selected.pass :
+      selected.replay ? "Replay · " + selected.pass : "LiveView unavailable · mask only"}</p>
     <ProfileImageZoom zoom={zoom} onZoomChange={setZoom} />
     <ProfileGrayPreview preview={selected} zoom={zoom} />
   </section>;

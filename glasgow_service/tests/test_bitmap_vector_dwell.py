@@ -129,8 +129,8 @@ class BitmapVectorDwellTest(unittest.TestCase):
 
         self.assertEqual(cmd._output_mode, OutputMode.SixteenBit)
         self.assertIsNotNone(cmd._adaptive_gray_feedback)
-        self.assertEqual(cmd._adaptive_gray_feedback.gray_min, 640)
-        self.assertEqual(cmd._adaptive_gray_feedback.gray_max, 1343)
+        self.assertEqual(cmd._adaptive_gray_feedback.gray_min, 611)
+        self.assertEqual(cmd._adaptive_gray_feedback.gray_max, 1317)
         self.assertEqual(cmd._adaptive_gray_feedback.pipeline_delay_points, 2)
 
     def test_adaptive_feedback_forces_dwell_above_probe_floor(self):
@@ -180,10 +180,8 @@ class BitmapVectorDwellTest(unittest.TestCase):
             simulation_bitmap=None,
         )
 
-        cmd = svc._build_vector_cmd(req)
-
-        self.assertEqual(cmd._output_mode, OutputMode.EightBit)
-        self.assertIsNone(cmd._adaptive_gray_feedback)
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            svc._build_vector_cmd(req)
 
 
 if __name__ == "__main__":

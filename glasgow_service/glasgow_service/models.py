@@ -14,7 +14,7 @@ here closes that gap. Defaulting to "SixteenBit" keeps the wire format
 backward compatible with frontends that don't send the field yet.
 """
 from enum import Enum
-from typing import List, Literal, Optional, Tuple, Union
+from typing import Annotated, List, Literal, Optional, Tuple, Union
 from pydantic import FiniteFloat, BaseModel, Field, field_validator, model_validator
 
 
@@ -105,6 +105,14 @@ class VacuumSystemStatus(BaseModel):
 
 
 class RasterRequest(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def reject_gray_rule(cls, values):
+        if isinstance(values, dict) and any(values.get(k) is not None for k in
+                ("gray_level_range", "gray_level_skipped", "profile_gray_mask")):
+            raise ValueError("Raster scans cannot enforce gray selection. Use vector mode.")
+        return values
+
     simulation_only: bool = Field(False, strict=True, description="Reject rather than route this request to a physical device.")
     profile_beam_run: Optional[str] = Field(None, min_length=16, max_length=64)
     resolution:    int  = Field(512,   ge=1, le=2048, description="DAC range (NxN).")
@@ -384,6 +392,8 @@ class LatticeRequest(BaseModel):
     shape: Union[LatticeRect, LatticeEllipse, LatticePolygon, LatticeFrame] = Field(..., discriminator="kind")
     pitch_x: float = Field(..., gt=0, description="Spot spacing along X, DAC codes (may be < 1).")
     pitch_y: Optional[float] = Field(None, gt=0, description="Spot spacing along Y; defaults to pitch_x.")
+    tile_dwell: Optional[List[Annotated[int, Field(strict=True, ge=0, le=65535)]]] = Field(
+        None, min_length=8, max_length=8, description="4 by 2 row-major dwell ticks before merging")
     axis: Literal["long", "x", "y"] = "long"
     dwell: int = Field(..., ge=0, le=65535)
     passes: int = Field(1, ge=1, le=100000)

@@ -1054,9 +1054,11 @@ def _bitmap_vector_chunks(req: VectorRequest, transforms=None) -> Optional[List[
 
 
 def _gray_range_to_u14(gray_range: Tuple[int, int]) -> Tuple[int, int]:
-    """Inclusive 14-bit ADC codes covered by an 8-bit gray window: level g is g*64 .. g*64+63."""
+    """Inclusive 14-bit ADC codes covered by an 8-bit gray window: inverse of browser round(code * 255 / 16383)."""
     lo, hi = sorted((int(gray_range[0]), int(gray_range[1])))
-    return min(lo * 64, 0x3FFF), min(hi * 64 + 63, 0x3FFF)
+    def first(level):
+        return ((2 * level - 1) * 16383 + 509) // 510
+    return max(0, first(lo)), min(16383, first(hi + 1) - 1)
 
 
 class DeviceService:
@@ -1881,14 +1883,14 @@ class DeviceService:
     def _adaptive_gray_feedback_config(
         self, req: "VectorRequest"
     ) -> Optional[AdaptiveGrayFeedbackConfig]:
-        if not bool(self._vector_defaults.get("PixelFallbackBlank", False)):
-            return None
         if getattr(req, "feedback_mode", None) != "adaptive_gray_feedback":
             mode = getattr(req, "feedback_mode", None)
             if getattr(mode, "value", None) != "adaptive_gray_feedback":
                 return None
+        if not self._vector_defaults.get("PixelFallbackBlank", False):
+            raise ValueError("Adaptive gray blanking is disabled")
         if req.gray_level_range is None or req.gray_level_skipped is None:
-            return None
+            raise ValueError("Adaptive blanking requires a gray range and Skip/Sputt")
 
         gray_min, gray_max = _gray_range_to_u14(req.gray_level_range)
         window_points = int(self._vector_defaults.get("adaptiveFeedbackWindowPoints", 1) or 1)
@@ -2761,6 +2763,13 @@ class DeviceService:
         streams points.
         """
         params = self._effective_vector_params(req)
+        if req.feedback_mode.value == "standard" and (
+                req.gray_level_range is not None or req.gray_level_skipped is not None):
+            if (req.gray_level_range is None or req.gray_level_skipped is None or
+                    req.pattern is not VectorPattern.custom or
+                    not req.points or any((p.blank if hasattr(p, "blank") else
+                                           p[3] if len(p) >= 4 else None) is None for p in req.points)):
+                raise ValueError("Gray selection requires explicit blank flags or adaptive feedback")
         adaptive_feedback = self._adaptive_gray_feedback_config(req)
         if adaptive_feedback is not None and params.dwell < 16:
             params = params.override(dwell=16)

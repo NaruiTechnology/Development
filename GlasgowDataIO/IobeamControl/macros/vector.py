@@ -552,7 +552,7 @@ class VectorScanCommand(BaseCommand):
                         break
                     await asyncio.sleep(0)
 
-                if self.abort.is_set() or (not self._preserve_beam_after_frame and (self.frame_blank or self._require_sender_completion)):
+                if self.abort.is_set() or not self._preserve_beam_after_frame:
                     await BlankCommand(enable=True, inline=False).transfer(stream)
 
                 sent_total = total_pixels

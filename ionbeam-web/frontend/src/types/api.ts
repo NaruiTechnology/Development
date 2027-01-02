@@ -108,6 +108,7 @@ export type LatticeShapeRequest =
   | { kind: "frame"; outer: [number, number][]; inner: [number, number][] }
   | { kind: "polygon"; points: [number, number][] };
 export interface LatticeRequest {
+  tile_dwell?: number[];
   dac_offset?: [number, number];
   cell_start?: number;
   cell_end?: number;
@@ -257,6 +258,7 @@ export interface SimulationBitmap {
 }
 
 export interface SimulationBitmapPixel {
+  transparent?: boolean;
   value: number;
   /** When true, the scan sampler treats this pixel as skipped/blanked. */
   isHighlighted?: boolean | null;

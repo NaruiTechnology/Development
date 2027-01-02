@@ -97,5 +97,14 @@ class VectorProtectionTest(unittest.TestCase):
             self.assertEqual(exposed, expected)
 
 
+
+    def test_padding_is_blank_without_frame_blank(self):
+        command = VectorScanCommand(cookie=1, iter_points=[(10, 0, 16, False)],
+                                    frame_blank=False, drain_floor_pixels=2)
+        command.pass_pixels = 1
+        stream, _ = self.run_command(command)
+        self.assertEqual(stream.pixels, [(10, 16, False), (0, 1, True), (0, 1, True)])
+
+
 if __name__ == "__main__":
     unittest.main()

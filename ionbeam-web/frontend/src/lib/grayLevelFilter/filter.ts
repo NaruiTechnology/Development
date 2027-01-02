@@ -11,6 +11,8 @@ export interface ProfileFilterPreview {
   pass: number;
   replay?: string;
   liveView?: boolean;
+  completedImage?: string;
+  guarded?: boolean;
   previewOnly?: boolean;
   bounds?: ROIRequest;
   action: ProfileFilterAction;

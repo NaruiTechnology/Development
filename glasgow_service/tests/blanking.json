@@ -1,0 +1,6 @@
+{
+  "gray": [[0,0],[32,0],[33,1],[610,9],[611,10],[1317,20],[1318,21],[16383,255]],
+  "mask": {"roi":{"x_start":0,"x_end":7,"y_start":0,"y_end":7},"resolution":2,"pixels":"AP//AA=="},
+  "points": [[0,0,false],[2,0,false],[3,0,true],[7,7,false],[2,3,true]],
+  "lattice": {"shape":{"kind":"rect","x0":0,"x1":0.4,"y0":0,"y1":0.2},"axis":"x","pitch_x":0.1,"dwell":1,"passes":1,"tile_dwell":[65535,1,2,3,4,5,6,7]}
+}

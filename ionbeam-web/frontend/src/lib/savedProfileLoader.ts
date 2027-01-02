@@ -94,3 +94,7 @@ export async function loadSavedProfile(request: SavedProfileRequest, signal: Abo
   return result.series;
 }
 
+
+export function cachedProfileSamples(endpoint:string) {
+  return remembered.get(endpoint)?.series.samples ?? [];
+}

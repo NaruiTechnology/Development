@@ -417,7 +417,7 @@ export function ScanControls({
     ? null
     : targetGrayFilter(selectedTargetGray).selection;
   const scanGrayScaleSelection = processingMode ? null : targetGraySelection ?? activeVectorGrayScaleSelection;
-  const scanGrayScaleSkipped = processingMode ? null : selectedTargetGray !== null
+  const scanGrayScaleSkipped = processingMode || scanGrayScaleSelection === null ? null : selectedTargetGray !== null
     ? vectorGrayScaleSkipped ?? true
     : activeVectorGrayScaleSkipped;
   const liveGrayRule: LiveGrayRule = {

@@ -1,7 +1,8 @@
 import {useEffect, useState} from "react";
+import {NumberStepperInput} from "./NumberStepperField";
 import {useTranslation} from "../i18n";
 import {useAppDispatch, useAppSelector} from "../store";
-import {profileFilterPreviewSelected, setProfileGrayFilter} from "../store/exposureSlice";
+import {setGuardDrift, profileFilterPreviewSelected, setProfileGrayFilter} from "../store/exposureSlice";
 import {FilterHistory} from "./FilterHistory";
 import {HelpPopover} from "./HelpPopover";
 
@@ -9,7 +10,7 @@ import {HelpPopover} from "./HelpPopover";
 export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const {t} = useTranslation();
   const dispatch = useAppDispatch();
-  const {profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, phase} =
+  const {guardDriftNM, shadowLog, profileCreation, profileGrayFilter, profileFilterPreview, profileFilterHistory, phase} =
     useAppSelector(s => s.exposure);
   const [open, setOpen] = useState(profileFilterHistory.length > 0);
   // Start moves the run into "preparing".
@@ -19,12 +20,29 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const title = t("processing.profileCreation.grayCard");
   const helpLabel = t("processing.profileCreation.grayHelpLabel");
   const toggle = () => setOpen(value => !value);
+  const latestAdvice = shadowLog[0];
+  const protectionLabel = !profileGrayFilter
+    ? "Protection off"
+    : guardDriftNM !== null
+    ? "Protection + guard active"
+    : "Protection active";
+  const protectionTone = !profileGrayFilter ? "neutral" : latestAdvice?.reason ? "warning" : "active";
 
   return <section className="pattern-profile-panel__recognition pattern-profile-panel__gray-filter">
     <div className="pattern-profile-panel__recognition-header">
       <button type="button" className="pattern-profile-panel__recognition-toggle" aria-expanded={open} onClick={toggle}>
         <span>{title}</span>
       </button>
+      <span
+        className={"gray-filter-status gray-filter-status--" + protectionTone}
+        role="status"
+        aria-live="polite"
+        title={latestAdvice?.reason ? "Shadow review: " + latestAdvice.reason : protectionLabel}
+      >
+        <span className="gray-filter-status__dot" aria-hidden="true" />
+        {protectionLabel}
+        {latestAdvice?.reason ? " · Review" : ""}
+      </span>
       <HelpPopover title={title} ariaLabel={helpLabel}>
         <p>{t("processing.profileCreation.grayHelp")}</p>
         <p>{t("processing.profileCreation.grayStats")}</p>
@@ -43,11 +61,69 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
       </button>
     </div>
     {open && <div className="pattern-profile-panel__recognition-body">
+      <div className="gray-filter-guard-row">
+        <label className="checkbox vacuum-switch app-switch pattern-profile-panel__recognition-enable" title={t("processing.profileCreation.spotGuardHelp")}>
+          <input type="checkbox" role="switch" checked={guardDriftNM != null} disabled={locked || !profileGrayFilter}
+            onChange={e=>dispatch(setGuardDrift(e.target.checked ? 0 : null))}/>
+          <span className="vacuum-switch__track"><span className="vacuum-switch__thumb" /></span>
+          <span>{t("processing.profileCreation.spotGuard")}</span>
+        </label>
+        {guardDriftNM != null && <div className="gray-filter-margin">
+          <span>{t("processing.profileCreation.spotGuardDrift")}</span>
+          <NumberStepperInput min={0} step={1} disabled={locked} resetOnBlur value={guardDriftNM}
+            ariaLabel={t("processing.profileCreation.spotGuardDrift")}
+            onValueChange={value => {
+              const margin = Number(value);
+              if (value.trim() && Number.isFinite(margin) && margin >= 0) dispatch(setGuardDrift(margin));
+            }}/>
+        </div>}
+      </div>
+      {shadowLog.length > 0 && <ShadowPanel log={shadowLog}/>}
       {profileFilterHistory.length > 0
         ? <FilterHistory items={profileFilterHistory} selectedPass={profileFilterPreview?.pass}
             onSelect={pass => dispatch(profileFilterPreviewSelected(pass))} />
         : <p className="patterns-card__status">{t(profileGrayFilter
             ? "processing.profileCreation.grayEmpty" : "processing.profileCreation.grayOff")}</p>}
     </div>}
+  </section>;
+}
+
+export function ShadowPanel({log}:{log:import("../lib/millingShadow").Advice[]}) {
+  const {t} = useTranslation();
+  const latest = log[0];
+  const title = t("processing.profileCreation.shadowTitle");
+  return <section className="gray-filter-shadow" aria-label={title}>
+    <div className="gray-filter-shadow__heading">
+      <strong>{title}</strong>
+      <HelpPopover title={title} ariaLabel={title}>
+        <p>{t("processing.profileCreation.shadowHelp")}</p>
+        <div className="dwell-help__table-wrap">
+          <table className="dwell-help__table">
+            <thead><tr>
+              <th scope="col">{t("processing.automation.function")}</th>
+              <th scope="col">{t("processing.automation.status")}</th>
+            </tr></thead>
+            <tbody>
+              {([
+                ["recognition", "enabled"],
+                ["filter", "conditional"],
+                ["guard", "enabled"],
+                ["layer", "advisory"],
+                ["shadow", "unavailable"],
+              ] as const).map(([feature, status]) => (
+                <tr key={feature}>
+                  <td>{t(`processing.automation.${feature}`)}</td>
+                  <td>{t(`processing.automation.${status}`)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p>{t("processing.profileCreation.shadowLayers")}</p>
+      </HelpPopover>
+    </div>
+    {latest?.reason && <p role="status" className="gray-filter-shadow__latest">
+      {t("processing.profileCreation.shadowReview", {reason: latest.reason})}
+    </p>}
   </section>;
 }

@@ -105,7 +105,7 @@ test("Profile simulation gates the marker independently of scoring and validates
   t.after(() => vite.close());
   const {profileSimulation} = await vite.ssrLoadModule("/src/lib/profileScope.ts");
   const a = await vite.ssrLoadModule("/src/store/exposureSlice.ts");
-  const state = {processing:{activeKey:"profile~2",instances:{"profile~2":{typeKey:"profile"}}},
+  const state = {processing:{activeKey:"profile~2",instances:{"profile~2":{typeKey:"profile",roi:{x_start:0,x_end:1,y_start:0,y_end:1}}}},
     status:{defaults:{is_production:false}},exposure:a.default(undefined,a.setProfileCreation(true))};
   const send = action => state.exposure = a.default(state.exposure,action);
   assert.equal(profileSimulation(state),true);
@@ -129,7 +129,11 @@ test("Profile simulation gates the marker independently of scoring and validates
     send(a.rateProfilePass({pass:pass-1,score:3}));
     assert.equal(state.exposure.reviewPass,pass);
     if (pass===3) send(a.setProfileTraining(false));
-    else send(a.rateProfilePass({pass,score:pass===1?0:5}));
+    else {
+      send(a.rateProfilePass({pass,score:pass===1?0:5}));
+      assert.equal(state.exposure.reviewPass,pass);
+      send(a.continueProfileReview());
+    }
     assert.equal(state.exposure.reviewPass,undefined);
     send(a.exposureResumed());
   }

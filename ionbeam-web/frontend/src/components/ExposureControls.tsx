@@ -131,7 +131,7 @@ export function MillingRegistrationPanel({ resolutions, resolution, driftLimitIn
       </select>
     </label>
     <label className="milling-registration-panel__row milling-registration-panel__buffer">
-      <span>{t("processing.advanced.driftLimit")}</span>
+      <span title={t("processing.advanced.driftLimitHelp")}>{t("processing.advanced.driftLimit")}</span>
       <NumberStepperInput value={limit} min={0} step={0.1}
         ariaLabel={t("processing.advanced.driftLimit")} disabled={disabled} invalid={driftLimitInvalid}
         onValueChange={value => {

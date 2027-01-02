@@ -62,7 +62,7 @@ def lattice_stream(req):
     masked = _profile_blanking(req) if req.profile_gray_mask is not None else None
 
     def points():
-        stream = lattice_points(shape, lattice, spec.dwell, spec.passes, spec.cell_start, spec.cell_end)
+        stream = lattice_points(shape, lattice, spec.dwell, spec.passes, spec.cell_start, spec.cell_end, spec.tile_dwell)
         dx, dy = spec.dac_offset
         if not (dx or dy or masked):
             yield from stream
