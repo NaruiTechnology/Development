@@ -95,6 +95,25 @@ def _normalize_point(point):
     )
 
 
+def _adaptive_step_commands(x, y, dwell, blank) -> bytearray:
+    """One host-decided vector step that always leaves the beam blanked.
+
+    The host then waits on a USB round trip with the DACs parked at (x, y), so
+    the step ends with a blanked pixel at the same point. Its inline blank
+    takes effect at the pixel boundary, after the requested dwell. The FPGA
+    returns ADAPTIVE_STEP_SAMPLES samples; only the first one is data.
+    """
+    commands = bytearray()
+    for step_blank, step_dwell in ((blank, dwell), (True, 0)):
+        commands.extend(bytes(BlankCommand(enable=step_blank, inline=True)))
+        commands.extend(bytes(ArrayCommand(cmdtype=CmdType.VectorPixel, array_length=0)))
+        commands.extend(struct.pack(">HHH", x, y, step_dwell))
+    return commands
+
+
+ADAPTIVE_STEP_SAMPLES = 2
+
+
 class VectorScanCommand(BaseCommand):
     def __init__(
         self,
@@ -324,19 +343,14 @@ class VectorScanCommand(BaseCommand):
             probe_dwell = 1
             action_dwell = max(0, logical_dwell - probe_dwell)
 
-            probe_commands = bytearray()
-            probe_commands.extend(bytes(BlankCommand(enable=False, inline=True)))
-            probe_commands.extend(bytes(ArrayCommand(
-                cmdtype=CmdType.VectorPixel,
-                array_length=0,
-            )))
-            probe_commands.extend(struct.pack(">HHH", x, y, probe_dwell))
+            probe_commands = _adaptive_step_commands(x, y, probe_dwell, False)
             if self.abort.is_set():
                 probe_commands.extend(bytes(BlankCommand(enable=True, inline=False)))
             await stream.write(probe_commands)
             await stream.flush()
             await FlushCommand().transfer(stream)
-            probe_samples = await self.recv_res(1, stream, OutputMode.SixteenBit)
+            probe_samples = (await self.recv_res(
+                ADAPTIVE_STEP_SAMPLES, stream, OutputMode.SixteenBit))[:1]
             blank_state = self._feedback_blank_decision(probe_samples)
 
             if self.abort.is_set():
@@ -345,19 +359,14 @@ class VectorScanCommand(BaseCommand):
 
             action_samples = None
             if action_dwell > 0:
-                action_commands = bytearray()
-                action_commands.extend(bytes(BlankCommand(enable=blank_state, inline=True)))
-                action_commands.extend(bytes(ArrayCommand(
-                    cmdtype=CmdType.VectorPixel,
-                    array_length=0,
-                )))
-                action_commands.extend(struct.pack(">HHH", x, y, action_dwell))
+                action_commands = _adaptive_step_commands(x, y, action_dwell, blank_state)
                 if self.abort.is_set():
                     action_commands.extend(bytes(BlankCommand(enable=True, inline=False)))
                 await stream.write(action_commands)
                 await stream.flush()
                 await FlushCommand().transfer(stream)
-                action_samples = await self.recv_res(1, stream, OutputMode.SixteenBit)
+                action_samples = (await self.recv_res(
+                    ADAPTIVE_STEP_SAMPLES, stream, OutputMode.SixteenBit))[:1]
 
             if blank_state:
                 yield probe_samples if probe_samples is not None else action_samples
@@ -417,6 +426,9 @@ class VectorScanCommand(BaseCommand):
         vector_body_count = 0
         total_dwell = 0
         for points in self._iter_passes():
+            # The sender unblanks between frames, so each pass must state its
+            # blank level again even if it matches the previous pass's last point.
+            current_blank = None
             for point in points:
                 normalized = _normalize_point(point)
                 x, y, dwell, blank, pass_index = normalized

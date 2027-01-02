@@ -1054,8 +1054,9 @@ def _bitmap_vector_chunks(req: VectorRequest, transforms=None) -> Optional[List[
 
 
 def _gray_range_to_u14(gray_range: Tuple[int, int]) -> Tuple[int, int]:
+    """Inclusive 14-bit ADC codes covered by an 8-bit gray window: level g is g*64 .. g*64+63."""
     lo, hi = sorted((int(gray_range[0]), int(gray_range[1])))
-    return min(lo * 64, 0x3FFF), min(hi * 64, 0x3FFF)
+    return min(lo * 64, 0x3FFF), min(hi * 64 + 63, 0x3FFF)
 
 
 class DeviceService:

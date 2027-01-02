@@ -25,6 +25,7 @@ from GlasgowDataIO.IobeamControl.commands.low_level_commands import (
     ExternalCtrlCommand, BeamSelectCommand, BlankCommand, VectorPixelCommand,
 )
 from GlasgowDataIO.IobeamControl.commands.structs import BeamType
+from GlasgowDataIO.IobeamControl.macros.vector import _adaptive_step_commands
 
 SWITCH = 40
 STALL = 300
@@ -130,6 +131,23 @@ class BlankFailsafeTest(unittest.TestCase):
 
         run(bench, stall_blank_cycles=STALL)
         self.assertEqual(log, {"scanning": False, "stalled": True, "resumed": False})
+
+    def test_adaptive_step_blanks_while_the_host_waits(self):
+        seen = {}
+
+        async def bench(ctx, send, idle, ion_blanked, relay_released):
+            await take_over(send, idle)
+            for name, blank in (("mill", False), ("protected", True)):
+                trace = []
+                await send(_adaptive_step_commands(100, 200, 4, blank), trace)
+                await idle(100, trace)
+                seen[name] = trace
+
+        # The watchdog is off so that only the command stream can blank.
+        run(bench, stall_blank_cycles=0)
+        self.assertIn(False, seen["mill"], "the exposed pixel never unblanked")
+        self.assertTrue(all(seen["mill"][-50:]), "beam parked unblanked after the step")
+        self.assertTrue(all(seen["protected"]), "protected point was exposed")
 
     def test_short_gaps_do_not_blank(self):
         seen = []

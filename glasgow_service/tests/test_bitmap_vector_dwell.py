@@ -130,7 +130,7 @@ class BitmapVectorDwellTest(unittest.TestCase):
         self.assertEqual(cmd._output_mode, OutputMode.SixteenBit)
         self.assertIsNotNone(cmd._adaptive_gray_feedback)
         self.assertEqual(cmd._adaptive_gray_feedback.gray_min, 640)
-        self.assertEqual(cmd._adaptive_gray_feedback.gray_max, 1280)
+        self.assertEqual(cmd._adaptive_gray_feedback.gray_max, 1343)
         self.assertEqual(cmd._adaptive_gray_feedback.pipeline_delay_points, 2)
 
     def test_adaptive_feedback_forces_dwell_above_probe_floor(self):
