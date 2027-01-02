@@ -38,7 +38,7 @@ export function FilterHistory({items, selectedPass, onSelect}: {
       </button>)}
     </div>
     <p className="profile-filter-history__note">{selected.completedImage ? "LiveView · " + selected.pass :
-      selected.replay ? "Replay · " + selected.pass : "LiveView unavailable · mask only"}</p>
+      selected.replay ? t("processing.profileCreation.replayFrame", {pass: selected.pass}) : t("processing.profileCreation.maskOnly")}</p>
     <ProfileImageZoom zoom={zoom} onZoomChange={setZoom} />
     <ProfileGrayPreview preview={selected} zoom={zoom} />
   </section>;

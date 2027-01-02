@@ -60,11 +60,11 @@ export const ProfileGrayPreview = memo(function ProfileGrayPreview({preview, zoo
   const {action, pass, histogram, live, protectedFraction} = preview;
   const max = Math.max(1, ...histogram);
   const percent = (fraction: number) => (100 * fraction).toLocaleString(undefined, {maximumFractionDigits: 1}) + "%";
-  const label = action.mode === "open" ? preview.guarded ? "Spot guard only" : t("processing.profileCreation.grayOpen") :
+  const label = action.mode === "open" ? preview.guarded ? t("processing.profileCreation.guardOnly") : t("processing.profileCreation.grayOpen") :
     t(action.mode === "skip" ? "roi.grayScale.confirm.mode.skip" : "roi.grayScale.confirm.mode.spot") + " " + action.threshold + "–255";
   return <section className="profile-filter-preview" aria-label={t("processing.profileCreation.grayFilter")}>
     <strong role="status">{preview.replay ? t("processing.profileCreation.simMask", {pass}) : t("processing.customPatterns.profilePass", {pass})} · {preview.previewOnly ? t("processing.profileCreation.previewOnly") : action.mode === "skip" ? "Ox → M" : action.mode === "sputt" ? "M → Ox" : ""} {label}</strong>
-    {preview.guarded && action.mode === "open" && <span>Amber marks the guard margin. No gray-level exclusion this pass.</span>}
+    {preview.guarded && action.mode === "open" && <span>{t("processing.profileCreation.guardOnlyNote")}</span>}
     <div className="profile-filter-preview__plot" style={{gridTemplateColumns: `${32 * Math.min(zoom, 2)}% minmax(0, 1fr)`}}>
       <div ref={viewport} className="profile-filter-preview__viewport" tabIndex={zoom > 2 ? 0 : undefined}>
         <div style={{width: `${100 * Math.max(1, zoom / 2)}%`}}>

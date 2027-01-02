@@ -21,11 +21,10 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   const helpLabel = t("processing.profileCreation.grayHelpLabel");
   const toggle = () => setOpen(value => !value);
   const latestAdvice = shadowLog[0];
-  const protectionLabel = !profileGrayFilter
-    ? "Protection off"
-    : guardDriftNM !== null
-    ? "Protection + guard active"
-    : "Protection active";
+  // Reports the switches only. Whether a pass gets a mask is decided at run time.
+  const protectionLabel = t(!profileGrayFilter ? "processing.profileCreation.statusOff"
+    : guardDriftNM !== null ? "processing.profileCreation.statusGuard"
+    : "processing.profileCreation.statusOn");
   const protectionTone = !profileGrayFilter ? "neutral" : latestAdvice?.reason ? "warning" : "active";
 
   return <section className="pattern-profile-panel__recognition pattern-profile-panel__gray-filter">
@@ -37,11 +36,11 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
         className={"gray-filter-status gray-filter-status--" + protectionTone}
         role="status"
         aria-live="polite"
-        title={latestAdvice?.reason ? "Shadow review: " + latestAdvice.reason : protectionLabel}
+        title={latestAdvice?.reason ? reviewText(t, latestAdvice.reason) : protectionLabel}
       >
         <span className="gray-filter-status__dot" aria-hidden="true" />
         {protectionLabel}
-        {latestAdvice?.reason ? " · Review" : ""}
+        {latestAdvice?.reason ? " · " + t("processing.profileCreation.statusReview") : ""}
       </span>
       <HelpPopover title={title} ariaLabel={helpLabel}>
         <p>{t("processing.profileCreation.grayHelp")}</p>
@@ -88,6 +87,21 @@ export function GrayLevelFilterCard({locked}: {locked: boolean}) {
   </section>;
 }
 
+const REASON_KEYS = {
+  "Check capture and alignment": "processing.profileCreation.reasonCapture",
+  "No confirmed reference boundaries": "processing.profileCreation.reasonNoReference",
+  "Unexpected transition": "processing.profileCreation.reasonUnexpected",
+  "Expected boundary missing": "processing.profileCreation.reasonMissing",
+  "End of reference": "processing.profileCreation.reasonEnd",
+  "Boundary due for review": "processing.profileCreation.reasonDue",
+  "Tiles differ by more than one layer": "processing.profileCreation.reasonTiles",
+} as const;
+
+function reviewText(t: ReturnType<typeof useTranslation>["t"], reason: string) {
+  const key = REASON_KEYS[reason as keyof typeof REASON_KEYS];
+  return t("processing.profileCreation.shadowReview", {reason: key ? t(key) : reason});
+}
+
 export function ShadowPanel({log}:{log:import("../lib/millingShadow").Advice[]}) {
   const {t} = useTranslation();
   const latest = log[0];
@@ -123,7 +137,7 @@ export function ShadowPanel({log}:{log:import("../lib/millingShadow").Advice[]})
       </HelpPopover>
     </div>
     {latest?.reason && <p role="status" className="gray-filter-shadow__latest">
-      {t("processing.profileCreation.shadowReview", {reason: latest.reason})}
+      {reviewText(t, latest.reason)}
     </p>}
   </section>;
 }

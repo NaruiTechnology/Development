@@ -5,6 +5,9 @@ import struct
 import unittest
 from unittest import mock
 
+from GlasgowDataIO.IobeamControl.commands import DACCodeRange
+from GlasgowDataIO.IobeamControl.commands.low_level_commands import BlankCommand, VectorPixelCommand
+from GlasgowDataIO.IobeamControl.macros.raster import RasterScanCommand
 from GlasgowDataIO.IobeamControl.macros.vector import AdaptiveGrayFeedbackConfig, VectorScanCommand
 
 
@@ -104,6 +107,34 @@ class VectorProtectionTest(unittest.TestCase):
         command.pass_pixels = 1
         stream, _ = self.run_command(command)
         self.assertEqual(stream.pixels, [(10, 16, False), (0, 1, True), (0, 1, True)])
+    def test_raster_drain_padding_is_blank_without_frame_blank(self):
+        command = RasterScanCommand(cookie=1, x_range=DACCodeRange(0, 4, 256),
+                                    y_range=DACCodeRange(0, 4, 256), dwell_time=1,
+                                    frame_blank=False, padding_min_pixels=2)
+        written = bytearray()
+
+        class Stream:
+            async def write(self, data):
+                written.extend(bytes(data))
+
+            async def read(self, size):
+                return array.array("H", bytes(size))
+
+            async def flush(self):
+                pass
+
+            async def send(self, data):
+                await self.write(data)
+
+        async def run():
+            async for _ in command.transfer(Stream(), latency=65536):
+                pass
+            await asyncio.sleep(0.05)
+
+        asyncio.run(run())
+        padding = bytes(VectorPixelCommand(x_coord=0, y_coord=0, dwell_time=command._padding_dwell))
+        before = bytes(written[:written.index(padding)])
+        self.assertTrue(before.endswith(bytes(BlankCommand(enable=True, inline=False))))
 
 
 if __name__ == "__main__":

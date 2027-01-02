@@ -3,17 +3,22 @@ import type {ProfileFilterDecision} from "./grayLevelFilter";
 import {dacCodePitch} from "./pixelSize";
 
 type Tile = {layer:number; confidence:number; rate:number; since:number; baseline:number; pending:number};
-export type Advice = {pass:number; tiles:Tile[]; reason:string; step:number};
+/** `hold` is an anomaly that stays until the next run. `reason` also carries passing notices. */
+export type Advice = {pass:number; tiles:Tile[]; reason:string; step:number; hold?:string};
 type Boundary = {pass:number; direction:number};
 
 // Confidence is a similarity score, not a calibrated probability. No command dependency.
 export function advise(prior: Boundary[], sample: ProfileSample, pass:number, last?: Advice): Advice {
   const invalid = sample.alignmentUnavailable || sample.grayLevel == null || !(sample.grayLevel > 0 && sample.grayLevel < 255)
     || sample.regions.length !== 8 || sample.regions.some(r => !Number.isFinite(r.referenceRelativeGray));
-  if (invalid || !prior.length) return {pass, tiles:[], step:0,
+  // A bad capture gives no advice, but must not forget the layers already confirmed.
+  // A change seen only once is dropped, so confirmation needs two consecutive samples.
+  if (invalid || !prior.length) return {pass, step:0, hold:last?.hold,
+    tiles: (last?.tiles ?? []).map(t => ({...t, pending:0})),
     reason: invalid ? "Check capture and alignment" : "No confirmed reference boundaries"};
   let reason = "";
   let step = Infinity;
+  let due = false;
   const tiles = sample.regions.map((r,i) => {
     const value = r.referenceRelativeGray!;
     const old = last?.tiles[i];
@@ -39,15 +44,18 @@ export function advise(prior: Boundary[], sample: ProfileSample, pass:number, la
     }
     const remaining = ((prior[layer]?.pass ?? 0) - (prior[layer-1]?.pass ?? 0))/rate - (pass-since);
     if (!prior[layer]) reason = "End of reference";
-    if (remaining <= 0 && !reason) reason = "Boundary due for review";
+    if (remaining <= 0) due = true;
     step = Math.min(step, pending ? .25 : Infinity, Math.max(0, remaining/2));
     const confidence = pending ? .25 : (layer ? .9 : .5) / (1 + Math.abs(value-baseline)/threshold);
     return {layer, confidence, rate, since, baseline, pending};
   });
   const levels = tiles.map(t => t.layer);
-  if (last?.reason) reason = last.reason;
+  if (last?.hold) reason = last.hold;
   if (Math.max(...levels)-Math.min(...levels)>1) reason = "Tiles differ by more than one layer";
-  return {pass, tiles, reason, step:reason ? 0 : step};
+  // Being due is normal while a boundary is being confirmed, so it is not held.
+  const hold = reason || undefined;
+  if (!reason && due) reason = "Boundary due for review";
+  return {pass, tiles, reason, hold, step:reason ? 0 : step};
 }
 
 // Rectangular erosion using an integral image. Outside and unmeasured cells are unsafe.

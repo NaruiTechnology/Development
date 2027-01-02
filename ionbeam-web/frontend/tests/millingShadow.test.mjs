@@ -60,7 +60,17 @@ test("shared blanking contract, dwell saturation, erosion and shadow replay", as
     assert.equal(a.tiles[0].layer,pass===3?1:0);
   }
   assert.equal(a.tiles[0].rate,1.5);
-  assert.equal(advise(prior,{grayLevel:null},4,a).step,0);
+  const gap = advise(prior,{grayLevel:null,regions:[]},4,a);
+  assert.equal(gap.step,0);
+  assert.deepEqual(gap.tiles.map(t=>t.layer),a.tiles.map(t=>t.layer));
+  // A boundary that arrives on time is due for one pass, then the notice clears.
+  const sample = v => ({grayLevel:60,regions:Array.from({length:8},()=>({referenceRelativeGray:v,referenceThreshold:1}))});
+  const seen = [0,0,0,0,9000,9000].reduce((log,v,pass)=>
+    [...log,advise([{pass:4,direction:1},{pass:10,direction:-1}],sample(v),pass,log.at(-1))],[]);
+  assert.equal(seen[4].reason,"Boundary due for review");
+  assert.equal(seen[5].reason,"");
+  assert.equal(seen[5].tiles[0].layer,1);
+  assert.ok(seen[5].step>0);
   const {ShadowPanel}=await vite.ssrLoadModule("/src/components/GrayLevelFilterCard.tsx");
   const {Provider}=await import("react-redux");
   const {configureStore}=await import("@reduxjs/toolkit");

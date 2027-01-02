@@ -285,7 +285,9 @@ class RasterScanCommand(BaseCommand):
                 f"(min={self._padding_min_pixels}, "
                 f"ratio_term={ratio_term})"
             )
-            padding = bytearray()
+            # Padding repeats the first pixel. Blank first, even with frame_blank
+            # off, or that spot receives the whole drain dose.
+            padding = bytearray(bytes(BlankCommand(enable=True, inline=False)))
             for _ in range(padding_pixels):
                 padding.extend(bytes(VectorPixelCommand(
                     x_coord=self._x_range.start,
